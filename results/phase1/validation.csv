@@ -1,0 +1,52 @@
+line,geometry,quantity,reference,quoted_error_percent,solver,reference_value
+Square coax,sides 1:2,C/eps,conformal mapping,0,10.234091135977172,10.23409256936805
+Stripline,w=0.1 t=0 er=1,Z0,Cohn 1954,0,194.2257767225094,194.22625461105432
+Stripline,w=0.5 t=0 er=1,Z0,Cohn 1954,0,100.43128059898272,100.43245071680634
+Stripline,w=1 t=0 er=1,Z0,Cohn 1954,0,65.3535229091992,65.35362510136117
+Stripline,w=2 t=0 er=4.2,Z0,Cohn 1954,0,18.82472361088854,18.82478184356792
+Stripline pair,w=0.5 s=0.1 t=0 er=1,Z_even,Cohn 1955,0,122.88590569262915,122.8856651575392
+Stripline pair,w=0.5 s=0.1 t=0 er=1,Z_odd,Cohn 1955,0,69.86563154894701,69.8660907054054
+Stripline pair,w=0.5 s=0.5 t=0 er=1,Z_even,Cohn 1955,0,107.1546041866604,107.15437847468345
+Stripline pair,w=0.5 s=0.5 t=0 er=1,Z_odd,Cohn 1955,0,93.21460494469926,93.21719672065592
+Stripline pair,w=0.35 s=0.2 t=0 er=4.2,Z_even,Cohn 1955,0,70.3836598196935,70.38343408780925
+Stripline pair,w=0.35 s=0.2 t=0 er=4.2,Z_odd,Cohn 1955,0,45.39416588923567,45.395016140006206
+Thick stripline,w=0.5 t=0.05 er=1,Z0,Wheeler 1978,0.5,90.27573042827149,90.18114999182946
+Thick stripline,w=0.5 t=0.1 er=4.2,Z0,Wheeler 1978,0.5,40.532361884614566,40.4792496578364
+Thick stripline,w=1 t=0.2 er=4.2,Z0,Wheeler 1978,0.5,23.675626957430865,23.538155036083783
+Thick stripline,w=2 t=0.05 er=1,Z0,Wheeler 1978,0.5,35.88666701375125,35.711494006887776
+Thick stripline,w=2 t=0.05 er=1,Z0,"Cohn 1955, wide strip",0,35.88666701375125,35.88663661240351
+Thick stripline,w=2 t=0.2 er=1,Z0,Wheeler 1978,0.5,29.514140529078777,29.34920548464152
+Thick stripline,w=2 t=0.2 er=1,Z0,"Cohn 1955, wide strip",0,29.514140529078777,29.51410692690938
+Microstrip,w=0.1 t=0 er=1,Z0,Hammerstad-Jensen 1980,0.03,262.7576101452968,262.75842954055594
+Microstrip,w=1 t=0 er=1,Z0,Hammerstad-Jensen 1980,0.03,126.42162305588576,126.42386511848093
+Microstrip,w=4 t=0 er=1,Z0,Hammerstad-Jensen 1980,0.03,57.718104093221676,57.72122660679793
+Microstrip,w=0.5 t=0 er=4.2,Z0,Hammerstad-Jensen 1980,0.13,97.33975853676615,97.38375720414463
+Microstrip,w=0.5 t=0 er=4.2,eps_eff,Hammerstad-Jensen 1980,0.2,2.9327861494219807,2.9301988792466696
+Microstrip,w=1 t=0 er=4.2,Z0,Hammerstad-Jensen 1980,0.13,72.47359533788985,72.49414778241278
+Microstrip,w=1 t=0 er=4.2,eps_eff,Hammerstad-Jensen 1980,0.2,3.042867978158463,3.04125075599641
+Microstrip,w=2 t=0 er=4.2,Z0,Hammerstad-Jensen 1980,0.13,49.706095405777944,49.71402966124389
+Microstrip,w=2 t=0 er=4.2,eps_eff,Hammerstad-Jensen 1980,0.2,3.2079642907629737,3.20703999002347
+Microstrip,w=4 t=0 er=10.2,Z0,Hammerstad-Jensen 1980,0.13,20.519362391107276,20.53865935640596
+Microstrip,w=4 t=0 er=10.2,eps_eff,Hammerstad-Jensen 1980,0.2,7.912184230320027,7.898178034837223
+Thick microstrip,w=1 t=0.1 er=4.2,Z0,Hammerstad-Jensen 1980,,69.19443886542184,69.230994578432
+Thick microstrip,w=1 t=0.1 er=4.2,eps_eff,Hammerstad-Jensen 1980,,2.9418122923014907,2.935614620541316
+Thick microstrip,w=2 t=0.1 er=4.2,Z0,Hammerstad-Jensen 1980,,48.268454159770904,48.26421232185251
+Thick microstrip,w=2 t=0.1 er=4.2,eps_eff,Hammerstad-Jensen 1980,,3.1379566063240856,3.133410271183388
+Thick microstrip,w=1.5 t=0.75 er=4.2,Z0,Hammerstad-Jensen 1980,,51.00690761466005,50.75873740416594
+Thick microstrip,w=1.5 t=0.75 er=4.2,eps_eff,Hammerstad-Jensen 1980,,2.8209249574542468,2.828249138970997
+Microstrip pair,w=1 s=0.2 t=0 er=4.2,Z_even,Kirschning-Jansen 1984,0.6,94.11884995840035,94.14935207972677
+Microstrip pair,w=1 s=0.2 t=0 er=4.2,Z_odd,Kirschning-Jansen 1984,0.6,44.673583119121666,44.611087885481496
+Microstrip pair,w=1 s=0.2 t=0 er=4.2,eps_even,Kirschning-Jansen 1984,0.7,3.231074567131679,3.228200348229414
+Microstrip pair,w=1 s=0.2 t=0 er=4.2,eps_odd,Kirschning-Jansen 1984,0.5,2.676736070696826,2.681736584474163
+Microstrip pair,w=1 s=1 t=0 er=4.2,Z_even,Kirschning-Jansen 1984,0.6,82.4086465228425,82.6242167213294
+Microstrip pair,w=1 s=1 t=0 er=4.2,Z_odd,Kirschning-Jansen 1984,0.6,61.82491880594731,61.739287193549266
+Microstrip pair,w=1 s=1 t=0 er=4.2,eps_even,Kirschning-Jansen 1984,0.7,3.2522620086036125,3.2430202843014873
+Microstrip pair,w=1 s=1 t=0 er=4.2,eps_odd,Kirschning-Jansen 1984,0.5,2.77316035031877,2.7758872655585276
+Microstrip pair,w=2 s=0.5 t=0 er=4.2,Z_even,Kirschning-Jansen 1984,0.6,57.96618824329322,58.1209925721959
+Microstrip pair,w=2 s=0.5 t=0 er=4.2,Z_odd,Kirschning-Jansen 1984,0.6,39.311225308744994,39.26341162121705
+Microstrip pair,w=2 s=0.5 t=0 er=4.2,eps_even,Kirschning-Jansen 1984,0.7,3.4387547636404228,3.4313204211932193
+Microstrip pair,w=2 s=0.5 t=0 er=4.2,eps_odd,Kirschning-Jansen 1984,0.5,2.848974622553188,2.8494125195452495
+Microstrip pair,w=0.5 s=3 t=0 er=10.2,Z_even,Kirschning-Jansen 1984,0.6,67.2589920721289,67.22875098167802
+Microstrip pair,w=0.5 s=3 t=0 er=10.2,Z_odd,Kirschning-Jansen 1984,0.6,63.33963690751082,63.31364901490295
+Microstrip pair,w=0.5 s=3 t=0 er=10.2,eps_even,Kirschning-Jansen 1984,0.7,6.789466965258395,6.78034635964849
+Microstrip pair,w=0.5 s=3 t=0 er=10.2,eps_odd,Kirschning-Jansen 1984,0.5,6.23214388902125,6.213166452812101
