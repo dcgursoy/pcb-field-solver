@@ -3,11 +3,14 @@
 Run it through scripts/gpu_check.sh. It writes to gpu_check_output/:
 
 pytest.txt, pytest.xml   the test run
+cuda_vs_numpy.txt, .csv  how far the CUDA solver is from the NumPy reference
+sanitizer.txt            the GPU tests again, under NVIDIA's memory checker
 profiler.txt             the raw output of Nsight Compute
-summary.json             commit, hardware, versions, and the two verdicts
+summary.json             commit, hardware, versions, and the verdicts
 
-Exit status 0 means that the tests passed. A profiler that cannot read the counters does not
-change the exit status: it decides where Phase 5 is done, not whether the code is correct.
+Exit status 0 means that the tests, the comparison and the memory check passed. A profiler that
+cannot read the counters does not change the exit status: it decides where Phase 5 is done, not
+whether the code is correct.
 """
 
 import csv
@@ -28,6 +31,14 @@ OUTPUT = ROOT / "gpu_check_output"
 # hardware counters; the time is only recorded.
 TIME_METRIC = "gpu__time_duration.sum"
 COUNTER_METRICS = ["smsp__inst_executed.sum", "dram__bytes_write.sum"]
+
+DELIBERATE_MISTAKE = """
+from pcbfield import _cuda
+try:
+    _cuda.write_past_the_end()
+except RuntimeError as error:
+    print(error)
+"""
 
 
 def run(command, log=None):
@@ -82,6 +93,38 @@ def run_tests():
     return result
 
 
+def compare_with_numpy():
+    command = [sys.executable, "analysis/phase2_cuda_vs_numpy.py", "cuda", str(OUTPUT)]
+    status, text = run(command, log="cuda_vs_numpy.txt")
+    print(text)
+    return {"passed": status == 0, "exit_status": status}
+
+
+def check_memory():
+    """Run the GPU tests under compute-sanitizer, which reports accesses outside of allocations.
+
+    First make sure that it finds a deliberate one. Otherwise its silence would mean nothing.
+    """
+    sanitizer = ["compute-sanitizer", "--error-exitcode", "86"]
+    tests = [sys.executable, "-m", "pytest", "-q", "-m", "cuda"]
+    # The sanitizer returns 86 only if the program itself succeeds. But by default it ends the CUDA
+    # context after a mistake, and the next call fails. So end only the kernel, and catch errors.
+    end_kernel_only = ["--destroy-on-device-error", "kernel"]
+    mistake = [sys.executable, "-c", DELIBERATE_MISTAKE]
+    mistake_status, mistake_text = run([*sanitizer, *end_kernel_only, *mistake])
+    status, text = run([*sanitizer, *tests])
+    separator = "\n==== deliberate mistake above, GPU tests below ====\n"
+    (OUTPUT / "sanitizer.txt").write_text(mistake_text + separator + text)
+    print(text)
+    found = mistake_status == 86 and "Invalid __global__ write" in mistake_text
+    return {
+        "finds_deliberate_mistake": found,
+        "deliberate_mistake_exit_status": mistake_status,
+        "passed": found and status == 0,
+        "exit_status": status,
+    }
+
+
 def read_metrics(text):
     """Pick {metric: value} out of `ncu --csv` output, which mixes messages with CSV lines.
 
@@ -119,14 +162,22 @@ def probe_profiler():
 def main():
     shutil.rmtree(OUTPUT, ignore_errors=True)
     OUTPUT.mkdir()
-    summary = {"machine": describe_machine(), "tests": run_tests(), "profiler": probe_profiler()}
+    summary = {
+        "machine": describe_machine(),
+        "tests": run_tests(),
+        "cuda_vs_numpy": compare_with_numpy(),
+        "memory_check": check_memory(),
+        "profiler": probe_profiler(),
+    }
     text = json.dumps(summary, indent=2)
     (OUTPUT / "summary.json").write_text(text + os.linesep)
     print(text)
-    print("TESTS:            ", "PASSED" if summary["tests"]["passed"] else "FAILED")
+    passed = {name: summary[name]["passed"] for name in ("tests", "cuda_vs_numpy", "memory_check")}
+    for name, ok in passed.items():
+        print(f"{name.upper() + ':':19}{'PASSED' if ok else 'FAILED'}")
     readable = summary["profiler"]["counters_readable"]
     print("PROFILER COUNTERS:", "READABLE" if readable else "NOT READABLE, see profiler.txt")
-    return 0 if summary["tests"]["passed"] else 1
+    return 0 if all(passed.values()) else 1
 
 
 if __name__ == "__main__":
