@@ -453,3 +453,68 @@ in WSL, without its GUI, and puts its Python bindings in their own environment (
 - **Measured:** on Ubuntu 24.04 in WSL with 8 cores, the script ran in 4 minutes, from 15:07 to 15:11,
   installing the packages included. Its last step imports the bindings, and it printed "openEMS Python
   bindings work".
+
+### D-013: the waves on a port are separated by a fit over several planes (2026-12-10)
+
+A port is a uniform piece of line in front of the device under test. At each frequency, the voltage along it
+is the sum of two waves, A exp(-gamma u) toward the device and B exp(+gamma u) back from it, and the current is
+their difference divided by Zc. On the grid this holds exactly: V sits at the planes and I half a step further
+along z, and the difference equations of the grid have exactly these solutions, with the grid's own gamma and
+Zc.
+`transmission.fit_port` finds them in three linear least squares steps:
+
+1. **gamma** from the voltages alone. Any two waves obey V_(p-1) + V_(p+1) = 2 cosh(gamma spacing) V_p at every
+   inner plane, so cosh(gamma spacing) is one least squares number. There is no iteration and no starting
+   value. cosh is even; the sign is chosen so that Im gamma > 0, the forward wave running toward the device.
+2. **A and B** from V at the planes with that gamma.
+3. **Zc** from I at its own positions, half a step from the planes. Taking I at the planes instead changes the
+   result by more than 1e-3 at 20 GHz (T3 in `tests/test_transmission.py`).
+
+Why several planes and not V / I at one plane: whatever ends the line reflects, and V / I at one plane is off
+from Zc by up to 2 |B/A| to first order (more than 1e-3 for |B/A| = 1e-2 in T3). With several planes, B is a
+separate unknown and the termination does not enter gamma or Zc.
+
+- **Plane spacing.** beta times the spacing must lie between 0.1 and 0.8 pi at every frequency, or the fit
+  raises an error. Near 0 noise is amplified about 1 / (beta spacing)^2 times in beta; at pi the two waves take
+  the same values at every plane. `plane_spacing` picks the largest multiple of dz that obeys the upper limit:
+  for eps_eff up to 4.2 over 1 to 20 GHz with dz = 0.1 mm that is 2.9 mm. The limit is on beta, not on
+  |gamma|: the waves are confused at beta spacing = pi however large the loss.
+- **Planes too far apart.** The recurrence only returns beta spacing up to pi. Beyond, the planes sample the
+  forward wave exactly like a backward wave of 2 pi / spacing - beta, so a true 4.3 rad (2.5 mm planes at
+  40 GHz, eps 4.2) comes back as 2 pi - 4.3 = 1.98 rad, inside the allowed range, with the two waves swapped.
+  The guard on beta cannot see this. The fit of I can: with the waves swapped, Zc comes out as
+  -Zc exp(+-j pi dz / spacing), with a negative real part. A passive line has Re Zc > 0, so the fit raises if
+  Re Zc <= 0. A test checks this at 40 GHz on a lossless and a lossy line, from a matched end to a full
+  reflection (`tests/test_transmission.py`).
+- **At least four planes**, so that the recurrence has more than one equation.
+- **Residuals.** The relative misfit of V and of I is reported per frequency, and a frequency with a misfit
+  above 1e-3 is marked invalid: a second mode is on the line there. This check has a limit. When the planes
+  span only a small part of a wavelength, a second wave is fitted away. 1 % of a mode with 1.3 times beta
+  leaves a misfit below 1e-4 at 1 GHz, while it moves Zc by more than 1e-3 (`tests/test_transmission.py`).
+  Below its cutoff a box mode decays and is not of this kind, but a small residual alone does not prove a
+  clean line at the bottom of the band.
+- **eps_eff** is reported raw, -(c gamma / omega)^2, and corrected for the steps of the grid
+  (`fdtd_theory.corrected_eps_eff`).
+
+### D-014: S-parameters from one run per port, with pseudo-waves (2026-12-10)
+
+The waves of each port are scaled to a = A / sqrt(Zc) and b = B / sqrt(Zc), pseudo-waves with the complex Zc of
+the port. Run j excites port j only. The waves that leave the device are reflected a little by the ends of the
+ports and come back, so in run j every port can have an incident wave. With the matrices a[i, j] and b[i, j] of
+all runs, b = S a gives
+
+    S = b a^-1,
+
+which does not depend on the terminations. A test with reflections of 0.36 and 0.4 at the two ends recovers a given S to
+1e-10, where dividing b_i by a_j of a single run would be off by more than 1e-2 (`tests/test_transmission.py`).
+A symmetric device still gets one run per port, which is simpler than reasoning about which runs can be
+saved.
+
+With the factor 1 / sqrt(Zc), and not 1 / sqrt(|Zc|) or 1 / sqrt(Re Zc), a reciprocal device has S12 = S21
+even between ports with different complex Zc. If V = Z I with a symmetric Z, then
+S = (Zn + 1)^-1 (Zn - 1) with Zn = Zc^-1/2 Z Zc^-1/2, which is symmetric. The other two factors multiply S12
+and S21 by different phases when the phases of the two Zc differ. The test puts a device given by a symmetric Z
+between a lossless port and a lossy one of 1.5 times the impedance (Zc phases 5e-3 rad apart at 20 GHz) and
+finds S12 = S21 to 1e-10. With either of the other factors it fails. For the comparison with a reference impedance, S is converted to
+ABCD and back with the formulas of Pozar (Table 4.2), which hold for complex impedances with these waves
+(`renormalize`). They need the same Zc at both ports, which all Phase 3 two-ports have.
