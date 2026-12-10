@@ -13,10 +13,28 @@ def gaussian_pulse(dt, steps, bandwidth):
     return -np.sqrt(2 * np.e) * t / width * np.exp(-((t / width) ** 2))
 
 
-def spectrum(signal, dt, frequencies):
-    """Fourier transform of a recorded signal at the given frequencies."""
-    t = np.arange(len(signal)) * dt
+def spectrum(signal, dt, frequencies, offset=0.0):
+    """Fourier transform of a recorded signal at the given frequencies.
+
+    Entry n of the signal belongs to the time (n + offset) dt. The offset matters when signals
+    recorded at different times are compared: a solver records E and h half a step apart, and
+    without it their ratio would have a phase error of pi f dt.
+    """
+    t = (np.arange(len(signal)) + offset) * dt
     return np.array([np.sum(signal * np.exp(-2j * np.pi * f * t)) for f in frequencies]) * dt
+
+
+def probe_offset(field):
+    """Offset for `spectrum` of a probe of this field component, recorded by an FDTD solver.
+
+    Time step n updates h, then E, then records. So entry n of a record is E at (n + 1) dt, and h
+    at (n + 1/2) dt.
+    """
+    if field in ("Ex", "Ey", "Ez"):
+        return 1.0
+    if field in ("Hx", "Hy", "Hz"):
+        return 0.5
+    raise ValueError(f"unknown field component {field!r}")
 
 
 def bell_window(length):
