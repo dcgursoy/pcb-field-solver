@@ -5,15 +5,15 @@ implementation that serves as the reference, and a CUDA C++ implementation of th
 The goal is to compute characteristic impedance, S-parameters, crosstalk and via behavior from a real
 PCB stackup, and to validate the results against analytical solutions and an independent solver.
 
-**Status: Phase 2 in progress.** The 2D solver computes the impedance of microstrips, striplines and
-edge-coupled pairs. The 3D solver is validated in NumPy. Its CUDA version passes
-its tests against NumPy on a Tesla T4; the measured differences are still to be recorded.
+**Status: Phase 2 done.** The 2D solver computes the impedance of microstrips, striplines and
+edge-coupled pairs. The 3D solver is validated in NumPy, and its CUDA version
+agrees with NumPy on a Tesla T4. Ports and S-parameters are next.
 
 | Phase | Content | State |
 |---|---|---|
 | 0 | Repository, build system, CUDA smoke test | done |
 | 1 | 2D quasi-static impedance solver | done |
-| 2 | 3D FDTD core in NumPy and CUDA | in progress |
+| 2 | 3D FDTD core in NumPy and CUDA | done |
 | 3 | Ports, S-parameters, comparison with openEMS | not started |
 | 4 | Crosstalk and vias | not started |
 | 5 | Performance | not started |
@@ -136,6 +136,15 @@ depends on its strength α and its thickness.
 The absorbing layer has a known limitation: it needs distance from the near field of a source. The 8.75 GHz
 pulse in the table passes by only 1 dB, and slower pulses from a source that close miss the limit
 ([design log](docs/design_log.md), D-011).
+
+The CUDA solver is compared with NumPy on a problem that uses every feature of the solver, started from random
+fields. Largest difference of any field value after 1000 steps, relative to the largest field value, on a Tesla
+T4 (`analysis/phase2_cuda_vs_numpy.py`, [all cases](results/phase2/colab_t4/cuda_vs_numpy.csv)):
+
+| Precision | Limit | Largest difference |
+|---|---|---|
+| Single | 1e-4 | 2.2e-5 |
+| Double | 1e-12 | 3.6e-14 |
 
 ## Performance
 

@@ -1,8 +1,8 @@
 {
   "machine": {
-    "commit": "5a050b5039101cf43879a4bfc7c534913fd6a5e8",
+    "commit": "5f2789c3cf01df2b0bc0dccdf7f5e79fe7c59c25",
     "uncommitted_changes": [],
-    "utc_time": "2026-12-10T18:19:41+00:00",
+    "utc_time": "2026-12-10T19:40:55+00:00",
     "gpu": {
       "name": "Tesla T4",
       "compute_capability": [
@@ -23,14 +23,14 @@
   "tests": {
     "passed": true,
     "exit_status": 0,
-    "tests": 129,
+    "tests": 130,
     "failures": 0,
     "errors": 0,
     "skipped": 1
   },
   "cuda_vs_numpy": {
-    "passed": false,
-    "exit_status": 1
+    "passed": true,
+    "exit_status": 0
   },
   "memory_check": {
     "finds_deliberate_mistake": true,
@@ -42,8 +42,8 @@
     "counters_readable": true,
     "exit_status": 0,
     "metrics": {
-      "dram__bytes_write.sum": 74312640.0,
-      "gpu__time_duration.sum": 289792.0,
+      "dram__bytes_write.sum": 74247936.0,
+      "gpu__time_duration.sum": 288704.0,
       "smsp__inst_executed.sum": 5242880.0
     }
   }

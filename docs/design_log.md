@@ -413,15 +413,27 @@ mistake put into a copy of the code.
 an uneven grid, lossy dielectrics, conductors, sources and all kinds of boundaries, started from random
 fields, the two give identical numbers after 1000 steps, in single and in double precision.
 
-### V-007: first run of the CUDA solver on a GPU (2026-12-10)
+### V-007: the CUDA solver on a GPU (2026-12-10)
 
-`notebooks/colab_gpu_check.ipynb` on a Tesla T4 at commit 5a050b5; the output is in `results/phase2/colab_t4/`.
+`notebooks/colab_gpu_check.ipynb` on a Tesla T4 at commit 5f2789c; the output is in `results/phase2/colab_t4/`.
 
-- **Tests:** 128 of 129 pass, among them the 18 that need a GPU. The skipped one checks the error message on a
-  machine without a GPU. In `test_solver_matches_numpy`, the fields of the CUDA solver differ from NumPy after 200
-  steps by at most 2e-5 of the largest value in single precision and 5e-14 in double precision, with all kinds of
-  boundaries. These are the limits of the test, not measured differences.
+- **Difference from NumPy:** largest difference of any field value, relative to the largest field value, on the
+  problem of V-006 and over all four sets of boundaries (`cuda_vs_numpy.csv`):
+
+  | Steps | Single precision | Double precision |
+  |---|---|---|
+  | 10 | 2.8e-7 | 3.7e-16 |
+  | 100 | 6.8e-7 | 1.4e-15 |
+  | 1000 | 2.2e-5 | 3.6e-14 |
+  | Limit | 1e-4 | 1e-12 |
+
+  The results cannot be identical, as they are on the CPU, because the GPU rounds a multiplication followed by an
+  addition once instead of twice.
+- **Tests:** 129 of 130 pass, among them the 18 that need a GPU. The skipped one checks the error message on a
+  machine without a GPU.
 - **Memory:** compute-sanitizer finds the deliberate mistake, and no errors in the 18 GPU tests.
-- **Comparison over 1000 steps:** no result, the script crashed (B-013).
 
-**Still open in Phase 2:** the measured differences between CUDA and NumPy, from a second run on Colab.
+An earlier run the same day, at commit 5a050b5, passed the same GPU tests and the memory check, but gave no
+measured differences because of B-013. Its output is in the git history, in commit 5f2789c.
+
+With this, every validation test of Phase 2 passes.

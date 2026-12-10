@@ -2,8 +2,8 @@
 ========= Invalid __global__ write of size 4 bytes
 =========     at pcbfield::write_past_the_end_kernel(int *, int)+0x60
 =========     by thread (0,0,0) in block (0,0,0)
-=========     Access to 0x7992ff000190 is out of bounds
-=========     and is 1 bytes after the nearest allocation at 0x7992ff000000 of size 400 bytes
+=========     Access to 0x7dc98b000190 is out of bounds
+=========     and is 1 bytes after the nearest allocation at 0x7dc98b000000 of size 400 bytes
 =========     Saved host backtrace up to driver entry point at kernel launch time
 =========         Host Frame:  [0x5e4b3] in _cuda.cpython-313-x86_64-linux-gnu.so
 =========         Host Frame:  [0xc0907] in _cuda.cpython-313-x86_64-linux-gnu.so
@@ -31,5 +31,5 @@
 ==== deliberate mistake above, GPU tests below ====
 ========= COMPUTE-SANITIZER
 ..................                                                       [100%]
-18 passed, 111 deselected in 6.09s
+18 passed, 112 deselected in 6.12s
 ========= ERROR SUMMARY: 0 errors
