@@ -99,6 +99,52 @@ def lossy_permittivity(eps_r, conductivity, frequency, dt):
     return eps_r - 1j * ETA0 * C0 * conductivity * np.cos(half) / omega_tilde
 
 
+def discrete_line(eps_nodes, air_capacitance, dz, dt, frequency):
+    """V and I of the grid's line along z when its permittivity changes from plane to plane.
+
+    The exact reference for a homogeneous line, such as a stripline, with sections of other
+    dielectrics along z. Its field across the line is the same at every plane, so the grid turns it
+    into a chain: inductance L dz per step, capacitance C_k dz at plane k, and
+
+        V_(k-1) = V_k + j omega~ L dz I_(k-1/2),     I_(k-1/2) = I_(k+1/2) + j omega~ C_k dz V_k,
+
+    with C_k = eps_nodes[k] air_capacitance and L = 1 / (c^2 air_capacitance). air_capacitance is
+    the capacitance per length of the line with air, on the same grid across the line. eps_nodes[k]
+    is the permittivity of the edges across the line at plane k. The solver takes the mean of the
+    cells around an edge (FdtdModel.e_coefficients), so at a plane between two sections it is the
+    mean of their two permittivities. A lossy one comes from lossy_permittivity; eps_nodes may then
+    have a column per frequency.
+
+    Behind the last plane the line goes on as it is there, and only a wave toward +z runs on it.
+    The chain is solved from there back to plane 0, so it contains no approximation.
+
+    Returns (voltage, current), rows = planes and columns = frequencies, with V = 1 at the last
+    plane. voltage[k] is V at plane k, current[k] the current toward +z half a step further, at
+    k + 1/2. For a wave sent from the other end, reverse eps_nodes and then the rows of both
+    results, and change the sign of the current; its row k then lies at k - 1/2.
+    """
+    frequency = np.atleast_1d(np.asarray(frequency, dtype=float))
+    eps = np.asarray(eps_nodes)
+    if eps.ndim == 1:
+        eps = eps[:, None]  # the same at every frequency
+    omega_tilde = 2 / dt * np.sin(np.pi * frequency * dt)
+    inductance = 1 / (C0**2 * air_capacitance)
+    capacitance = eps * air_capacitance
+
+    # Behind the last plane only exp(-gamma z) runs, with the grid's gamma and Zc there. Its current
+    # half a step after the last plane is V exp(-gamma dz / 2) / Zc.
+    gamma = 1j * yee_line_wavenumber(frequency, eps[-1], dz, dt)
+    zc = 1 / (C0 * air_capacitance * np.sqrt(eps[-1]))
+    voltage = np.empty((len(eps), len(frequency)), dtype=complex)
+    current = np.empty_like(voltage)
+    voltage[-1] = 1.0
+    current[-1] = np.exp(-gamma * dz / 2) / zc
+    for k in range(len(eps) - 1, 0, -1):
+        current[k - 1] = current[k] + 1j * omega_tilde * dz * capacitance[k] * voltage[k]
+        voltage[k - 1] = voltage[k] + 1j * omega_tilde * inductance * dz * current[k - 1]
+    return voltage, current
+
+
 def cpml_reflection(model, frequency):
     """Reflection of a plane wave by the absorbing layer at the upper end of x (amplitude ratio).
 

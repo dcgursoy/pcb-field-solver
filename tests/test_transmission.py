@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from pcbfield.fdtd_model import C0
-from pcbfield.fdtd_theory import lossy_permittivity, yee_line_wavenumber
+from pcbfield.fdtd_theory import discrete_line, lossy_permittivity, yee_line_wavenumber
 from pcbfield.signals import probe_offset, spectrum
 from pcbfield.transmission import (
     MAX_BETA_SPACING,
@@ -432,6 +432,108 @@ def test_renormalizing_a_mismatched_line():
     np.testing.assert_allclose(s[:, 1, 0], (1 - g**2) * t / (1 - g**2 * t**2), rtol=1e-12)
     np.testing.assert_allclose(s[:, 0, 1], s[:, 1, 0], rtol=1e-12)
     np.testing.assert_allclose(renormalize(s, 50.0, z), matched, atol=1e-13)
+
+
+# ---- the whole S machinery on the exact chain of a line with a section (discrete_line) ----------
+#
+# A homogeneous line, eps_r 4.2, of 340 planes: port 1 planes 0 to 100, port 2 planes 220 to 320,
+# and between them the planes 110 and 210 that bound the DUT, 10 mm apart.
+
+CHAIN_PLANES = 340
+DUT_START, DUT_END = 110, 210
+PORT_2_PLANES = PLANES + 220
+C_AIR = 1 / (C0 * Z_AIR)
+
+
+def chain_eps(eps_line, eps_dut):
+    """eps_nodes of the chain: eps_dut between DUT_START and DUT_END, the mean of both on them."""
+    k = np.arange(CHAIN_PLANES)[:, None]
+    eps = np.where((k > DUT_START) & (k < DUT_END), eps_dut, eps_line) * np.ones(len(F))
+    eps[[DUT_START, DUT_END]] = (eps_line + eps_dut) / 2
+    return eps
+
+
+def chain_s(eps_nodes):
+    """S from two runs of the chain, each fitted at both ports with fit_port.
+
+    Run 1 is discrete_line as it is: the wave comes from plane 0. Run 2 sends it from the other
+    end, as discrete_line says: reversed eps_nodes, reversed rows, the sign of the current changed.
+    Row k of that current then lies at k - 1/2, so the current at k + 1/2 is row k + 1.
+    """
+    v, i = discrete_line(eps_nodes, C_AIR, DZ, DT, F)
+    v_back, i_back = discrete_line(eps_nodes[::-1], C_AIR, DZ, DT, F)
+    v_back, i_back = v_back[::-1], -i_back[::-1]
+    runs = []
+    for run_v, run_i in [(v, i), (v_back, i_back[1:])]:
+        runs.append(
+            [
+                fit_planes(F, run_v, run_i, reference_z=DUT_START * DZ, direction=1),
+                fit_planes(
+                    F, run_v, run_i, reference_z=DUT_END * DZ, direction=-1, planes=PORT_2_PLANES
+                ),
+            ]
+        )
+    return s_from_runs(runs), runs
+
+
+@pytest.mark.parametrize("conductivity", [0.0, SIGMA])
+def test_uniform_chain_is_a_matched_line(conductivity):
+    """Without a DUT: S11 = S22 = 0 and S21 = S12 = exp(-gamma l), l = 10 mm, with the grid's gamma.
+
+    In run 1 nothing comes back from the end of the chain, so each port sees one wave only.
+    """
+    eps = lossy_permittivity(EPS, conductivity, F, DT)
+    s, runs = chain_s(chain_eps(eps, eps))
+    gamma = 1j * yee_line_wavenumber(F, eps, DZ, DT)
+    through = np.exp(-gamma * (DUT_END - DUT_START) * DZ)
+    np.testing.assert_allclose(s[:, 0, 0], 0, atol=1e-12)
+    np.testing.assert_allclose(s[:, 1, 1], 0, atol=1e-12)
+    np.testing.assert_allclose(s[:, 1, 0], through, rtol=1e-12)
+    np.testing.assert_allclose(s[:, 0, 1], through, rtol=1e-12)
+    np.testing.assert_allclose(runs[0][0].reflection, 0, atol=1e-12)
+    np.testing.assert_allclose(runs[0][1].forward, 0, atol=1e-12)  # nothing toward the DUT
+    for fit in runs[0] + runs[1]:
+        np.testing.assert_allclose(fit.zc, Z_AIR / np.sqrt(eps), rtol=1e-12)
+
+
+@pytest.mark.parametrize("eps_dut", [2.2, 10.0])
+@pytest.mark.parametrize("conductivity", [0.0, SIGMA])
+def test_chain_with_a_section_against_the_ideal_junction(eps_dut, conductivity):
+    """10 mm of eps_dut in the line of eps_r 4.2; 2.2 is the DUT of T5 in the Phase 3 validation.
+
+    The chain is exact: at a plane between two sections V is the same on both sides, and the
+    currents of the two lines' waves there, cosh(gamma dz / 2) I, are equal (half a cell of each
+    section belongs to the plane). So the chain is the ideal junction of two lines whose
+    impedances are Zc / cosh(gamma dz / 2), and S must equal that to rounding.
+
+    The ideal junction with Zc itself, the T5b reference, misses the ratio
+    cosh(gamma_1 dz / 2) / cosh(gamma_2 dz / 2) of the two factors. To first order the DUT's two
+    ends then reflect at most |ratio - 1| / 2 each, so S differs from that reference by up to
+    |ratio - 1|, 1.3e-3 for eps_r 10 at 20 GHz.
+    """
+    eps_line = lossy_permittivity(EPS, conductivity, F, DT)
+    eps_section = lossy_permittivity(eps_dut, conductivity, F, DT)
+    s, _ = chain_s(chain_eps(eps_line, eps_section))
+
+    length = (DUT_END - DUT_START) * DZ
+    gamma_line = 1j * yee_line_wavenumber(F, eps_line, DZ, DT)
+    gamma_section = 1j * yee_line_wavenumber(F, eps_section, DZ, DT)
+    zc_line, zc_section = Z_AIR / np.sqrt(eps_line), Z_AIR / np.sqrt(eps_section)
+    half_line, half_section = np.cosh(gamma_line * DZ / 2), np.cosh(gamma_section * DZ / 2)
+
+    junction = abcd_to_s(
+        line_abcd(gamma_section, zc_section / half_section, length), zc_line / half_line
+    )
+    np.testing.assert_allclose(s, junction, rtol=0, atol=1e-12)
+    assert np.max(abs(s[:, 0, 0])) > 0.25  # the section is a real mismatch
+
+    ideal = abcd_to_s(line_abcd(gamma_section, zc_section, length), zc_line)
+    difference = np.max(abs(s - ideal), axis=(1, 2))
+    ratio = abs(half_line / half_section - 1)
+    assert np.all(difference <= ratio)
+    assert np.max(difference) > 0.5 * np.max(ratio)  # the junction term is really there
+    if eps_dut == 10.0 and not conductivity:
+        assert ratio[-1] == pytest.approx(1.28e-3, rel=0.01)
 
 
 # ---- T3 of the Phase 3 validation: the measurement chain and four ways to get it wrong ----------

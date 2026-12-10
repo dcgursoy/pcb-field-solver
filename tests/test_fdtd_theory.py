@@ -9,6 +9,7 @@ from pcbfield.fdtd_model import C0, FdtdModel
 from pcbfield.fdtd_numpy import NumpyFdtd
 from pcbfield.fdtd_theory import (
     corrected_eps_eff,
+    discrete_line,
     lossy_permittivity,
     yee_frequency,
     yee_line_wavenumber,
@@ -135,3 +136,80 @@ def test_lossy_line_wavenumber_takes_the_decaying_branch():
     fine = yee_line_wavenumber(F, lossy_permittivity(4.2, SIGMA, F, fine_dt), fine_dz, fine_dt)
     continuous = 2 * np.pi * F / C0 * np.sqrt(4.2 - 1j * SIGMA / (epsilon_0 * 2 * np.pi * F))
     np.testing.assert_allclose(fine, continuous, rtol=1e-9)
+
+
+# ---- the chain of a line with sections along z (discrete_line) ----------------------------------
+
+Z_AIR = 100.0  # ohm, of the line with air
+C_AIR = 1 / (C0 * Z_AIR)  # its capacitance per length
+
+
+@pytest.mark.parametrize("eps", [4.2, lossy_permittivity(4.2, SIGMA, F, DT)])
+def test_discrete_line_of_one_section_is_a_single_wave(eps):
+    """Where the chain has the same eps as at its end, it carries exp(-gamma z) alone, with the
+    grid's gamma and Zc = Z_air / sqrt(eps). So nothing comes back from the end of the chain.
+
+    The first 50 planes have eps_r 10.2 instead. They must not matter for the planes from 50 on,
+    and they make sure that the end condition takes eps from the last plane, not the first.
+    """
+    planes = 200
+    if np.ndim(eps) == 0:
+        eps_nodes = np.full(planes, eps)  # one value for all frequencies
+    else:
+        eps_nodes = np.tile(eps, (planes, 1))  # a column per frequency
+    eps_nodes[:50] = 10.2
+    voltage, current = discrete_line(eps_nodes, C_AIR, DZ, DT, F)
+    gamma = 1j * yee_line_wavenumber(F, eps, DZ, DT)
+    z = (np.arange(50, planes) - (planes - 1))[:, None] * DZ  # 0 at the last plane
+    np.testing.assert_allclose(voltage[50:], np.exp(-gamma * z), rtol=1e-11)
+    np.testing.assert_allclose(
+        current[50:], np.exp(-gamma * (z + DZ / 2)) * np.sqrt(eps) / Z_AIR, rtol=1e-11
+    )
+    # Before plane 50 the chain is really another line.
+    single = np.exp(-gamma * (0 - (planes - 1)) * DZ)
+    assert np.max(abs(voltage[0] - single)) > 0.1
+
+
+@pytest.mark.parametrize("lossy", [False, True])
+def test_discrete_line_goes_on_as_its_last_plane(lossy):
+    """A chain whose last plane differs from the one before it: the line behind the last plane
+    must go on with the eps of that plane alone.
+
+    So 100 planes of 4.2 and one of 2.2 must give, up to one factor per frequency, the first 101
+    planes of the same chain followed by 60 more planes of 2.2.
+    """
+    a, b = (4.2, 2.2)
+    if lossy:
+        a, b = lossy_permittivity(a, SIGMA, F, DT), lossy_permittivity(b, SIGMA, F, DT)
+    short = np.array([a] * 100 + [b])
+    long = np.array([a] * 100 + [b] * 61)
+    v_short, i_short = discrete_line(short, C_AIR, DZ, DT, F)
+    v_long, i_long = discrete_line(long, C_AIR, DZ, DT, F)
+    scale = v_long[100]  # V = 1 at plane 100 in the short chain
+    np.testing.assert_allclose(v_long[:101] / scale, v_short, rtol=1e-11)
+    np.testing.assert_allclose(i_long[:101] / scale, i_short, rtol=1e-11)
+
+
+def test_discrete_line_takes_the_permittivity_of_the_solver_edges():
+    """eps_nodes as discrete_line describes them, checked against the coefficients of the solver.
+
+    Cells 3 to 5 along z hold a lossy eps_r 2.2, the others a lossy 4.2. An Ex edge at plane k
+    must then have the update of eps_nodes[k]: 4.2 outside, the mean of the two at the planes 3 and
+    6 between them, and 2.2 inside. The update is turned into a permittivity as in the test of
+    lossy_permittivity.
+    """
+    model = FdtdModel(np.arange(5) * MM, np.arange(5) * MM, np.arange(9) * MM, boundaries="pec")
+    model.add_dielectric(*((-np.inf, np.inf),) * 3, 4.2, SIGMA)
+    model.add_dielectric((-np.inf, np.inf), (-np.inf, np.inf), (3 * MM, 6 * MM), 2.2, 3 * SIGMA)
+    outer = lossy_permittivity(4.2, SIGMA, F, model.dt)
+    inner = lossy_permittivity(2.2, 3 * SIGMA, F, model.dt)
+    between = (outer + inner) / 2
+    eps_nodes = {1: outer, 2: outer, 3: between, 4: inner, 5: inner, 6: between, 7: outer}
+
+    ca, cb = model.e_coefficients()["Ex"]
+    half = np.pi * F * model.dt
+    omega_tilde = 2 / model.dt * np.sin(half)
+    for k, eps in eps_nodes.items():  # planes 0 and 8 are the conducting walls
+        a, b = ca[1, 2, k], cb[1, 2, k]
+        from_update = (np.exp(1j * half) - a * np.exp(-1j * half)) / (b * 1j * omega_tilde / C0)
+        np.testing.assert_allclose(from_update, eps, rtol=1e-12)
