@@ -2,7 +2,7 @@
 
 For a lossless line whose field is transverse (TEM), the wave speed is v = 1 / sqrt(L C) and the
 impedance is Z0 = sqrt(L / C). Dielectrics do not affect the magnetic field, so L is the same with
-all dielectrics replaced by air; and then the wave speed is c, which gives L = 1 / (c^2 C_air). Hence
+all dielectrics replaced by air. Then the wave speed is c, so L = 1 / (c^2 C_air). Hence
 
     Z0 = 1 / (c sqrt(C C_air)),   eps_eff = (c / v)^2 = C / C_air.
 
