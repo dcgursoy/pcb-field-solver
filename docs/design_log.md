@@ -437,3 +437,19 @@ An earlier run the same day, at commit 5a050b5, passed the same GPU tests and th
 measured differences because of B-013. Its output is in the git history, in commit 5f2789c.
 
 With this, every validation test of Phase 2 passes.
+
+## Phase 3: ports, S-parameters and stackups
+
+### D-012: openEMS is built from source, outside the project (2026-12-10)
+
+Phase 3 compares one microstrip and one stripline with openEMS, an independent and widely used FDTD solver.
+Ubuntu 24.04 has no package for it, so `scripts/install_openems.sh` compiles the release v0.37.0 (2026-10-09)
+in WSL, without its GUI, and puts its Python bindings in their own environment (`~/opt/openEMS/venv`, Python
+3.12).
+
+- **The project does not depend on it.** Only the comparison scripts import it, and their tests are skipped
+  when it is missing, as the GPU tests are (D-003).
+- **A fixed release**, so that the comparison can be repeated with the same code.
+- **Measured:** on Ubuntu 24.04 in WSL with 8 cores, the script ran in 4 minutes, from 15:07 to 15:11,
+  installing the packages included. Its last step imports the bindings, and it printed "openEMS Python
+  bindings work".
