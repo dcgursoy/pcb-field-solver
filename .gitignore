@@ -7,5 +7,5 @@ dist/
 *.so
 *.pyd
 .ipynb_checkpoints/
-# Output of scripts/gpu_check.sh. A run worth keeping is copied into docs/ or results/ by hand.
+# Output of scripts/gpu_check.sh. A run worth keeping is copied into results/ by hand.
 /gpu_check_output/

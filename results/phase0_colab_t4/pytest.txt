@@ -1,0 +1,29 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0 -- /content/pcb-field-solver/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /content/pcb-field-solver
+configfile: pyproject.toml
+testpaths: tests
+collecting ... collected 16 items
+
+tests/test_cuda_smoke.py::test_module_loads_and_reports_device_status PASSED [  6%]
+tests/test_cuda_smoke.py::test_kernel_launch_without_a_gpu_raises SKIPPED [ 12%]
+tests/test_cuda_smoke.py::test_fill_index_rejects_an_empty_array[0] PASSED [ 18%]
+tests/test_cuda_smoke.py::test_fill_index_rejects_an_empty_array[-1] PASSED [ 25%]
+tests/test_cuda_smoke.py::test_empty_kernel_runs PASSED                  [ 31%]
+tests/test_cuda_smoke.py::test_kernel_writes_every_element[1] PASSED     [ 37%]
+tests/test_cuda_smoke.py::test_kernel_writes_every_element[255] PASSED   [ 43%]
+tests/test_cuda_smoke.py::test_kernel_writes_every_element[256] PASSED   [ 50%]
+tests/test_cuda_smoke.py::test_kernel_writes_every_element[257] PASSED   [ 56%]
+tests/test_cuda_smoke.py::test_kernel_writes_every_element[1000003] PASSED [ 62%]
+tests/test_cuda_smoke.py::test_device_info_is_plausible PASSED           [ 68%]
+tests/test_gpu_check.py::test_metrics_are_read_from_between_the_messages PASSED [ 75%]
+tests/test_gpu_check.py::test_missing_values_are_not_counted_as_measurements PASSED [ 81%]
+tests/test_gpu_check.py::test_permission_error_gives_no_metrics PASSED   [ 87%]
+tests/test_gpu_check.py::test_missing_program_is_reported_as_a_failure PASSED [ 93%]
+tests/test_package.py::test_version_matches_the_installed_package PASSED [100%]
+
+-- generated xml file: /content/pcb-field-solver/gpu_check_output/pytest.xml ---
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_cuda_smoke.py:16: this machine has a GPU
+======================== 15 passed, 1 skipped in 0.67s =========================

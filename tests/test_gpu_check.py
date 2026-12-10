@@ -1,18 +1,13 @@
-"""Tests of scripts/gpu_check.py that need no GPU.
-
-The profiler text below is written by hand after the documented column names. It is not a recording:
-there was no GPU to record one on. Replace it with real output after the first run on Colab.
-"""
+"""Tests of scripts/gpu_check.py that need no GPU."""
 
 import importlib.util
 from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "gpu_check.py"
-
-HEADER = '"ID","Kernel Name","Section Name","Metric Name","Metric Unit","Metric Value"\n'
-ROW = '"0","fill_index_kernel","Command line profiler metrics",'
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "scripts" / "gpu_check.py"
+RECORDED = ROOT / "results" / "phase0_colab_t4" / "profiler.txt"  # ncu 2025.3.1 on a Tesla T4
 
 
 @pytest.fixture
@@ -23,24 +18,17 @@ def gpu_check():
     return module
 
 
-def test_metrics_are_read_from_between_the_messages(gpu_check):
-    text = (
-        "==PROF== Connected to process 1, with a comma\n"
-        + HEADER
-        + ROW
-        + '"dram__bytes_write.sum","byte","67,108,864"\n'
-        + ROW
-        + '"gpu__time_duration.sum","ns","1234.5"\n'
-    )
-    assert gpu_check.read_metrics(text) == {
-        "dram__bytes_write.sum": 67108864.0,
-        "gpu__time_duration.sum": 1234.5,
+def test_metrics_are_read_from_recorded_output(gpu_check):
+    assert gpu_check.read_metrics(RECORDED.read_text()) == {
+        "dram__bytes_write.sum": 74287680.0,
+        "gpu__time_duration.sum": 287552.0,
+        "smsp__inst_executed.sum": 5242880.0,
     }
 
 
 def test_missing_values_are_not_counted_as_measurements(gpu_check):
-    text = HEADER + ROW + '"dram__bytes_write.sum","","n/a"\n'
-    assert gpu_check.read_metrics(text) == {}
+    text = RECORDED.read_text().replace('"74,287,680"', '"n/a"')
+    assert "dram__bytes_write.sum" not in gpu_check.read_metrics(text)
 
 
 def test_permission_error_gives_no_metrics(gpu_check):

@@ -88,4 +88,20 @@ is made for that. It should be added in Phase 2, when the kernels have boundarie
 `scripts/check.sh`: the CUDA module compiles for the T4 (sm_75) and loads. 9 tests pass. 7 are skipped,
 all because they need a GPU. `scripts/gpu_check.sh` fails on the same machine, as it should.
 
-**Still open in Phase 0:** the 7 GPU tests and the profiler probe have to run on a Colab GPU.
+### V-002: smoke test and profiler on a Colab Tesla T4 (2026-12-09)
+
+`notebooks/colab_gpu_check.ipynb` at commit 74c5174; the output is in `results/phase0_colab_t4/`.
+
+- **Tests:** 15 of 16 pass, among them the 7 that need a GPU. The one skipped test checks the error
+  message on a machine without a GPU.
+- **Profiler:** Nsight Compute can read the hardware counters on Colab. This settles the open question
+  in D-001: Phase 5 needs no rented machine, as long as Colab stays this way.
+- **Are the counters believable?** The profiled kernel writes 16,777,216 integers of 4 bytes with 65,536
+  blocks of 256 threads, which is 524,288 warps of 32 threads.
+  - Instructions: 5,242,880 counted, exactly 10 per warp, as expected of a kernel in which every warp
+    does the same work.
+  - Bytes written to memory: 74,287,680 counted, against 67,108,864 written by the kernel. The counter is
+    10.7 % higher. The cause has not been investigated; it has to be understood before Phase 5 uses this
+    counter for conclusions about memory bandwidth.
+
+Phase 0 is complete.

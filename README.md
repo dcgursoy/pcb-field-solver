@@ -5,13 +5,13 @@ implementation that serves as the reference, and a CUDA C++ implementation of th
 The goal is to compute characteristic impedance, S-parameters, crosstalk and via behavior from a real
 PCB stackup, and to validate the results against analytical solutions and an independent solver.
 
-**Status: Phase 0 (setup).** There is no solver yet. The CUDA toolchain compiles; its kernels have not
-been run on a GPU yet.
+**Status: Phase 1 in progress.** There is no solver yet. The build system works, and the CUDA smoke test
+passes on a Tesla T4.
 
 | Phase | Content | State |
 |---|---|---|
-| 0 | Repository, build system, CUDA smoke test | in progress |
-| 1 | 2D quasi-static impedance solver | not started |
+| 0 | Repository, build system, CUDA smoke test | done |
+| 1 | 2D quasi-static impedance solver | in progress |
 | 2 | 3D FDTD core in NumPy and CUDA | not started |
 | 3 | Ports, S-parameters, comparison with openEMS | not started |
 | 4 | Crosstalk and vias | not started |
@@ -74,5 +74,6 @@ in Google Colab, select a T4 GPU and run all cells. It runs the same script.
 | `examples/` | runnable examples |
 | `analysis/` | scripts that produce the published numbers and figures |
 | `figures/` | output of those scripts |
+| `results/` | recorded output of runs that the documentation quotes |
 | `scripts/` | build and check scripts |
 | `docs/design_log.md` | decisions, validation results, and bugs with their causes |
