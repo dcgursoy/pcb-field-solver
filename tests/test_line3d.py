@@ -1,0 +1,389 @@
+"""Line models along z (Phase 3): the extruded model and its V and I probes, without long runs."""
+
+import numpy as np
+import pytest
+
+from pcbfield import line3d
+from pcbfield.cross_section import CrossSection, Layer, Rect, microstrip, stripline
+from pcbfield.fdtd_model import C0, ETA0, FdtdModel
+from pcbfield.fdtd_numpy import NumpyFdtd
+from pcbfield.grid import make_grid
+from pcbfield.laplace import FREE, LaplaceSolver
+
+MM = 1e-3
+F_MAX = 20e9
+CELLS_Z = 24  # 10 absorbing cells at each end and 4 between them
+K = CELLS_Z // 2  # a plane between the absorbing layers
+
+# name: (section, finest cell across the line)
+CASES = {
+    "stripline": (stripline(0.2 * MM, 0.6 * MM, 0.035 * MM, 4.2, margin=3), 0.04 * MM),
+    "microstrip": (microstrip(0.15 * MM, 0.092 * MM, 0.070 * MM, 4.2, margin=10), 0.04 * MM),
+    "microstrip, open walls": (
+        microstrip(0.15 * MM, 0.092 * MM, 0.070 * MM, 4.2, margin=10, walls="open"),
+        0.04 * MM,
+    ),
+    # A trace without thickness, the strip of the Kirschning-Jansen comparison.
+    "thin strip": (microstrip(0.254 * MM, 0.254 * MM, 0.0, 10.2, margin=5), 0.0254 * MM),
+    "pair": (
+        stripline(0.15 * MM, 0.771 * MM, 0.035 * MM, 4.2, spacing=0.2 * MM, margin=2),
+        0.04 * MM,
+    ),
+}
+# make_grid puts the middle line of this one at -6.8e-21 m instead of 0, which mirrored_grid fixes.
+GRID_CASES = dict(
+    CASES, narrow=(microstrip(0.11 * MM, 0.092 * MM, 0.070 * MM, 4.2, margin=10), 0.04 * MM)
+)
+MODELS = [
+    (name, symmetry)
+    for name, (section, _) in CASES.items()
+    for symmetry in (("none", "even", "odd") if len(section.signals) == 2 else ("none", "even"))
+]
+
+
+def build(name, symmetry):
+    section, finest = CASES[name]
+    return line3d.extrude(section, CELLS_Z, finest=finest, f_max=F_MAX, symmetry=symmetry)
+
+
+def voltages(line_model):
+    """1 V on a single trace; 1 V and -1 V (odd, and the full model) or 1 V and 1 V on a pair.
+
+    For a pair the trace at x > 0 is the second one and carries 1 V; the first one gets the
+    other voltage.
+    """
+    if len(line_model.section.signals) == 1:
+        return (1.0,)
+    other = -1.0 if line_model.symmetry in ("none", "odd") else 1.0
+    return (other, 1.0)
+
+
+def traces_in(line_model):
+    """Numbers of the traces that the model holds, not only as a mirror image."""
+    count = len(line_model.section.signals)
+    return range(count) if line_model.symmetry == "none" or count == 1 else [count - 1]
+
+
+def probe_value(model, name, fields):
+    """The weighted sum that a solver records for a probe, taken from the given fields."""
+    points = model.probes[name]
+    return np.sum(points.weights * fields[points.field][points.i, points.j, points.k])
+
+
+def current_value(model, name, fields):
+    return probe_value(model, name + line3d.HX, fields) + probe_value(
+        model, name + line3d.HY, fields
+    )
+
+
+@pytest.mark.parametrize("name", GRID_CASES)
+def test_mirrored_grid_is_exact(name):
+    """The full grid is exactly symmetric, and a half model has exactly its lines at x >= 0.
+
+    The lines are still make_grid's, to rounding, so they lie on every edge of the geometry.
+    """
+    section, finest = GRID_CASES[name]
+    if name == "narrow":
+        assert 0 < abs(make_grid(section, finest).x).min() < 1e-9 * finest
+    full = line3d.extrude(section, CELLS_Z, finest=finest, f_max=F_MAX)
+    half = line3d.extrude(section, CELLS_Z, finest=finest, f_max=F_MAX, symmetry="even")
+    x = full.full_grid.x
+    np.testing.assert_array_equal(x, -x[::-1])
+    assert x[len(x) // 2] == 0.0
+    np.testing.assert_array_equal(full.model.lines[0], x)
+    np.testing.assert_array_equal(half.model.lines[0], x[half.first_column :])
+    assert half.model.lines[0][0] == 0.0
+
+    reference = make_grid(section, finest)
+    np.testing.assert_allclose(x, reference.x, rtol=0, atol=1e-9 * finest)
+    np.testing.assert_array_equal(full.model.lines[1], reference.y)
+    edges = [e for s in section.signals for e in (s.x0, s.x1)] + [section.box.x0, section.box.x1]
+    assert all(np.min(abs(x - edge)) < 1e-9 * finest for edge in edges)
+
+
+def test_mirrored_grid_needs_a_line_at_zero():
+    """A section that is not symmetric has no line at x = 0, which mirrored_grid notices."""
+    section = CrossSection(Rect(-1, 2, 0, 1), (Rect(0.2, 0.6, 0.4, 0.5),), ())
+    with pytest.raises(ValueError, match="x = 0"):
+        line3d.mirrored_grid(section, 0.05)
+
+
+@pytest.mark.parametrize(("name", "symmetry"), MODELS)
+def test_conductors_are_those_of_the_laplace_solver(name, symmetry):
+    """The fixed E edges of a plane are those between conducting nodes of the Laplace solver.
+
+    A node conducts if Laplace labels it as ground or as a trace. In a half model, the electric
+    wall of the odd mode adds the nodes at x = 0 for Ey and Ez. This guards against a trace that
+    loses a row of nodes (design log, B-006) or a wall of the wrong kind.
+    """
+    line_model = build(name, symmetry)
+    labels = LaplaceSolver(line_model.section, line_model.full_grid).labels
+    conducts = labels.reshape(len(line_model.full_grid.x), -1)[line_model.first_column :] != FREE
+    on_wall = np.zeros_like(conducts)
+    if symmetry == "odd":
+        on_wall[0, :] = True
+
+    coefficients = line_model.model.e_coefficients()
+    fixed = {field: cb[:, :, K] == 0 for field, (_, cb) in coefficients.items()}
+    np.testing.assert_array_equal(fixed["Ez"], conducts | on_wall)
+    np.testing.assert_array_equal(fixed["Ex"][:-1], conducts[:-1] & conducts[1:])
+    expected_ey = (conducts[:, :-1] & conducts[:, 1:]) | on_wall[:, 1:]
+    np.testing.assert_array_equal(fixed["Ey"][:, :-1], expected_ey)
+    # The traces run through the absorbing layers to the wall behind them.
+    for k in (0, CELLS_Z - 1):
+        np.testing.assert_array_equal(coefficients["Ez"][1][:, :, k] == 0, conducts | on_wall)
+
+
+@pytest.mark.parametrize(("name", "symmetry"), MODELS)
+@pytest.mark.parametrize("dielectric", [False, True])
+def test_voltage_of_the_static_field_is_that_of_the_trace(name, symmetry, dielectric):
+    """Ey of the Laplace potential, set into the model, gives the trace's voltage at every plane.
+
+    The probe sums the differences of the potential from the ground plane up to the trace. This
+    checks its sign, its first and last edge, and that a half model reads the right half. Every
+    column under the trace would give the same here, so the path's column is checked directly:
+    at high frequency V depends on the path, and openEMS is compared on this one.
+    """
+    line_model = build(name, symmetry)
+    trace_voltages = voltages(line_model)
+    ex, ey = line3d.static_field(line_model, trace_voltages, dielectric)
+    fields = {"Ey": np.repeat(ey[:, :, None], CELLS_Z + 1, axis=2)}
+    x = line_model.model.lines[0]
+    for trace in traces_in(line_model):
+        signal = line_model.section.signals[trace]
+        for k in (K, CELLS_Z):
+            line3d.add_voltage_probe(line_model, f"V{trace},{k}", k, trace)
+            value = probe_value(line_model.model, f"V{trace},{k}", fields)
+            assert abs(value - trace_voltages[trace]) < 1e-12
+            points = line_model.model.probes[f"V{trace},{k}"]
+            np.testing.assert_allclose(x[points.i], (signal.x0 + signal.x1) / 2, atol=1e-12)
+            np.testing.assert_array_equal(points.k, k)
+
+
+@pytest.mark.parametrize(("name", "symmetry"), MODELS)
+@pytest.mark.parametrize("dielectric", [False, True])
+def test_static_field_is_curl_free_and_obeys_gauss(name, symmetry, dielectric):
+    """Ex and Ey of static_field are the field of a potential, with no charge at a free node.
+
+    Curl free: around every cell the sum of E times the side length is zero. Gauss: the flux of
+    eps E out of the cell around every free node is zero, with eps the solver's own average around
+    each edge, c dt / cb, or 1 without the dielectric. The transverse operators of the FDTD solver
+    and of Laplace are the same, so both hold to rounding. The mode source is made from this field.
+    """
+    line_model = build(name, symmetry)
+    model = line_model.model
+    ex, ey = line3d.static_field(line_model, voltages(line_model), dielectric)
+    dx, dy = model.widths[0][:, None], model.widths[1][None, :]
+    circulation = (ex[:-1, :-1] - ex[:-1, 1:]) * dx + (ey[1:, :-1] - ey[:-1, :-1]) * dy
+    assert np.max(abs(circulation)) < 1e-12
+
+    coefficients = model.e_coefficients()
+    eps = {}
+    for field in ("Ex", "Ey"):
+        cb = coefficients[field][1][:, :, K]
+        free = cb > 0
+        eps[field] = np.where(free, C0 * model.dt / np.where(free, cb, 1.0), 0.0)
+        if not dielectric:
+            eps[field] = free.astype(float)
+    dual_x, dual_y = (spacing[1] for spacing in model.spacings()[:2])
+    flux_x = eps["Ex"] * ex * dual_y[None, :]
+    flux_y = eps["Ey"] * ey * dual_x[:, None]
+    out = np.diff(flux_x, axis=0, prepend=0.0) + np.diff(flux_y, axis=1, prepend=0.0)
+    free_nodes = coefficients["Ez"][1][:, :, K] > 0
+    assert np.max(abs(out[free_nodes])) < 1e-9 * np.max(abs(flux_y))
+
+
+@pytest.mark.parametrize(("name", "symmetry"), MODELS)
+def test_current_loop_is_the_curl_of_the_solver_inside_it(name, symmetry):
+    """For any h, the loop sum equals (curl h)_z times the area, summed over the Ez edges inside.
+
+    That is the discrete Stokes theorem, with the curl that the NumPy solver puts into its Ez
+    update. One step of a solver without conductors, started with random h and zero E, leaves h
+    unchanged and sets Ez = c dt (curl h)_z. A half loop at the magnetic wall is doubled.
+    """
+    line_model = build(name, symmetry)
+    model = line_model.model
+    rng = np.random.default_rng(5)
+    h = {field: rng.standard_normal(model.shape) for field in ("Hx", "Hy")}
+
+    empty = FdtdModel(*model.lines, boundaries=model.boundaries, pml_cells=model.pml_cells[2])
+    solver = NumpyFdtd(empty)
+    for field, values in h.items():
+        solver.set_field(field, values)
+    solver.run(1)
+    np.testing.assert_array_equal(solver.field("Hx"), h["Hx"])
+    curl = solver.field("Ez")[:, :, K] / (C0 * model.dt)
+
+    dual_x, dual_y = (spacing[1] for spacing in model.spacings()[:2])
+    for trace in traces_in(line_model):
+        nodes = line3d.trace_nodes(line_model, trace)
+        inside = np.s_[nodes.i0 : nodes.i1 + 1, nodes.j0 : nodes.j1 + 1]
+        area = dual_x[:, None] * dual_y[None, :]
+        enclosed = np.sum(curl[inside] * area[inside]) / ETA0
+        line3d.add_current_probe(line_model, f"I{trace}", K, trace)
+        measured = current_value(model, f"I{trace}", h)
+        assert nodes.mirrored == (symmetry == "even" and len(line_model.section.signals) == 1)
+        factor = 2 if nodes.mirrored else 1
+        assert abs(measured - factor * enclosed) <= 1e-12 * abs(measured)
+
+
+@pytest.mark.parametrize("name", ["stripline", "thin strip", "pair"])
+def test_half_model_measures_the_full_current(name):
+    """With h mirror symmetric as in the even mode, the half model gives the full model's current.
+
+    Even mode: hx is even in x and hy odd, so hy vanishes on the magnetic wall. hx[i] sits on grid
+    line i and hy[i] between lines i and i + 1. For a trace cut by the wall, the half loop counts
+    half a cell of hx at x = 0 and is doubled, which also tests the half cell there.
+    """
+    full = build(name, "none")
+    half = build(name, "even")
+    rng = np.random.default_rng(6)
+    hx = rng.standard_normal(full.model.shape)
+    hx = (hx + hx[::-1]) / 2
+    hy = np.zeros(full.model.shape)
+    random_hy = rng.standard_normal(full.model.shape)[:-1]
+    hy[:-1] = (random_hy - random_hy[::-1]) / 2
+    full_fields = {"Hx": hx, "Hy": hy}
+    half_fields = {field: values[half.first_column :] for field, values in full_fields.items()}
+
+    trace = len(full.section.signals) - 1
+    line3d.add_current_probe(full, "I", K, trace)
+    line3d.add_current_probe(half, "I", K, trace)
+    full_current = current_value(full.model, "I", full_fields)
+    half_current = current_value(half.model, "I", half_fields)
+    assert abs(half_current - full_current) <= 1e-12 * abs(full_current)
+
+
+def test_probe_records_on_a_solver():
+    """A solver records the same sums: I from h before the step's E update, V from E after it.
+
+    With zero E, the h update of the first step changes nothing, so the current is that of the
+    random h set at the start. current_record adds the hx and the hy probe.
+    """
+    line_model = build("stripline", "even")
+    line3d.add_voltage_probe(line_model, "V", K)
+    line3d.add_current_probe(line_model, "I", K)
+    solver = NumpyFdtd(line_model.model)
+    rng = np.random.default_rng(7)
+    h = {field: rng.standard_normal(line_model.model.shape) for field in ("Hx", "Hy")}
+    for field, values in h.items():
+        solver.set_field(field, values)
+    solver.run(1)
+    current = current_value(line_model.model, "I", h)
+    assert line3d.current_record(solver, "I")[0] == pytest.approx(current, rel=1e-12)
+    voltage = probe_value(line_model.model, "V", {"Ey": solver.field("Ey")})
+    assert voltage != 0
+    assert solver.probe("V")[0] == pytest.approx(voltage, rel=1e-12)
+
+
+def test_trace_nodes():
+    """Grid lines of the traces, the middle line, and the traces a half model does not hold."""
+    line_model = build("pair", "odd")
+    x, y = line_model.model.lines[:2]
+    nodes = line3d.trace_nodes(line_model, 1)
+    assert x[nodes.i0] == pytest.approx(0.1 * MM, abs=1e-12)
+    assert x[nodes.i1] == pytest.approx(0.25 * MM, abs=1e-12)
+    assert x[nodes.center] == pytest.approx(0.175 * MM, abs=1e-12)
+    assert y[nodes.j0] == pytest.approx(0.368 * MM, abs=1e-12)
+    assert y[nodes.j1] == pytest.approx(0.403 * MM, abs=1e-12)
+    assert not nodes.mirrored
+    with pytest.raises(ValueError, match="mirror image"):
+        line3d.trace_nodes(line_model, 0)
+    single = build("stripline", "even")
+    nodes = line3d.trace_nodes(single, 0)
+    assert (nodes.i0, nodes.center, nodes.mirrored) == (0, 0, True)
+
+
+def test_box_cutoff():
+    """The estimates of section 2 of the Phase 3 design, on boxes where they are exact or simple."""
+    width, height, eps = 4e-3, 1e-3, 4.0
+    box = Rect(-width / 2, width / 2, 0.0, height)
+    trace = (Rect(-1e-4, 1e-4, 4e-4, 5e-4),)
+    filled = (Layer(0.0, height, eps),)
+    # A box filled with one dielectric: TE10 across the width.
+    closed = CrossSection(box, trace, filled)
+    assert line3d.box_cutoff(closed) == pytest.approx(C0 / (2 * width * np.sqrt(eps)))
+    # Magnetic top: a quarter wave up the height is lower than half a wave across.
+    tall = CrossSection(Rect(-1e-3, 1e-3, 0.0, 3e-3), trace, (), top="open")
+    assert line3d.box_cutoff(tall) == pytest.approx(C0 / (4 * 3e-3))
+    # Ground at the top as well: half a wave up the height.
+    tall_closed = CrossSection(Rect(-1e-3, 1e-3, 0.0, 3e-3), trace, ())
+    assert line3d.box_cutoff(tall_closed) == pytest.approx(C0 / (2 * 3e-3))
+    # A layer above the box changes nothing.
+    above = CrossSection(box, trace, (*filled, Layer(2 * height, 3 * height, 10.0)))
+    assert line3d.box_cutoff(above) == pytest.approx(C0 / (2 * width * np.sqrt(eps)))
+    # Half the height in the dielectric: 1 / eps_series = (1/2) / 4 + (1/2) / 1.
+    layered = CrossSection(box, trace, (Layer(0.0, height / 2, eps),))
+    assert line3d.box_cutoff(layered) == pytest.approx(C0 / (2 * width) * np.sqrt(0.625))
+    # Two ground planes with magnetic walls between them carry a mode of their own.
+    parallel_plates = CrossSection(box, trace, filled, sides="open")
+    assert line3d.box_cutoff(parallel_plates) == 0.0
+
+
+def test_box_modes_limit_the_frequency_of_inhomogeneous_lines():
+    """A microstrip raises above 0.8 times the box cutoff; a stripline, one dielectric, does not."""
+    section = microstrip(0.15 * MM, 0.092 * MM, 0.070 * MM, 4.2, margin=60)
+    limit = line3d.BOX_MODE_MARGIN * line3d.box_cutoff(section)
+    assert limit < 20e9
+    # Slowly growing cells, so that none is too long at these frequencies.
+    kwargs = {"finest": 0.04 * MM, "growth": 1.1}
+    line3d.extrude(section, CELLS_Z, f_max=0.99 * limit, **kwargs)
+    with pytest.raises(ValueError, match="box modes"):
+        line3d.extrude(section, CELLS_Z, f_max=1.01 * limit, **kwargs)
+
+    section, finest = CASES["stripline"]
+    assert F_MAX > line3d.BOX_MODE_MARGIN * line3d.box_cutoff(section)
+    build("stripline", "none")
+
+
+def test_cells_must_be_short_against_the_wavelength():
+    """The largest cell of the stripline is just below 1/20 of a wavelength at 20 GHz in eps 4.2."""
+    line_model = build("stripline", "none")
+    model = line_model.model
+    largest = max(width.max() for width in model.widths)
+    wavelength = C0 / (F_MAX * np.sqrt(4.2))
+    assert 0.8 * wavelength / 20 < largest < wavelength / 20
+    section, finest = CASES["stripline"]
+    f_max = wavelength / 20 / largest * F_MAX
+    line3d.extrude(section, CELLS_Z, finest=finest, f_max=0.99 * f_max)
+    with pytest.raises(ValueError, match="wavelengths"):
+        line3d.extrude(section, CELLS_Z, finest=finest, f_max=1.01 * f_max)
+    with pytest.raises(ValueError, match="wavelengths"):
+        line3d.extrude(section, CELLS_Z, finest=finest, f_max=F_MAX, dz=0.4 * MM)
+
+
+@pytest.mark.parametrize("name", ["thin strip", "microstrip"])
+def test_cell_size_uses_the_material_of_each_cell(name):
+    """On a section with air and a dielectric, the limit is set by each cell's own permittivity.
+
+    The limit is computed here on its own, from the section's layers at the middle of each row of
+    cells. In "thin strip" the worst cell is a wide one in the eps_r 10.2 substrate, so a check
+    with one permittivity for the whole section would put the limit elsewhere.
+    """
+    section, finest = CASES[name]
+    x, y = line3d.mirrored_grid(section, finest).x, make_grid(section, finest).y
+    eps_r = np.array([section.eps_r_at(middle) for middle in (y[:-1] + y[1:]) / 2])
+    longest = np.maximum(np.maximum(np.diff(x)[:, None], np.diff(y)[None, :]), line3d.DZ)
+    f_limit = C0 / (line3d.CELLS_PER_WAVELENGTH * np.max(longest * np.sqrt(eps_r)[None, :]))
+    line3d.extrude(section, CELLS_Z, finest=finest, f_max=0.99 * f_limit)
+    with pytest.raises(ValueError, match="wavelengths"):
+        line3d.extrude(section, CELLS_Z, finest=finest, f_max=1.01 * f_limit)
+
+
+def test_invalid_line_models_are_rejected():
+    section, finest = CASES["stripline"]
+    kwargs = {"finest": finest, "f_max": F_MAX}
+    with pytest.raises(ValueError, match="symmetry"):
+        line3d.extrude(section, CELLS_Z, symmetry="half", **kwargs)
+    with pytest.raises(ValueError, match="electric wall"):
+        line3d.extrude(section, CELLS_Z, symmetry="odd", **kwargs)
+    shifted = CrossSection(section.box, (Rect(0.0, 0.2 * MM, 0.28 * MM, 0.3 * MM),), ())
+    with pytest.raises(ValueError, match="symmetric"):
+        line3d.extrude(shifted, CELLS_Z, **kwargs)
+    box = section.box
+    wider_right = CrossSection(Rect(box.x0, 2 * box.x1, box.y0, box.y1), section.signals, ())
+    with pytest.raises(ValueError, match="symmetric"):
+        line3d.extrude(wider_right, CELLS_Z, **kwargs)
+    upside_down = CrossSection(section.box, section.signals, section.layers, bottom="open")
+    with pytest.raises(ValueError, match="ground plane"):
+        line3d.extrude(upside_down, CELLS_Z, **kwargs)

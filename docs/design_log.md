@@ -518,3 +518,51 @@ between a lossless port and a lossy one of 1.5 times the impedance (Zc phases 5e
 finds S12 = S21 to 1e-10. With either of the other factors it fails. For the comparison with a reference impedance, S is converted to
 ABCD and back with the formulas of Pozar (Table 4.2), which hold for complex impedances with these waves
 (`renormalize`). They need the same Zc at both ports, which all Phase 3 two-ports have.
+
+### D-015: a line is its cross-section extruded along z, in a closed box (2026-12-10)
+
+`line3d.extrude` turns a Phase 1 cross-section into an FDTD model of a line along z. x runs across the board,
+y up and z along the line, as in Phase 1.
+
+- **A closed box across the line,** the same box Phase 1 solves: a "ground" side is an electric wall and an
+  "open" side a magnetic wall. There is no absorbing layer across the line, so the same-grid Laplace solution
+  stays an exact reference.
+- **Absorbing layers only at the two ends of z,** 10 cells each. The traces and dielectrics run through them
+  to the wall behind. The fit of the ports separates the waves (D-013), so their reflection does not enter
+  the results.
+- **Equal cells along z, dz = 0.1 mm.** On a line that does not change along z the steps of the grid only
+  change beta, and `fdtd_theory.corrected_eps_eff` removes that change exactly, so finer steps along z would
+  cost time for nothing.
+- **Half models.** The sections are symmetric about x = 0. A model can hold the half at x >= 0, with a magnetic
+  wall at x = 0 for a single trace or the even mode of a pair, and an electric wall for the odd mode. The grid
+  across the line is make_grid's at x >= 0, mirrored. make_grid already has a line at x = 0, the middle between
+  two edges, but nothing makes its two halves equal to the last bit.
+  Mirroring makes a half model exactly half of the full one. Laplace references are solved on the full grid.
+- **V and I as on a real line.** V is minus the sum of Ey times the cell height from the ground plane at y = 0
+  to the bottom of the trace, up its middle. I is the sum of h around the trace, half a cell outside it, at
+  z_(k + 1/2), each value weighted by the distance between the cell midpoints beside it, divided by eta0. This
+  sum equals the solver's own (curl h)_z times the area, summed over the Ez edges inside the loop, so it is the
+  current the Ez update sees. A test checks this to 1e-12 on random h against the Ez that one step of the
+  NumPy solver produces. When a half model cuts a trace, the side on the wall drops out (hy is zero there),
+  the hx values at x = 0 count half a cell, and the sum is doubled. A test checks that the half model then
+  gives the full model's current for mirror-symmetric h.
+- **Conductors.** The conducting E edges of the model are exactly those between nodes that Laplace labels as
+  ground or trace, in every test case and also in the absorbing layers. This guards against a repeat of
+  B-006, where a trace lost its lowest row of nodes.
+
+Two checks make `extrude` raise instead of giving a model that cannot be right:
+
+- **Cell size.** No cell, across or along the line, may be longer than 1/20 of the wavelength at the highest
+  frequency in its own material.
+- **Box modes.** A line with more than one dielectric, such as a microstrip, has a mode that is only nearly
+  TEM, and its fields can couple to modes of the box. These must not travel in the band: f_max must be at most
+  0.8 times an estimate of the lowest box cutoff. The estimate fills the box with
+  eps_series = H / sum(h_i / eps_i) and takes the lowest of c / (2 W sqrt(eps_series)) across the full width W,
+  and c / (2 H sqrt(eps_series)) up the height H, or c / (4 H sqrt(eps_series)) with an electric wall at one end
+  and a magnetic wall at the other. The estimate errs high: across the width it is the Rayleigh quotient of
+  the trial field Hz = sin(pi x / W), the same at every height, and the true lowest cutoff is never above
+  that, so the factor 0.8 also has to cover this error. Two ground planes with magnetic sides carry a parallel-plate mode with no
+  cutoff, so the estimate is then 0. A box filled with one dielectric is exempt: its line mode has exactly the
+  static pattern, an exact solution of the grid, which excites no other mode on a uniform line. This check
+  is necessary but not sufficient. The plane-position test of the validation (T8) and the residual of the
+  fit (D-013) remain the run-time evidence of a clean line.
