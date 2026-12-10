@@ -1,0 +1,92 @@
+// FDTD on the CPU, with one thread per core.
+#include <algorithm>
+
+#include "fdtd.h"
+#include "fdtd_storage.h"
+#include "fdtd_update.h"
+
+namespace pcbfield {
+namespace {
+
+template <typename T>
+using HostArray = std::vector<T>;
+
+template <typename Real>
+class CpuFdtd : public Fdtd<Real> {
+public:
+    explicit CpuFdtd(const Problem<Real>& problem)
+        : storage_(problem), sources_(problem.sources), probes_(problem.probes) {}
+
+    void run(int steps) override {
+        samples_.assign(probes_.size(), {});
+        for (int s = 0; s < steps; ++s) {
+            for_all_points([](const View<Real>& v, int i, int j, int k) { update_h(v, i, j, k); });
+            for_all_points([](const View<Real>& v, int i, int j, int k) { update_e(v, i, j, k); });
+            apply_sources();
+            record_probes();
+            ++step_;
+        }
+    }
+
+    std::vector<Real> field(int field) const override {
+        const Real* values = storage_.field(field);
+        return std::vector<Real>(values, values + storage_.points());
+    }
+
+    void set_field(int field, const std::vector<Real>& values) override {
+        std::copy(values.begin(), values.end(), storage_.field(field));
+    }
+
+    std::vector<Real> samples(int probe) const override { return samples_.at(probe); }
+
+private:
+    template <typename Update>
+    void for_all_points(Update update) {
+        const View<Real> v = storage_.view();
+#pragma omp parallel for
+        for (int i = 0; i < v.size[0]; ++i) {
+            for (int j = 0; j < v.size[1]; ++j) {
+                for (int k = 0; k < v.size[2]; ++k) {
+                    update(v, i, j, k);
+                }
+            }
+        }
+    }
+
+    void apply_sources() {
+        for (const PointSource<Real>& source : sources_) {
+            if (step_ < source.waveform.size()) {
+                Real* e = storage_.field(source.component);
+                for (std::size_t p = 0; p < source.index.size(); ++p) {
+                    e[source.index[p]] += source.weights[p] * source.waveform[step_];
+                }
+            }
+        }
+    }
+
+    void record_probes() {
+        for (std::size_t number = 0; number < probes_.size(); ++number) {
+            const Real* values = storage_.field(probes_[number].field);
+            for (int n : probes_[number].index) {
+                samples_[number].push_back(values[n]);
+            }
+        }
+    }
+
+    Storage<Real, HostArray> storage_;
+    std::vector<PointSource<Real>> sources_;
+    std::vector<Probe> probes_;
+    std::vector<std::vector<Real>> samples_;
+    std::size_t step_ = 0;
+};
+
+}  // namespace
+
+template <typename Real>
+std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem) {
+    return std::make_unique<CpuFdtd<Real>>(problem);
+}
+template std::unique_ptr<Fdtd<float>> make_cpu_fdtd(const Problem<float>&);
+template std::unique_ptr<Fdtd<double>> make_cpu_fdtd(const Problem<double>&);
+
+}  // namespace pcbfield

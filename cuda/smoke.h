@@ -33,4 +33,8 @@ void run_empty_kernel();
 // On the GPU, sets element i of an n-element array to i; then copies the array to host_out.
 void fill_index(std::int32_t* host_out, int n);
 
+// Deliberately writes one element past the end of an array. Only for checking that compute-sanitizer
+// would find such a mistake in the other kernels; nothing else calls it.
+void write_past_the_end();
+
 }  // namespace pcbfield

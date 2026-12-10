@@ -1,15 +1,84 @@
 // Python module pcbfield._cuda.
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
 
 #include <stdexcept>
+#include <string>
 
+#include "fdtd.h"
 #include "smoke.h"
 
 namespace py = pybind11;
 
+namespace {
+
+template <typename T>
+using Array = py::array_t<T, py::array::c_style | py::array::forcecast>;
+
+template <typename T>
+std::vector<T> to_vector(const Array<T>& array) {
+    return std::vector<T>(array.data(), array.data() + array.size());
+}
+
+// Classes for one precision. Their names end in "32" or "64".
+template <typename Real>
+void bind_fdtd(py::module_& m, const std::string& suffix) {
+    using pcbfield::AxisTable;
+    using pcbfield::Fdtd;
+    using pcbfield::Problem;
+
+    py::class_<Problem<Real>>(m, ("Problem" + suffix).c_str())
+        .def(py::init([](std::array<int, 3> size, std::array<int, 3> pml_cells, Real c_dt) {
+            Problem<Real> problem;
+            problem.size = size;
+            problem.pml_cells = pml_cells;
+            problem.c_dt = c_dt;
+            return problem;
+        }))
+        .def("set_coefficients",
+             [](Problem<Real>& p, int component, const Array<Real>& ca, const Array<Real>& cb) {
+                 p.ca.at(component) = to_vector(ca);
+                 p.cb.at(component) = to_vector(cb);
+             })
+        .def("set_axis",
+             [](Problem<Real>& p, const std::string& derivative_of, int axis,
+                const Array<Real>& factor, const Array<Real>& b, const Array<Real>& c) {
+                 auto& tables = derivative_of == "E" ? p.e_axis : p.h_axis;
+                 tables.at(axis) = {to_vector(factor), to_vector(b), to_vector(c)};
+             })
+        .def("add_source",
+             [](Problem<Real>& p, int component, const Array<int>& index, const Array<Real>& weights,
+                const Array<Real>& waveform) {
+                 p.sources.push_back(
+                     {component, to_vector(index), to_vector(weights), to_vector(waveform)});
+             })
+        .def("add_probe", [](Problem<Real>& p, int field, const Array<int>& index) {
+            p.probes.push_back({field, to_vector(index)});
+        });
+
+    py::class_<Fdtd<Real>>(m, ("Fdtd" + suffix).c_str())
+        .def("run", &Fdtd<Real>::run, py::call_guard<py::gil_scoped_release>())
+        .def("field",
+             [](const Fdtd<Real>& f, int field) {
+                 const std::vector<Real> values = f.field(field);
+                 return py::array_t<Real>(values.size(), values.data());
+             })
+        .def("set_field", [](Fdtd<Real>& f, int field,
+                             const Array<Real>& values) { f.set_field(field, to_vector(values)); })
+        .def("samples", [](const Fdtd<Real>& f, int probe) {
+            const std::vector<Real> values = f.samples(probe);
+            return py::array_t<Real>(values.size(), values.data());
+        });
+
+    m.def("make_cpu_fdtd", &pcbfield::make_cpu_fdtd<Real>);
+    m.def("make_cuda_fdtd", &pcbfield::make_cuda_fdtd<Real>);
+}
+
+}  // namespace
+
 PYBIND11_MODULE(_cuda, m) {
-    m.doc() = "CUDA kernels of pcbfield";
+    m.doc() = "CUDA kernels of pcbfield, and the same solver for the CPU";
 
     m.def(
         "device_status",
@@ -47,4 +116,10 @@ PYBIND11_MODULE(_cuda, m) {
             return out;
         },
         py::arg("n"), "Return [0, 1, ..., n-1] as int32, written by a kernel on the GPU.");
+
+    m.def("write_past_the_end", &pcbfield::write_past_the_end,
+          "Make a memory error on purpose, to check that compute-sanitizer finds it.");
+
+    bind_fdtd<float>(m, "32");
+    bind_fdtd<double>(m, "64");
 }

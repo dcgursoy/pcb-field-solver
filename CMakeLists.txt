@@ -23,12 +23,13 @@ set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
 # nvcc compiles the kernels; the host compiler alone compiles the Python bindings. The two meet
 # only in plain C++ headers, so nvcc never has to parse pybind11.
-add_library(pcbfield_kernels STATIC cuda/smoke.cu)
+add_library(pcbfield_kernels STATIC cuda/smoke.cu cuda/fdtd_cuda.cu)
 set_target_properties(pcbfield_kernels PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(pcbfield_kernels PRIVATE -Xcompiler=-Wall,-Wextra)
 
+find_package(OpenMP REQUIRED)
 find_package(pybind11 CONFIG REQUIRED)
-pybind11_add_module(_cuda cuda/bindings.cpp)
+pybind11_add_module(_cuda cuda/bindings.cpp cuda/fdtd_cpu.cpp)
 target_compile_options(_cuda PRIVATE -Wall -Wextra)
-target_link_libraries(_cuda PRIVATE pcbfield_kernels)
+target_link_libraries(_cuda PRIVATE pcbfield_kernels OpenMP::OpenMP_CXX)
 install(TARGETS _cuda LIBRARY DESTINATION pcbfield)

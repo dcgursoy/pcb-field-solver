@@ -1,35 +1,8 @@
 #include "smoke.h"
 
-#include <cuda_runtime.h>
-
-#include <stdexcept>
+#include "device.h"
 
 namespace pcbfield {
-namespace {
-
-void check(cudaError_t status, const char* what) {
-    if (status != cudaSuccess) {
-        cudaGetLastError();  // clear the stored error, or the next launch would report it again
-        throw std::runtime_error(std::string(what) + ": " + cudaGetErrorName(status) + " (" +
-                                 cudaGetErrorString(status) + ")");
-    }
-}
-
-// Device memory that is freed when it goes out of scope, also when check() throws.
-class DeviceArray {
-public:
-    explicit DeviceArray(std::size_t bytes) { check(cudaMalloc(&data_, bytes), "cudaMalloc"); }
-    ~DeviceArray() { cudaFree(data_); }
-    DeviceArray(const DeviceArray&) = delete;
-    DeviceArray& operator=(const DeviceArray&) = delete;
-
-    std::int32_t* get() const { return static_cast<std::int32_t*>(data_); }
-
-private:
-    void* data_ = nullptr;
-};
-
-}  // namespace
 
 __global__ void empty_kernel() {}
 
@@ -39,6 +12,8 @@ __global__ void fill_index_kernel(std::int32_t* out, unsigned n) {
         out[i] = static_cast<std::int32_t>(i);
     }
 }
+
+__global__ void write_past_the_end_kernel(std::int32_t* out, int n) { out[n] = 1; }
 
 DeviceStatus device_status() {
     int count = 0;
@@ -77,13 +52,20 @@ void fill_index(std::int32_t* host_out, int n) {
     const unsigned size = static_cast<unsigned>(n);
     const unsigned threads_per_block = 256;
     const unsigned blocks = (size + threads_per_block - 1) / threads_per_block;  // rounded up
-    const std::size_t bytes = size * sizeof(std::int32_t);
 
-    DeviceArray device(bytes);
-    fill_index_kernel<<<blocks, threads_per_block>>>(device.get(), size);
+    DeviceArray<std::int32_t> device(size);
+    fill_index_kernel<<<blocks, threads_per_block>>>(device.data(), size);
     check(cudaGetLastError(), "launching fill_index_kernel");
     check(cudaDeviceSynchronize(), "running fill_index_kernel");
-    check(cudaMemcpy(host_out, device.get(), bytes, cudaMemcpyDeviceToHost), "cudaMemcpy");
+    check(cudaMemcpy(host_out, device.data(), size * sizeof(std::int32_t), cudaMemcpyDeviceToHost),
+          "cudaMemcpy");
+}
+
+void write_past_the_end() {
+    DeviceArray<std::int32_t> device(100);
+    write_past_the_end_kernel<<<1, 1>>>(device.data(), 100);
+    check(cudaGetLastError(), "launching write_past_the_end_kernel");
+    check(cudaDeviceSynchronize(), "running write_past_the_end_kernel");
 }
 
 }  // namespace pcbfield
