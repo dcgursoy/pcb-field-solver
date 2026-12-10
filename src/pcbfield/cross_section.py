@@ -5,6 +5,7 @@ the same everywhere: impedance and capacitance per length depend only on ratios 
 """
 
 from dataclasses import dataclass
+from itertools import pairwise
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,13 @@ class CrossSection:
     top: str = "ground"
     sides: str = "ground"  # left and right
 
+    def eps_r_at(self, y):
+        """Relative permittivity at the height y, which must not be on the surface of a layer."""
+        for layer in self.layers:
+            if layer.y0 < y < layer.y1:
+                return layer.eps_r
+        return 1.0
+
     def __post_init__(self):
         for name in ("bottom", "top", "sides"):
             if getattr(self, name) not in ("ground", "open"):
@@ -50,6 +58,12 @@ class CrossSection:
                 and self.box.y0 <= signal.y0 <= signal.y1 <= self.box.y1
             ):
                 raise ValueError(f"{signal} has no width or is not inside the box")
+        for layer in self.layers:
+            if not layer.y0 < layer.y1:
+                raise ValueError(f"{layer} must have y0 < y1")
+        for lower, upper in pairwise(sorted(self.layers, key=lambda layer: layer.y0)):
+            if upper.y0 < lower.y1 - 1e-6 * (lower.y1 - lower.y0):  # more than a rounding error
+                raise ValueError(f"{lower} and {upper} overlap")
 
 
 def _traces(width, spacing, y, thickness):
@@ -62,7 +76,7 @@ def _traces(width, spacing, y, thickness):
     )
 
 
-def microstrip(width, height, thickness, eps_r, spacing=None, margin=100, walls="ground"):
+def microstrip(width, height, thickness, eps_r, spacing=None, margin=300, walls="ground"):
     """Trace on a dielectric of the given height above a ground plane, with air above.
 
     With `spacing`, an edge-coupled pair. The box ends `margin` times the height away from the
@@ -75,14 +89,14 @@ def microstrip(width, height, thickness, eps_r, spacing=None, margin=100, walls=
     return CrossSection(box, traces, layers, bottom="ground", top=walls, sides=walls)
 
 
-def stripline(width, plane_distance, thickness, eps_r, spacing=None, margin=5, walls="ground"):
+def stripline(width, plane_distance, thickness, eps_r, spacing=None, margin=5):
     """Trace centered between two ground planes, in one dielectric.
 
     With `spacing`, an edge-coupled pair. The box ends `margin` times the plane distance to the left
-    and right of the traces. `walls` is the kind of these two sides.
+    and right of the traces.
     """
     traces = _traces(width, spacing, (plane_distance - thickness) / 2, thickness)
     far = margin * plane_distance
     box = Rect(traces[0].x0 - far, traces[-1].x1 + far, 0.0, plane_distance)
     layers = (Layer(0.0, plane_distance, eps_r),)
-    return CrossSection(box, traces, layers, bottom="ground", top="ground", sides=walls)
+    return CrossSection(box, traces, layers, bottom="ground", top="ground", sides="ground")

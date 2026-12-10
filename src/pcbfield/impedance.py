@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from pcbfield.grid import make_grid
 from pcbfield.laplace import LaplaceSolver
 
 C0 = 299792458.0  # speed of light in m/s
@@ -47,19 +48,44 @@ def line_from_capacitance(c, c_air):
     return Line(z0=1 / (C0 * np.sqrt(c * c_air)), eps_eff=c / c_air)
 
 
-def extrapolate(coarse, medium, fine):
-    """Limit of results from three grids, each with half the cell size of the one before.
+def error_order(section, dielectric=True):
+    """Power p of the cell size d in the largest part, d^p, of the error of the capacitance.
 
-    If the error shrinks by the same factor r from grid to grid, the differences between the results
-    do so too, and the error left on the finest grid is (fine - medium) * r / (1 - r).
-    Returns the limit and the order of convergence p, where r = 1 / 2^p.
+    At a sharp edge of a conductor the potential varies like r^a with the distance r, where a < 1.
+    So the field is infinite there, and the error of the capacitance shrinks only like d^(2a).
+
+    - Edge of an infinitely thin strip: a = 1/2, so p = 1.
+    - Right-angled corner: a follows from matching the potentials r^a sin(a * angle) in the two
+      regions around it, the half plane above or below the trace and the quarter plane beside it:
+      tan(a pi / 2)^2 = 1 + 2 eps_beside / eps_half_plane. In a single dielectric a = 2/3, p = 4/3.
+
+    The worst corner decides.
     """
-    if fine == medium:
-        return fine, np.inf
-    r = (fine - medium) / (medium - coarse)
-    if not 0 < r < 1:
-        raise ValueError("the results do not converge steadily; start from a finer grid")
-    return fine + (fine - medium) * r / (1 - r), -np.log2(r)
+    orders = []
+    for signal in section.signals:
+        thickness = signal.y1 - signal.y0
+        if thickness == 0:
+            orders.append(1.0)
+            continue
+        step = 1e-6 * thickness
+        for corner, outward in ((signal.y0, -step), (signal.y1, step)):
+            ratio = 1.0
+            if dielectric:
+                ratio = section.eps_r_at(corner - outward) / section.eps_r_at(corner + outward)
+            orders.append(4 / np.pi * np.arctan(np.sqrt(1 + 2 * ratio)))
+    return min(orders)
+
+
+def extrapolate(coarse, medium, fine, order):
+    """Estimate the result for cells of size zero from three grids, each twice as fine as the last.
+
+    Assumes result = limit + A d^order + B d^2 for the cell size d: the error from the sharp edges
+    and the ordinary error of central differences. Two grids remove one term, three remove both.
+    """
+    factor = 2**order
+    without_edge_error_1 = (factor * medium - coarse) / (factor - 1)
+    without_edge_error_2 = (factor * fine - medium) / (factor - 1)
+    return (4 * without_edge_error_2 - without_edge_error_1) / 3
 
 
 def mode_capacitances(section, grid):
@@ -80,28 +106,29 @@ def mode_capacitances(section, grid):
     return np.array(columns).T
 
 
-def _solve_modes(section, grid, extrapolated):
-    if not extrapolated:
-        return [line_from_capacitance(*mode) for mode in mode_capacitances(section, grid)]
+def _solve_modes(section, grid):
+    grid = grid or make_grid(section)
     grids = [grid, grid.refined(), grid.refined().refined()]
-    coarse, medium, fine = (mode_capacitances(section, g) for g in grids)
-    return [
-        line_from_capacitance(*(extrapolate(*c)[0] for c in zip(*mode, strict=True)))
-        for mode in zip(coarse, medium, fine, strict=True)
-    ]
+    results = [mode_capacitances(section, g) for g in grids]
+    orders = np.array([error_order(section), error_order(section, dielectric=False)])
+    return [line_from_capacitance(c, c_air) for c, c_air in extrapolate(*results, orders)]
 
 
-def solve_line(section, grid, extrapolated=True):
+def solve_line(section, grid=None):
     """Impedance and effective permittivity of a single trace.
 
-    By default, solves on the given grid and two refinements of it and extrapolates the capacitances
-    to cells of size zero. With extrapolated=False, uses the given grid only.
+    Solves on the given grid and two refinements of it, and extrapolates the capacitances to cells
+    of size zero. The default is the grid from make_grid.
     """
-    (line,) = _solve_modes(section, grid, extrapolated)
+    if len(section.signals) != 1:
+        raise ValueError("solve_line needs one trace; use solve_pair for a pair")
+    (line,) = _solve_modes(section, grid)
     return line
 
 
-def solve_pair(section, grid, extrapolated=True):
-    """Even and odd mode of a symmetric pair of traces; `extrapolated` is as for solve_line."""
-    even, odd = _solve_modes(section, grid, extrapolated)
+def solve_pair(section, grid=None):
+    """Even and odd mode of a symmetric pair of traces, computed like solve_line."""
+    if len(section.signals) != 2:
+        raise ValueError("solve_pair needs two traces; use solve_line for one")
+    even, odd = _solve_modes(section, grid)
     return Pair(even=even, odd=odd)

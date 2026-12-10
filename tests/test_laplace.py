@@ -1,4 +1,8 @@
-"""Properties the discrete solution must have up to rounding errors, whatever the grid."""
+"""Properties the discrete solution must have up to rounding errors, whatever the grid.
+
+Capacitances in F/m are so small that the default absolute tolerance of pytest.approx, 1e-12, would
+accept errors of several percent. Hence abs=0.
+"""
 
 import numpy as np
 import pytest
@@ -28,14 +32,14 @@ def irregular_grid():
 def test_parallel_plates(irregular_grid):
     section = plate_section((Layer(0.0, HEIGHT, 4.2),))
     c = LaplaceSolver(section, irregular_grid).capacitance_matrix()
-    assert c[0, 0] == pytest.approx(4.2 * EPS0 * WIDTH / HEIGHT, rel=1e-12)
+    assert c[0, 0] == pytest.approx(4.2 * EPS0 * WIDTH / HEIGHT, rel=1e-12, abs=0)
 
 
 def test_two_dielectrics_in_series(irregular_grid):
     section = plate_section((Layer(0.0, 0.5, 10.0), Layer(0.5, HEIGHT, 2.0)))
     solver = LaplaceSolver(section, irregular_grid)
     expected = EPS0 * WIDTH / (0.5 / 10.0 + 1.5 / 2.0)
-    assert solver.capacitance_matrix()[0, 0] == pytest.approx(expected, rel=1e-12)
+    assert solver.capacitance_matrix()[0, 0] == pytest.approx(expected, rel=1e-12, abs=0)
     # The voltage divides like that of two capacitors in series.
     at_interface = solver.potential([1.0])[:, np.flatnonzero(irregular_grid.y == 0.5)[0]]
     np.testing.assert_allclose(at_interface, (0.5 / 10.0) / (0.5 / 10.0 + 1.5 / 2.0), rtol=1e-12)
@@ -44,7 +48,7 @@ def test_two_dielectrics_in_series(irregular_grid):
 def test_dielectrics_can_be_replaced_by_air(irregular_grid):
     section = plate_section((Layer(0.0, 0.5, 10.0), Layer(0.5, HEIGHT, 2.0)))
     c = LaplaceSolver(section, irregular_grid, dielectric=False).capacitance_matrix()
-    assert c[0, 0] == pytest.approx(EPS0 * WIDTH / HEIGHT, rel=1e-12)
+    assert c[0, 0] == pytest.approx(EPS0 * WIDTH / HEIGHT, rel=1e-12, abs=0)
 
 
 @pytest.fixture
@@ -57,7 +61,7 @@ def unequal_pair():
 
 def test_capacitance_matrix_is_symmetric_with_negative_coupling(unequal_pair):
     c = LaplaceSolver(unequal_pair, make_grid(unequal_pair, 0.05)).capacitance_matrix()
-    assert c[0, 1] == pytest.approx(c[1, 0], rel=1e-10)
+    assert c[0, 1] == pytest.approx(c[1, 0], rel=1e-10, abs=0)
     assert c[0, 1] < 0 < c[0, 0] < c[1, 1]
 
 
@@ -68,6 +72,22 @@ def test_charges_add_up_to_zero_and_potential_stays_between_the_voltages(unequal
     assert abs(charges.sum()) < 1e-10 * np.abs(charges).max()
     assert potential.min() == -2.0
     assert potential.max() == 1.0
+
+
+def test_edges_that_differ_by_little_more_than_rounding_are_treated_as_one():
+    """The surface of the dielectric and the bottom of the trace, 3 parts in 10^8 apart."""
+    exact = microstrip(width=1.0, height=1.0, thickness=0.2, eps_r=4.2, margin=5)
+    (trace,) = exact.signals
+    raised = Rect(trace.x0, trace.x1, trace.y0 + 3e-8, trace.y1)
+    shifted = CrossSection(exact.box, (raised,), exact.layers)
+    for refinements in range(3):
+        c = []
+        for section in (exact, shifted):
+            grid = make_grid(section, finest=0.02)
+            for _ in range(refinements):
+                grid = grid.refined()
+            c.append(LaplaceSolver(section, grid).capacitance_matrix()[0, 0])
+        assert c[1] == pytest.approx(c[0], rel=1e-6, abs=0)
 
 
 def test_conductors_that_touch_are_rejected():

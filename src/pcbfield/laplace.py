@@ -76,8 +76,9 @@ def _label_conductors(section, grid):
         if kind == "ground":
             labels[side] = GROUND
 
-    # Grid lines and conductor edges may differ by rounding errors.
-    tolerance = 1e-6 * min(np.diff(grid.x).min(), np.diff(grid.y).min())
+    # A conductor edge can differ from its grid line, because make_grid merges edges that are closer
+    # than about 1e-6 cells. The tolerance has to be larger than that, also after refinements.
+    tolerance = 1e-4 * min(np.diff(grid.x).min(), np.diff(grid.y).min())
     for k, signal in enumerate(section.signals):
         in_x = (grid.x >= signal.x0 - tolerance) & (grid.x <= signal.x1 + tolerance)
         in_y = (grid.y >= signal.y0 - tolerance) & (grid.y <= signal.y1 + tolerance)
@@ -92,10 +93,7 @@ def _label_conductors(section, grid):
 
 def _cell_permittivity(section, grid):
     """Relative permittivity of each grid cell, indexed [x, y]."""
-    middle = (grid.y[:-1] + grid.y[1:]) / 2
-    eps_r = np.ones(len(middle))
-    for layer in section.layers:
-        eps_r[(middle > layer.y0) & (middle < layer.y1)] = layer.eps_r
+    eps_r = [section.eps_r_at(y) for y in (grid.y[:-1] + grid.y[1:]) / 2]
     return np.tile(eps_r, (len(grid.x) - 1, 1))
 
 
