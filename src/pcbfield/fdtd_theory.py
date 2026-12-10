@@ -3,7 +3,7 @@
 import numpy as np
 from scipy.optimize import brentq
 
-from pcbfield.fdtd_model import C0
+from pcbfield.fdtd_model import C0, ETA0
 
 
 def yee_frequency(wave_vector, cell, dt):
@@ -26,6 +26,77 @@ def yee_phase_velocity(cells_per_wavelength, direction, courant, dimensions=3):
     k = 2 * np.pi / cells_per_wavelength  # for cells of size 1
     dt = courant / np.sqrt(dimensions) / C0
     return yee_frequency(k * unit, np.ones(3), dt) * cells_per_wavelength / C0
+
+
+# ---- lines along z (Phase 3) --------------------------------------------------------------------
+#
+# A line that does not change along z, on a grid with equal steps dz along z and time steps dt.
+# The equations across the line are the same as without the steps; only d/dz and d/dt change.
+# For waves exp(j omega t - gamma z) on the grid they become
+#
+#     d/dz -> -(2/dz) sinh(gamma dz / 2),    d/dt -> j (2/dt) sin(omega dt / 2) = j omega~.
+#
+# So every relation of the line without the steps holds on the grid with gamma replaced by
+# (2/dz) sinh(gamma dz / 2) and omega by omega~. eps below is the effective permittivity of the
+# line without the steps but with the same cells across it (eps_r for a homogeneous line).
+
+
+def yee_line_wavenumber(frequency, eps, dz, dt):
+    """Wave number beta in rad/m of a wave exp(j omega t - j beta z) on such a line.
+
+    Without the steps beta = omega sqrt(eps) / c. On the grid
+
+        sin(beta dz / 2) / dz = sqrt(eps) sin(omega dt / 2) / (c dt).
+
+    With eps = 1 this is yee_frequency for a wave along z. For a lossy eps (lossy_permittivity) beta
+    is complex with a negative imaginary part, so the wave decays toward +z. gamma = j beta.
+    Raises ValueError when beta dz would reach pi (two steps per wavelength). For a complex eps the
+    real part of sin(beta dz / 2) is checked, so 4.2 + 0j is refused just like 4.2.
+    """
+    eps = np.asarray(eps)
+    ratio = dz / (C0 * dt) * np.sqrt(eps) * np.sin(np.pi * np.asarray(frequency, dtype=float) * dt)
+    if np.any(np.real(ratio) >= 1):
+        raise ValueError("the wave is too short for the steps along z: beta dz would reach pi")
+    return 2 / dz * np.arcsin(ratio)
+
+
+def corrected_eps_eff(gamma, frequency, dz, dt):
+    """Effective permittivity of the line without the steps, from gamma measured on the grid.
+
+    The inverse of yee_line_wavenumber:
+
+        eps = -(c gamma~ / omega~)^2,   gamma~ = (2/dz) sinh(gamma dz / 2),
+                                        omega~ = (2/dt) sin(omega dt / 2).
+
+    gamma is the propagation constant in 1/m of exp(-gamma z), j beta without loss. The plain
+    -(c gamma / omega)^2 would be off by ((beta dz)^2 - (omega dt)^2) / 12 relative.
+
+    For a dispersive line (eps depends on frequency) the result is eps of the line without the
+    steps at omega~ / (2 pi), which is below the frequency by (omega dt)^2 / 24 relative.
+    """
+    omega_tilde = 2 / dt * np.sin(np.pi * np.asarray(frequency, dtype=float) * dt)
+    gamma_tilde = 2 / dz * np.sinh(np.asarray(gamma) * dz / 2)
+    return -((C0 * gamma_tilde / omega_tilde) ** 2)
+
+
+def lossy_permittivity(eps_r, conductivity, frequency, dt):
+    """Complex permittivity that a dielectric with conductivity in S/m has in the solver.
+
+    The solver takes the loss term eta0 s E at the mean of the old and the new E
+    (FdtdModel.e_coefficients). For E ~ exp(j omega n dt) its update then reads
+
+        j (omega~ / c) eps_r E + eta0 s cos(omega dt / 2) E = curl h.
+
+    Written like a lossless medium, j (omega~ / c) eps E = curl h, this gives
+
+        eps = eps_r - j s cos(omega dt / 2) / (eps0 omega~),   with eta0 c = 1 / eps0,
+
+    which tends to the usual eps_r - j s / (eps0 omega) for dt -> 0. With it the lossless formulas
+    hold for a line filled with such a dielectric, for example yee_line_wavenumber.
+    """
+    half = np.pi * np.asarray(frequency, dtype=float) * dt  # omega dt / 2
+    omega_tilde = 2 / dt * np.sin(half)
+    return eps_r - 1j * ETA0 * C0 * conductivity * np.cos(half) / omega_tilde
 
 
 def cpml_reflection(model, frequency):
