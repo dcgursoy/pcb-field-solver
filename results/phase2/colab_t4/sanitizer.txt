@@ -1,0 +1,35 @@
+========= COMPUTE-SANITIZER
+========= Invalid __global__ write of size 4 bytes
+=========     at pcbfield::write_past_the_end_kernel(int *, int)+0x60
+=========     by thread (0,0,0) in block (0,0,0)
+=========     Access to 0x7992ff000190 is out of bounds
+=========     and is 1 bytes after the nearest allocation at 0x7992ff000000 of size 400 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame:  [0x5e4b3] in _cuda.cpython-313-x86_64-linux-gnu.so
+=========         Host Frame:  [0xc0907] in _cuda.cpython-313-x86_64-linux-gnu.so
+=========         Host Frame:  [0x4a4de] in _cuda.cpython-313-x86_64-linux-gnu.so
+=========         Host Frame: pcbfield::write_past_the_end() [0x4a62e] in _cuda.cpython-313-x86_64-linux-gnu.so
+=========         Host Frame:  [0x2f900] in _cuda.cpython-313-x86_64-linux-gnu.so
+=========         Host Frame:  [0x22f3a] in _cuda.cpython-313-x86_64-linux-gnu.so
+=========         Host Frame:  [0x18869a] in python
+=========         Host Frame: PyObject_Vectorcall [0x16d792] in python
+=========         Host Frame:  [0x40109] in python
+=========         Host Frame: PyEval_EvalCode [0x24d469] in python
+=========         Host Frame:  [0x289cd1] in python
+=========         Host Frame:  [0x286f3d] in python
+=========         Host Frame:  [0x2828c0] in python
+=========         Host Frame:  [0x28262e] in python
+=========         Host Frame: Py_RunMain [0x2814d4] in python
+=========         Host Frame: Py_BytesMain [0x23c6bc] in python
+=========         Host Frame:  [0x2a1c9] in libc.so.6
+=========         Host Frame: __libc_start_main [0x2a28a] in libc.so.6
+=========         Host Frame: _start [0x23bb54] in python
+=========         Host Frame: <module> in <string>:4
+========= 
+========= ERROR SUMMARY: 1 error
+
+==== deliberate mistake above, GPU tests below ====
+========= COMPUTE-SANITIZER
+..................                                                       [100%]
+18 passed, 111 deselected in 6.09s
+========= ERROR SUMMARY: 0 errors

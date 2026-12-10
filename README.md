@@ -6,8 +6,8 @@ The goal is to compute characteristic impedance, S-parameters, crosstalk and via
 PCB stackup, and to validate the results against analytical solutions and an independent solver.
 
 **Status: Phase 2 in progress.** The 2D solver computes the impedance of microstrips, striplines and
-edge-coupled pairs. The 3D solver is validated in NumPy. Its CUDA version compiles but has not been run on a
-GPU yet.
+edge-coupled pairs. The 3D solver is validated in NumPy. Its CUDA version passes
+its tests against NumPy on a Tesla T4; the measured differences are still to be recorded.
 
 | Phase | Content | State |
 |---|---|---|

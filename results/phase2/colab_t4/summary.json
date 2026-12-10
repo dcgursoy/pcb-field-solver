@@ -1,0 +1,50 @@
+{
+  "machine": {
+    "commit": "5a050b5039101cf43879a4bfc7c534913fd6a5e8",
+    "uncommitted_changes": [],
+    "utc_time": "2026-12-10T18:19:41+00:00",
+    "gpu": {
+      "name": "Tesla T4",
+      "compute_capability": [
+        7,
+        5
+      ],
+      "memory_bytes": 15637086208,
+      "driver_version": 13000,
+      "runtime_version": 13000
+    },
+    "cuda_runtime_message": "cudaSuccess: no error",
+    "nvidia_driver": "580.82.07",
+    "nvcc": "Cuda compilation tools, release 13.0, V13.0.88",
+    "ncu": "Version 2025.3.1.0 (build 36398880) (public-release)",
+    "python": "3.13.18",
+    "os": "Linux-6.6.159+-x86_64-with-glibc2.39"
+  },
+  "tests": {
+    "passed": true,
+    "exit_status": 0,
+    "tests": 129,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1
+  },
+  "cuda_vs_numpy": {
+    "passed": false,
+    "exit_status": 1
+  },
+  "memory_check": {
+    "finds_deliberate_mistake": true,
+    "deliberate_mistake_exit_status": 86,
+    "passed": true,
+    "exit_status": 0
+  },
+  "profiler": {
+    "counters_readable": true,
+    "exit_status": 0,
+    "metrics": {
+      "dram__bytes_write.sum": 74312640.0,
+      "gpu__time_duration.sum": 289792.0,
+      "smsp__inst_executed.sum": 5242880.0
+    }
+  }
+}

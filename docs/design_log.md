@@ -368,12 +368,12 @@ at the lowest frequencies.
 
 ### B-012: a memory check that would have failed on correct code (2026-12-10)
 
-- **Symptom:** none yet, found by review before the run on Colab.
+- **Symptom:** none, found by review before the run on Colab.
 - **Cause:** `gpu_check.py` first lets compute-sanitizer find a deliberate mistake and expects exit status 86.
   According to its manual, it returns this status only if the program itself succeeds. But after a mistake it
   ends the CUDA context by default, so the next CUDA call fails and the program with it.
-- **Fix:** in this one run, the sanitizer ends only the kernel, and the program catches the error. Whether this
-  works as the manual says will show on Colab.
+- **Fix:** in this one run, the sanitizer ends only the kernel, and the program catches the error. On Colab
+  it then returned 86 and named the kernel with the mistake (V-007).
 
 ### B-013: the comparison with NumPy crashed on Colab (2026-12-10)
 
@@ -413,4 +413,15 @@ mistake put into a copy of the code.
 an uneven grid, lossy dielectrics, conductors, sources and all kinds of boundaries, started from random
 fields, the two give identical numbers after 1000 steps, in single and in double precision.
 
-**Still open in Phase 2:** the same comparison with the CUDA solver, on Colab.
+### V-007: first run of the CUDA solver on a GPU (2026-12-10)
+
+`notebooks/colab_gpu_check.ipynb` on a Tesla T4 at commit 5a050b5; the output is in `results/phase2/colab_t4/`.
+
+- **Tests:** 128 of 129 pass, among them the 18 that need a GPU. The skipped one checks the error message on a
+  machine without a GPU. In `test_solver_matches_numpy`, the fields of the CUDA solver differ from NumPy after 200
+  steps by at most 2e-5 of the largest value in single precision and 5e-14 in double precision, with all kinds of
+  boundaries. These are the limits of the test, not measured differences.
+- **Memory:** compute-sanitizer finds the deliberate mistake, and no errors in the 18 GPU tests.
+- **Comparison over 1000 steps:** no result, the script crashed (B-013).
+
+**Still open in Phase 2:** the measured differences between CUDA and NumPy, from a second run on Colab.

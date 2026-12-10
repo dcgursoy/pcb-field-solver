@@ -1,0 +1,6 @@
+==PROF== Connected to process 2194 (/usr/bin/python3.13)
+==PROF== Disconnected from process 2194
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Metric Name","Metric Unit","Metric Value"
+"0","2194","python3.13","127.0.0.1","fill_index_kernel(int *, unsigned int)","1","7","(256, 1, 1)","(65536, 1, 1)","0","7.5","Command line profiler metrics","dram__bytes_write.sum","byte","74,312,640"
+"0","2194","python3.13","127.0.0.1","fill_index_kernel(int *, unsigned int)","1","7","(256, 1, 1)","(65536, 1, 1)","0","7.5","Command line profiler metrics","gpu__time_duration.sum","ns","289,792"
+"0","2194","python3.13","127.0.0.1","fill_index_kernel(int *, unsigned int)","1","7","(256, 1, 1)","(65536, 1, 1)","0","7.5","Command line profiler metrics","smsp__inst_executed.sum","inst","5,242,880"
