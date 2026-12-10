@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # GitHub's free runners have no GPU: this compiles the kernels but cannot run them. They are
+    # run by scripts/gpu_check.sh on Colab.
+    name: Lint, compile CUDA, test without a GPU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install uv
+        run: pipx install uv==0.13.13
+      - name: Install the CUDA compiler
+        run: scripts/install_cuda_compiler.sh
+      - name: Check
+        run: scripts/check.sh
+
+  without-cuda:
+    name: Package works without a CUDA compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install uv
+        run: pipx install uv==0.13.13
+      - run: uv sync --locked
+      - run: uv run --no-sync pytest
