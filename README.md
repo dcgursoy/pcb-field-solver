@@ -5,14 +5,15 @@ implementation that serves as the reference, and a CUDA C++ implementation of th
 The goal is to compute characteristic impedance, S-parameters, crosstalk and via behavior from a real
 PCB stackup, and to validate the results against analytical solutions and an independent solver.
 
-**Status: Phase 1 done.** The 2D solver computes the impedance of microstrips, striplines and
-edge-coupled pairs. The 3D solver and its CUDA version come next; so far only a smoke test runs on a GPU.
+**Status: Phase 2 in progress.** The 2D solver computes the impedance of microstrips, striplines and
+edge-coupled pairs. The 3D solver is validated in NumPy. Its CUDA version compiles but has not been run on a
+GPU yet.
 
 | Phase | Content | State |
 |---|---|---|
 | 0 | Repository, build system, CUDA smoke test | done |
 | 1 | 2D quasi-static impedance solver | done |
-| 2 | 3D FDTD core in NumPy and CUDA | not started |
+| 2 | 3D FDTD core in NumPy and CUDA | in progress |
 | 3 | Ports, S-parameters, comparison with openEMS | not started |
 | 4 | Crosstalk and vias | not started |
 | 5 | Performance | not started |
@@ -49,6 +50,21 @@ from pcbfield.impedance import solve_line
 line = solve_line(microstrip(width=0.15, height=0.092, thickness=0.070, eps_r=4.2))  # mm
 print(line.z0, line.eps_eff)
 ```
+
+### 3D solver
+
+The solver steps Maxwell's equations forward in time on a grid (finite-difference time-domain method, FDTD):
+E and H sit at different points of each cell and are updated in turns, each from the differences of the
+other.
+
+- **Grid:** Yee cells, unevenly spaced if needed, with a time step just below the stability limit.
+- **Materials:** dielectrics with losses, averaged around each edge of the grid, and perfect conductors.
+- **Boundaries:** absorbing (convolutional PML, made of equally wide cells), electric walls, and magnetic
+  walls, which also serve as symmetry planes.
+- **Three implementations:** NumPy as the reference, C++ for the CPU, and CUDA. They get the same
+  coefficients from one description of the problem. The C++ and CUDA versions compile the same update
+  functions ([cuda/fdtd_update.h](cuda/fdtd_update.h)), so the arithmetic of the GPU kernels is tested even on
+  a machine without a GPU.
 
 ## Validation
 
@@ -89,6 +105,37 @@ walls that close the simulated box stop mattering once they are far away
 ![Impedance against trace width](figures/phase1_impedance_vs_width.png)
 
 Copper thickness cannot be neglected on a thin prepreg (`analysis/phase1_impedance_vs_width.py`).
+
+### 3D solver
+
+From `analysis/phase2_validation.py`, with the NumPy solver. The pulses into absorbing layers use the C++
+solver, which gives identical numbers.
+
+| Test | Reference | Limit | Largest error |
+|---|---|---|---|
+| Plane wave, speed, 40 to 100 cells per wavelength | speed of light | 0.1 % | 0.069 % |
+| Plane wave, speed, 10 to 100 cells per wavelength | Yee dispersion relation | 0.1 % | 0.0006 % |
+| Standing waves of 7 modes, 4 to 17 cells per wavelength | Yee dispersion relation | 1e-9 % | 2.2e-13 % |
+| Cavity 30 x 24 x 18 mm, 8 lowest modes, 3 mm cells | analytical frequencies | 2 % | 1.3 % |
+| Cavity 30 x 24 x 18 mm, 8 lowest modes, 1.5 mm cells | analytical frequencies | 0.5 % | 0.33 % |
+| Cavity 30 x 24 x 18 mm, 8 lowest modes, 0.75 mm cells | analytical frequencies | 0.2 % | 0.081 % |
+| The same on all three grids | Yee dispersion relation | 0.001 % | 0.00014 % |
+| Cavity with a dielectric, E parallel to its surface, 0.25 mm cells | analytical (transcendental equation) | 0.1 % | 0.021 % |
+| Cavity with a dielectric, E crossing its surface, 0.25 mm cells | analytical (transcendental equation) | 0.1 % | 0.012 % |
+| CPML of 10 cells of 1 mm, 35 GHz pulse from a point source 10 mm away | grid without reflections | -40 dB | -78 dB |
+| CPML of 10 cells of 1 mm, 8.75 GHz pulse from a point source 10 mm away | grid without reflections | -40 dB | -41 dB |
+| CPML of 10 cells of 1 mm, plane wave, 50 MHz to 30 GHz | computed from the update equations | -40 dB | -53 dB |
+
+![Dispersion, cavity resonances and absorbing layer](figures/phase2_validation.png)
+
+Left: on a grid, waves are slower than light by an amount that depends on their length and direction. The
+solver reproduces the theory for this. Center: the error of the resonances shrinks with the square of the cell
+size, also with a dielectric. Right: for plane waves, the absorbing layer works down to a lowest frequency that
+depends on its strength α and its thickness.
+
+The absorbing layer has a known limitation: it needs distance from the near field of a source. The 8.75 GHz
+pulse in the table passes by only 1 dB, and slower pulses from a source that close miss the limit
+([design log](docs/design_log.md), D-011).
 
 ## Performance
 

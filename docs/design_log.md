@@ -236,3 +236,171 @@ The review also made deliberate mistakes in the code and looked for those that n
   error orders for thick traces, to better than about 0.1 %.
 
 New tests cover all three. The same deliberate mistakes now fail.
+
+## Phase 2: 3D FDTD core
+
+### D-009: one description of a problem, three solvers (2026-12-10)
+
+`fdtd_model.py` turns geometry, materials, boundaries, sources and probes into arrays of coefficients. The
+NumPy, C++ and CUDA solvers only step the fields forward with them. So a difference between two solvers can
+only come from the update equations, and the physics in the coefficients is written and tested once.
+
+Choices in the model:
+
+- **Uneven grids** from the start. A PCB has layers of 0.1 mm and traces of many mm, and the only cost is one
+  factor per grid line.
+- **Boundaries without special cases.** The update equations treat the field beyond the grid as zero, which
+  makes every face a magnetic wall. An electric wall is the same as a conductor in the grid: coefficients of
+  zero.
+- **h = eta0 H is stored instead of H.** This removes eps0 and mu0 from the equations and gives both fields
+  values of similar size, which suits single precision.
+
+### D-010: the GPU arithmetic is tested without a GPU (2026-12-10)
+
+Every bug that only shows on a GPU costs a manual run on Colab. So the update of a single grid point is
+written once, in `cuda/fdtd_update.h`, and compiled twice: by nvcc for the kernels and by g++ for a solver
+that loops over the grid on the CPU. The CPU solver is compared with NumPy on the laptop and in CI. What is
+left to test on Colab is the code around it: launching and indexing the kernels, the small kernels for sources
+and probes, moving data, and the slightly different rounding of the GPU. Phase 5 needs a multithreaded CPU
+version for its benchmarks anyway.
+
+For the same reason the first CUDA version is plain: one kernel per field, one thread per grid point, a
+separate psi array per derivative. Optimizing is the subject of Phase 5 and needs this version as a baseline.
+
+### D-011: parameters of the absorbing layer (2026-12-10)
+
+The layer is a convolutional PML (Roden and Gedney 2000) of 10 cells. Sigma follows the usual rule for a
+profile that grows with the third power of the depth. The usual third parameter, kappa, was tried and left
+out: it helped little with the hardest case below, and without it there is less to explain.
+
+That leaves alpha, chosen with `analysis/phase2_validation.py` (`results/phase2/cpml_alpha.csv`). Largest
+reflections with cells of 1 mm:
+
+| alpha times layer thickness | 8.75 GHz pulse from a point source 10 mm away | Plane wave, 50 MHz to 30 GHz |
+|---|---|---|
+| 0 | -31 dB | -89 dB |
+| 0.01 | -35 dB | -89 dB |
+| 0.03 (chosen) | -41 dB | -53 dB |
+| 0.1 | -54 dB | -19 dB |
+| 1 | -84 dB | -0.9 dB |
+
+The two columns pull in opposite directions. A larger alpha absorbs the near field of a source better, but
+lets slow waves through to the wall behind the layer. Both have to stay below -40 dB. With 0.03 they do, the
+first one by only 1 dB.
+
+**The first column depends on the pulse.** With still slower pulses from the same source, 10 cells are not
+enough (`cpml_slow_pulses.csv`):
+
+| Bandwidth of the pulse | 10 cells, relative to Ez | 10 cells, relative to the whole E | 20 cells, relative to Ez |
+|---|---|---|---|
+| 8.75 GHz | -41 dB | -50 dB | -78 dB |
+| 4.38 GHz | -24 dB | -43 dB | -60 dB |
+| 2.19 GHz | -8 dB | -39 dB | -42 dB |
+| 1.09 GHz | -9 dB | -43 dB | -25 dB |
+
+The worst probe records Ez on the diagonal, where the near field of the source has almost no Ez. That makes
+the first measure very strict. Compared with the whole vector E at the same point, the reflection stays near
+or below -40 dB.
+
+The second column is computed, not simulated. `fdtd_theory.cpml_reflection` solves the update equations of the
+solver for a single frequency, which avoids the question of how long a run has to be. A simulation of 40000
+steps agrees with it from 200 MHz on. Below that, even such a run is too short and shows too little reflection
+at the lowest frequencies.
+
+**What this means for the models of Phase 3:**
+
+- **Distance from the near field.** Sources and discontinuities need distance from the layer, or a thicker
+  layer. The frequency limits in the next item are for plane waves and do not cover this.
+- **Thin layers need higher frequencies.** The lowest frequency with less than -40 dB for plane waves is
+  inversely proportional to the thickness: 35 MHz for 10 cells of 1 mm, 350 MHz for 10 cells of 0.1 mm
+  (`cpml_lowest_frequency.csv`). So the layers need wide cells or more of them.
+- **More cells help with both.** With 14 cells, the 8.75 GHz pulse is at -58 dB and the plane wave at -96 dB
+  (`cpml_thickness.csv`).
+- **Equal cells in the layer.** At 1 GHz the layer reflects -92 dB with equal cells, -49 dB if each cell is
+  1.2 times wider than the one before, and -39 dB if each is 1.2 times narrower (`cpml_uneven_cells.csv`). A
+  grid has to stop changing its spacing before the layer.
+
+### B-008: the single precision NumPy solver partly used double precision (2026-12-10)
+
+- **Symptom:** in double precision, the C++ solver and NumPy gave identical numbers. In single precision they
+  differed slightly. The difference was small enough to pass as rounding, but the same operations in the same
+  order must give the same result.
+- **Cause:** `np.diff(field, prepend=0)`. The 0 is an integer, and NumPy converts single precision combined
+  with integers to double precision. So the differences of h were computed in double precision.
+- **Fix:** the zero has the type of the field. The two solvers now agree exactly in both precisions.
+
+### B-009: an absorbing layer that passed its test but reflected slow waves (2026-12-10)
+
+- **Symptom:** the measured speed of a plane wave was least accurate at the lowest frequency, where it should
+  be most accurate.
+- **Cause:** alpha had been chosen only with a point source (D-011), where 1 looked best. With it, a layer of
+  10 cells of 1 mm reflects waves below about 1 GHz at more than the allowed -40 dB, and the reflected wave
+  disturbed the measurement.
+- **Found by:** the test of the wave speed, not the test of the absorbing layer.
+- **Fix:** alpha became 0.01, and tests now send slow plane waves into the layer. The value changed again with
+  B-011.
+
+### B-010: a resonance that was not one (2026-12-10)
+
+- **Symptom:** mode (2,0,1) missed the limit of 2 % on the coarsest grid. All others agreed with the theory for
+  the grid.
+- **First, wrong explanation:** the search took the slope of a neighboring resonance at the edge of the band for
+  a peak. It was changed to accept only local maxima. The result was then within the limit, but still wrong:
+  0.28 % too high, where the theory for this grid says 0.54 % too low.
+- **Cause:** the search looked at the wrong field component. This mode has only Ey. The search took the
+  component with the largest spectrum at the expected frequency, which was Ez, because a strong neighboring
+  mode leaked into it. The local maximum was a ripple of that neighbor.
+- **Found by:** review. In the table of results, this was the only error with the wrong sign.
+- **Fix:** the search uses only components that the mode has. All modes on all grids are now also compared
+  with the dispersion relation of the grid, which is a far stricter test than the limit of 2 %.
+
+### B-011: an absorbing layer that passed because the run ended early (2026-12-10)
+
+- **Symptom:** none. The 8.75 GHz pulse from a point source was reported with -54 dB. The same case with a
+  longer run gave -35 dB, which misses the required -40 dB.
+- **Cause:** the runs ended after 400 steps, when the pulse had passed. But the reflection kept growing. Alpha
+  sets how fast the layer forgets, and for small values this takes thousands of steps. The length of the run
+  had been set by the reference, a cube so large that nothing returns from its walls in time.
+- **Found by:** review.
+- **Fix:** the runs take 4000 steps. After the pulse has passed, the reference is zero, so it can stay short.
+  Alpha was chosen again and is now 0.03 (D-011). The limit was not changed. A test checks what is left long
+  after the pulse, and fails with the old alpha.
+
+### B-012: a memory check that would have failed on correct code (2026-12-10)
+
+- **Symptom:** none yet, found by review before the run on Colab.
+- **Cause:** `gpu_check.py` first lets compute-sanitizer find a deliberate mistake and expects exit status 86.
+  According to its manual, it returns this status only if the program itself succeeds. But after a mistake it
+  ends the CUDA context by default, so the next CUDA call fails and the program with it.
+- **Fix:** in this one run, the sanitizer ends only the kernel, and the program catches the error. Whether this
+  works as the manual says will show on Colab.
+
+### V-005: the NumPy solver against theory (2026-12-10)
+
+`analysis/phase2_validation.py`, `results/phase2/summary.md`. All cases are within their limits.
+
+- **Wave speed:** within 0.069 % of the speed of light at 40 or more cells per wavelength (limit 0.1 %).
+- **Absorbing layer, 10 cells of 1 mm:** -78 dB and -41 dB for pulses of 35 and 8.75 GHz from a point source
+  10 mm away, and -53 dB for plane waves from 50 MHz to 30 GHz (limit -40 dB). Slower pulses from a source
+  this close miss the limit (D-011).
+- **Cavity resonances:** the eight lowest modes are within 1.3 %, 0.33 % and 0.081 % for cells of 3, 1.5 and
+  0.75 mm (limits 2 %, 0.5 % and 0.2 %). Halving the cells divides the error by four. This error is the
+  numerical dispersion of the grid: compared with the theory for it, the largest difference is 0.00014 %.
+- **Numerical dispersion:** a mode of a cavity, sampled at the grid points, is an exact solution of the discrete
+  equations. Its frequency agrees with the dispersion relation of the Yee grid up to rounding errors.
+- **Added to the plan:** a cavity partly filled with a dielectric, with E parallel to its surface and crossing
+  it. Its exact resonances follow from a transcendental equation. This tests how the permittivity is averaged
+  at a surface, which no empty cavity can.
+
+The review also found properties that no test checked: the spacings of an uneven grid, a layer opposite a
+wall, the sign and the timing of H, averaged losses, and whether sources act before probes are recorded. The
+code was right in all of them. Each now has a test, and each test was seen to fail with the corresponding
+mistake put into a copy of the code.
+
+### V-006: the C++ solver against NumPy (2026-12-10)
+
+`tests/test_fdtd_compiled.py` and `analysis/phase2_cuda_vs_numpy.py cpu results/phase2/cpu`: on a problem with
+an uneven grid, lossy dielectrics, conductors, sources and all kinds of boundaries, started from random
+fields, the two give identical numbers after 1000 steps, in single and in double precision.
+
+**Still open in Phase 2:** the same comparison with the CUDA solver, on Colab.
