@@ -1,6 +1,9 @@
 """Tests of scripts/gpu_check.py that need no GPU."""
 
 import importlib.util
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -39,3 +42,12 @@ def test_missing_program_is_reported_as_a_failure(gpu_check):
     status, text = gpu_check.run(["no-such-program-here"])
     assert status == 127
     assert "not found" in text
+
+
+def test_comparison_runs_with_the_environment_of_a_notebook(cuda_module, tmp_path):
+    """Colab selects a matplotlib backend that is not installed in this project (B-013)."""
+    command = [sys.executable, "analysis/phase2_cuda_vs_numpy.py", "cpu", str(tmp_path)]
+    notebook = os.environ | {"MPLBACKEND": "module://matplotlib_inline.backend_inline"}
+    done = subprocess.run(command, cwd=ROOT, env=notebook, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert len((tmp_path / "cuda_vs_numpy.csv").read_text().splitlines()) == 1 + 4 * 2 * 3

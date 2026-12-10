@@ -375,6 +375,16 @@ at the lowest frequencies.
 - **Fix:** in this one run, the sanitizer ends only the kernel, and the program catches the error. Whether this
   works as the manual says will show on Colab.
 
+### B-013: the comparison with NumPy crashed on Colab (2026-12-10)
+
+- **Symptom:** in the first run on a T4, `phase2_cuda_vs_numpy.py` stopped while importing matplotlib, before it
+  compared anything.
+- **Cause:** a Colab notebook sets the variable `MPLBACKEND` to a backend for notebooks. Programs started from
+  the notebook inherit it, and matplotlib refuses to load if that backend is not installed. The script draws
+  nothing, but gets matplotlib through the module it shares with the scripts that do.
+- **Fix:** `analysis/output.py` sets the variable before the import. A test runs the comparison, on the CPU, with
+  the variable as Colab sets it. It failed before the fix.
+
 ### V-005: the NumPy solver against theory (2026-12-10)
 
 `analysis/phase2_validation.py`, `results/phase2/summary.md`. All cases are within their limits.

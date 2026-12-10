@@ -1,11 +1,12 @@
 """Where the analysis scripts write, and the look their figures share."""
 
 import csv
+import os
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")  # write files, open no window
+# Write files, open no window. This has to come before the import, which fails if the variable names
+# a backend that is not installed, as it does on Colab.
+os.environ["MPLBACKEND"] = "Agg"
 import matplotlib.pyplot as plt
 
 ROOT = Path(__file__).resolve().parent.parent
