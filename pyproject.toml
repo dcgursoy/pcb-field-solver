@@ -1,0 +1,47 @@
+[build-system]
+requires = ["scikit-build-core==1.1.2", "pybind11==3.1.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "pcbfield"
+version = "0.1.0"
+description = "Electromagnetic field solver for PCB transmission lines: a NumPy reference and a CUDA implementation"
+readme = "README.md"
+requires-python = ">=3.13,<3.14" # the version Google Colab runs
+license = "MIT"
+authors = [{ name = "Deniz Gursoy" }]
+dependencies = ["numpy>=2.3,<3"]
+
+[dependency-groups]
+dev = ["pytest>=9,<10", "ruff>=0.8"]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+wheel.packages = ["src/pcbfield"]
+cmake.build-type = "Release"
+
+# Off unless the environment says PCBFIELD_CUDA=ON; then a missing nvcc is an error. There is no
+# "on if nvcc is found": uv would cache a build made without nvcc and reuse it after nvcc is
+# installed (design log, B-001).
+[tool.scikit-build.cmake.define]
+PCBFIELD_CUDA = { env = "PCBFIELD_CUDA", default = "OFF" }
+
+# Without this, uv only rebuilds when pyproject.toml changes and would keep a stale CUDA module.
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "CMakeLists.txt" },
+    { file = "cuda/*" },
+    { env = "PCBFIELD_CUDA" },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = ["cuda: needs an NVIDIA GPU"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

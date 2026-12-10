@@ -1,0 +1,11 @@
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+build/
+dist/
+*.so
+*.pyd
+.ipynb_checkpoints/
+# Output of scripts/gpu_check.sh. A run worth keeping is copied into docs/ or results/ by hand.
+/gpu_check_output/

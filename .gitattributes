@@ -1,0 +1,6 @@
+# Edited on Windows, built and run on Linux (WSL, CI, Colab): keep LF everywhere.
+* text=auto eol=lf
+*.png binary
+*.gif binary
+*.npz binary
+*.ncu-rep binary
