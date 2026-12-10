@@ -5,13 +5,13 @@ implementation that serves as the reference, and a CUDA C++ implementation of th
 The goal is to compute characteristic impedance, S-parameters, crosstalk and via behavior from a real
 PCB stackup, and to validate the results against analytical solutions and an independent solver.
 
-**Status: Phase 1 in progress.** There is no solver yet. The build system works, and the CUDA smoke test
-passes on a Tesla T4.
+**Status: Phase 1 done.** The 2D solver computes the impedance of microstrips, striplines and
+edge-coupled pairs. The 3D solver and its CUDA version come next; so far only a smoke test runs on a GPU.
 
 | Phase | Content | State |
 |---|---|---|
 | 0 | Repository, build system, CUDA smoke test | done |
-| 1 | 2D quasi-static impedance solver | in progress |
+| 1 | 2D quasi-static impedance solver | done |
 | 2 | 3D FDTD core in NumPy and CUDA | not started |
 | 3 | Ports, S-parameters, comparison with openEMS | not started |
 | 4 | Crosstalk and vias | not started |
@@ -24,11 +24,71 @@ To be written in Phase 6.
 
 ## Method
 
-To be written as each solver is added.
+### 2D impedance solver
+
+The solver computes the electric field in the cross-section of a line and from it the capacitance per
+length, once with the dielectrics (C) and once with air in their place (C_air). At low frequency these two
+numbers give the impedance and the effective permittivity:
+
+Z0 = 1 / (c sqrt(C C_air)), eps_eff = C / C_air
+
+- **Equation:** div(eps grad phi) = 0, with finite differences derived from Gauss's law, so that
+  boundaries between dielectrics need no special treatment.
+- **Grid:** non-uniform, with a line on every edge of the geometry and the smallest cells at the edges of
+  the conductors.
+- **Solution:** sparse LU factorization, reused for each conductor of a coupled pair.
+- **Extrapolation:** the field is infinite at a sharp conductor edge, which limits the accuracy of any
+  single grid. Theory gives the rate at which this error shrinks, so three grids are enough to remove it.
+
+Conductors are perfect and dielectrics lossless, and the result is the low-frequency limit.
+
+```python
+from pcbfield.cross_section import microstrip
+from pcbfield.impedance import solve_line
+
+line = solve_line(microstrip(width=0.15, height=0.092, thickness=0.070, eps_r=4.2))  # mm
+print(line.z0, line.eps_eff)
+```
 
 ## Validation
 
-No results yet. Every number in this section will name the script that produces it.
+### 2D impedance solver
+
+Largest difference between the solver and each reference, from `analysis/phase1_validation.py`. All
+single cases are in [results/phase1/validation.md](results/phase1/validation.md).
+
+| Line | Quantity | Reference | Quoted error | Comparisons | Largest difference |
+|---|---|---|---|---|---|
+| Square coax | C/eps | conformal mapping | exact | 1 | < 0.0001 % |
+| Stripline | Z | Cohn 1954 | exact | 4 | 0.0012 % |
+| Stripline pair | Z | Cohn 1955 | exact | 6 | 0.0028 % |
+| Thick stripline | Z | Wheeler 1978 | 0.5 % | 5 | 0.5840 % |
+| Thick stripline | Z | Cohn 1955, wide strip | exact | 2 | 0.0001 % |
+| Microstrip | Z | Hammerstad-Jensen 1980 | 0.03 % / 0.13 % | 7 | 0.0940 % |
+| Microstrip | eps | Hammerstad-Jensen 1980 | 0.2 % | 4 | 0.1773 % |
+| Thick microstrip | Z | Hammerstad-Jensen 1980 | not known | 3 | 0.4889 % |
+| Thick microstrip | eps | Hammerstad-Jensen 1980 | not known | 3 | 0.2590 % |
+| Microstrip pair | Z | Kirschning-Jansen 1984 | 0.6 % | 8 | 0.2663 % |
+| Microstrip pair | eps | Kirschning-Jansen 1984 | 0.7 % / 0.5 % | 8 | 0.3054 % |
+
+"Quoted error" is the accuracy that the literature gives for the reference itself. The 0.13 % for a
+microstrip with a dielectric is derived from two quoted errors: 0.03 % for Z0 in air plus half of the 0.2 %
+for eps_eff. All pairs in the table have infinitely thin traces. Closely coupled pairs with real copper
+thickness use the same code but have not been compared with a published result.
+
+Two of the five
+comparisons with Wheeler's formula exceed it. For one of the two there is also an exact result, which
+agrees with the solver and not with the formula ([design log](docs/design_log.md), V-003).
+
+![Error against cell size and box size](figures/phase1_convergence.png)
+
+Left: the error shrinks at the rate expected from theory, and extrapolation removes most of it. Right: the
+walls that close the simulated box stop mattering once they are far away
+(`analysis/phase1_convergence.py`).
+
+![Impedance against trace width](figures/phase1_impedance_vs_width.png)
+
+Copper thickness cannot be neglected on a thin prepreg (`analysis/phase1_impedance_vs_width.py`).
 
 ## Performance
 
