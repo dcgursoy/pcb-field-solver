@@ -527,9 +527,9 @@ y up and z along the line, as in Phase 1.
 - **A closed box across the line,** the same box Phase 1 solves: a "ground" side is an electric wall and an
   "open" side a magnetic wall. There is no absorbing layer across the line, so the same-grid Laplace solution
   stays an exact reference.
-- **Absorbing layers only at the two ends of z,** 10 cells each. The traces and dielectrics run through them
-  to the wall behind. The fit of the ports separates the waves (D-013), so their reflection does not enter
-  the results.
+- **Absorbing layers only at the two ends of z,** 10 cells each, without alpha (B-014). The traces and
+  dielectrics run through them to the wall behind. The fit of the ports separates the waves (D-013), so their
+  reflection does not enter the results.
 - **Equal cells along z, dz = 0.1 mm.** On a line that does not change along z the steps of the grid only
   change beta, and `fdtd_theory.corrected_eps_eff` removes that change exactly, so finer steps along z would
   cost time for nothing.
@@ -566,3 +566,60 @@ Two checks make `extrude` raise instead of giving a model that cannot be right:
   static pattern, an exact solution of the grid, which excites no other mode on a uniform line. This check
   is necessary but not sufficient. The plane-position test of the validation (T8) and the residual of the
   fit (D-013) remain the run-time evidence of a clean line.
+
+### D-016: the line is excited by its own mode at one plane, and a run ends when the probes are quiet (2026-12-10)
+
+`line3d.add_mode_source` adds, in every time step, a pulse times a weight to each Ex and Ey of one plane across
+the line that is not on a conductor (a soft source). Adding w to E is what an impressed current
+J = -w / (eta0 cb) does in the update of E. By reciprocity a current J excites each mode in proportion to the
+integral of J times that mode's E. In the static limit only J proportional to the static field of the line
+without dielectrics, E_air, is orthogonal to all other modes; on a line filled with one dielectric this holds at
+every frequency. So the weights are w = E_air cb / (c dt), which is E_air divided by the
+permittivity of the edge for a lossless dielectric.
+
+- **Two weightings.** `weights="current"` is the one above. `weights="field"`, w = E with the dielectrics, is
+  kept for comparison. On a line filled with one dielectric, such as a stripline, both are the same pattern, an
+  exact mode of the grid. On a microstrip they differ. The choice between them is measured on a microstrip
+  before it is fixed, together with the distance from the source to the first plane.
+- **Tested without a run.** On a microstrip the weights are E_air divided by 1 in the air, 4.2 in the substrate
+  and the height-weighted mean of the two on its surface, worked out from the layers of the section and not
+  from the solver's coefficients. A half model gets exactly the full model's source at x >= 0, for a single
+  trace and for both modes of a pair (`tests/test_line3d.py`).
+- **The pulse** is `signals.gaussian_pulse` with a bandwidth of 30 GHz. It has no DC part, so the source leaves
+  no charge on the line. It is cut 9 widths after its start, where it is as small as at the start.
+
+`line3d.run_until_quiet` runs the solver in chunks of 2000 steps. It stops after a chunk in which every probe's
+largest magnitude is at most 1e-6 of its largest magnitude so far, and the sources have ended. A probe that has
+recorded only zeros is not quiet: its wave has not arrived yet. If this has not happened after a given number of
+steps it raises an error instead of returning a shorter record. A record cut off early is wrong at low
+frequencies without any sign of it (B-011). The chunks also bound the memory of the compiled solvers, which
+store every point of every probe until the end of a call to `run`. The rule says only that the probes were small
+in the last chunk; a field that comes back later is not seen. That happened with the absorbing layers of Phase 2
+(B-014), so the test below also fits a record twice as long.
+
+`line_cases.uniform_line` puts these together: a source 10 cells after the absorbing layer, 5 planes from 1 mm
+after the source, spaced as `transmission.plane_spacing` allows over the band, and 10 cells before the far
+absorbing layer. On the stripline of the validation with cells of 0.04 mm across the line, the test asserts over
+1 to 20 GHz: Zc against Laplace on the same grid, Im Zc / Re Zc, the corrected eps_eff against eps_r, and the
+residuals of V and I within 1e-7, 1000 times tighter than T1, and |B/A| at most -60 dB. The same limits hold when
+the run is continued to twice its length and fitted again. The forward wave A must equal V at the first plane,
+the reference plane, within 1e-3. Other tests check that a run with too low a limit raises, and, without a run,
+that the source plane, the gap to the planes and the weighting reach the model (`tests/test_line_cases.py`).
+
+### B-014: the absorbing layers of a line gave back what they had taken in (2026-12-10)
+
+- **Symptom:** the small T1 test passed its first limits, those of T1 (1e-4), but only because of where the run
+  stopped. The same run continued for longer and fitted again missed them, and its errors grew with the length
+  of the record. `run_until_quiet` could not see this: the probes were small for a while before the field came
+  back.
+- **Cause:** alpha of the absorbing layers, 0.03 from D-011, set for 1 mm cells and a point source. With
+  s = 1 + sigma / (alpha + j omega eps0), below a frequency proportional to alpha the layer only stretches the
+  line instead of damping it. With cells of 0.1 mm along a line, alpha per metre is ten times larger than in
+  Phase 2, and the low-frequency part of the pulse that enters the far layer is held there and leaks back
+  onto the line slowly. With alpha 0 the effect is gone and |B/A| is unchanged.
+- **Found by:** longer runs of the same model before the commit; review traced it to alpha.
+- **Fix:** `FdtdModel` takes `cpml_alpha` for one model, and `line3d.extrude` sets it to 0
+  (`LINE_CPML_ALPHA`). The models of Phase 2 keep 0.03. Small T1 now has limits of 1e-7 and must meet them
+  also on a record twice as long; with alpha 0.03 it fails both. Alpha helps with the near field of a point
+  source (D-011). A mode source on a microstrip also has some near field. Whether alpha 0 suits it is part of
+  the comparison of the sources on a microstrip, by the plane-position test over the whole band.

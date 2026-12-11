@@ -71,6 +71,22 @@ def test_cpml_absorbs_plane_waves_from_50_mhz_on(monkeypatch):
     assert fdtd_theory.cpml_reflection(model, 0.05e9) > 0.01
 
 
+def test_cpml_alpha_of_one_model(monkeypatch):
+    """cpml_alpha replaces CPML_ALPHA for one model; without it the model follows CPML_ALPHA."""
+    line = np.arange(31) * MM
+
+    def coefficients(model):
+        return [(part.b, part.c) for pair in model.absorption() for part in pair]
+
+    own = coefficients(FdtdModel(line, line, line, cpml_alpha=0.1))
+    default = FdtdModel(line, line, line)
+    assert not np.allclose(own[0][0], coefficients(default)[0][0])
+    monkeypatch.setattr(fdtd_model, "CPML_ALPHA", 0.1)
+    for (b, c), (b_default, c_default) in zip(own, coefficients(default), strict=True):
+        np.testing.assert_array_equal(b, b_default)
+        np.testing.assert_array_equal(c, c_default)
+
+
 def test_reflection_of_the_layer_agrees_with_theory(monkeypatch):
     """With a layer so bad that its reflection can be measured precisely."""
     monkeypatch.setattr(fdtd_model, "CPML_ALPHA", 1.0)

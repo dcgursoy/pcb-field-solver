@@ -1,5 +1,7 @@
 """Line models along z (Phase 3): the extruded model and its V and I probes, without long runs."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -387,3 +389,218 @@ def test_invalid_line_models_are_rejected():
     upside_down = CrossSection(section.box, section.signals, section.layers, bottom="open")
     with pytest.raises(ValueError, match="ground plane"):
         line3d.extrude(upside_down, CELLS_Z, **kwargs)
+
+
+# ---- mode source, run control and ports ---------------------------------------------------------
+
+
+def source_weights(line_model, k):
+    """The weights of the sources at plane k as arrays [i, j] for Ex and Ey, zero elsewhere."""
+    result = {name: np.zeros(line_model.model.shape[:2]) for name in ("Ex", "Ey")}
+    for source in line_model.model.sources:
+        points = source.points
+        assert np.all(points.k == k)
+        result[points.field][points.i, points.j] += points.weights
+    return result
+
+
+def test_mode_source_weights_are_the_air_field_over_the_edge_permittivity():
+    """On a microstrip, w = E_air / eps of each edge, which is the mean of the cells around it.
+
+    The permittivities are worked out here from the layers of the section, not from the solver's
+    coefficients: 1 in the air, 4.2 in the substrate, and on the surface of the substrate the mean
+    of the two, weighted by the heights of the cells below and above. Edges in a conductor get no
+    source. weights="field" gives the field with the dielectric, without division.
+    """
+    section, _ = CASES["microstrip"]
+    line_model = build("microstrip", "even")
+    line3d.add_mode_source(line_model, K)
+    model = line_model.model
+    y = model.lines[1]
+    dy = model.widths[1]
+    eps_cells = np.array([section.eps_r_at(middle) for middle in (y[:-1] + y[1:]) / 2])
+    eps_ey = np.append(eps_cells, 1.0)  # an Ey edge lies in one row of cells; the last is unused
+    padded_eps, padded_dy = np.pad(eps_cells, 1, mode="edge"), np.pad(dy, 1, mode="edge")
+    below, above = slice(0, -1), slice(1, None)
+    eps_ex = (padded_eps[below] * padded_dy[below] + padded_eps[above] * padded_dy[above]) / (
+        padded_dy[below] + padded_dy[above]
+    )
+    assert np.any((eps_ex > 1.01) & (eps_ex < 4.19))  # the surface of the substrate is tested
+
+    ex, ey = line3d.static_field(line_model, (1.0,), dielectric=False)
+    conducting = {name: cb[:, :, K] == 0 for name, (_, cb) in model.e_coefficients().items()}
+    expected = {
+        "Ex": np.where(conducting["Ex"], 0.0, ex / eps_ex[None, :]),
+        "Ey": np.where(conducting["Ey"], 0.0, ey / eps_ey[None, :]),
+    }
+    weights = source_weights(line_model, K)
+    for name in ("Ex", "Ey"):
+        np.testing.assert_allclose(weights[name], expected[name], rtol=1e-12, atol=0)
+
+    field_model = build("microstrip", "even")
+    line3d.add_mode_source(field_model, K, weights="field")
+    ex, ey = line3d.static_field(field_model, (1.0,), dielectric=True)
+    weights = source_weights(field_model, K)
+    np.testing.assert_array_equal(weights["Ex"], np.where(conducting["Ex"], 0.0, ex))
+    np.testing.assert_array_equal(weights["Ey"], np.where(conducting["Ey"], 0.0, ey))
+
+
+@pytest.mark.parametrize(
+    ("name", "symmetry", "full_voltages"),
+    [
+        ("stripline", "even", (1.0,)),
+        ("thin strip", "even", (1.0,)),
+        ("pair", "even", (1.0, 1.0)),
+        ("pair", "odd", (1.0, -1.0)),
+    ],
+)
+def test_half_model_source_is_half_of_the_full_one(name, symmetry, full_voltages):
+    """The source of a half model equals that of the full model with the mode's voltages, at x >= 0.
+
+    In the odd mode Ey on the electric wall at x = 0 gets no source; in the full model it is zero
+    there by symmetry.
+    """
+    half, full = build(name, symmetry), build(name, "none")
+    line3d.add_mode_source(half, K)
+    line3d.add_mode_source(full, K, voltages=full_voltages)
+    half_weights, full_weights = source_weights(half, K), source_weights(full, K)
+    for field in ("Ex", "Ey"):
+        expected = full_weights[field][half.first_column :]
+        scale = np.max(abs(expected))
+        np.testing.assert_allclose(half_weights[field], expected, rtol=1e-9, atol=1e-12 * scale)
+    if symmetry == "odd":
+        assert np.all(half_weights["Ey"][0] == 0)
+
+
+def test_mode_source_pulse():
+    """One pulse for all points: peak 1, no DC part, and as small at its end as at its start."""
+    line_model = build("stripline", "even")
+    line3d.add_mode_source(line_model, K)
+    waveforms = [source.waveform for source in line_model.model.sources]
+    np.testing.assert_array_equal(waveforms[0], waveforms[1])
+    pulse = waveforms[0]
+    width = 0.58 / line3d.SOURCE_BANDWIDTH
+    assert len(pulse) == int(np.ceil(9 * width / line_model.model.dt)) + 1
+    assert np.max(abs(pulse)) == pytest.approx(1.0, abs=1e-3)
+    assert abs(pulse[0]) < 1e-7 and abs(pulse[-1]) < 1e-7
+    assert abs(np.sum(pulse)) < 1e-6 * np.sum(abs(pulse))
+
+
+def test_invalid_mode_sources_are_rejected():
+    line_model = build("stripline", "even")
+    for k in (9, CELLS_Z - 10):  # the last cell of the first layer, the first of the second
+        with pytest.raises(ValueError, match="absorbing layer"):
+            line3d.add_mode_source(line_model, k)
+    with pytest.raises(ValueError, match="weights"):
+        line3d.add_mode_source(line_model, K, weights="charge")
+    with pytest.raises(ValueError, match="voltages"):
+        line3d.add_mode_source(build("pair", "none"), K)
+    assert line3d.mode_voltages(build("pair", "odd")) == (1.0, -1.0)
+    assert line3d.mode_voltages(build("pair", "even")) == (1.0, 1.0)
+
+
+class RecordedSolver:
+    """Stands in for a solver: it plays back given records, one entry per step."""
+
+    def __init__(self, records):
+        self.records = records
+        self.steps = 0
+
+    def run(self, steps):
+        self.steps += steps
+
+    def probe(self, name):
+        return self.records[name][: self.steps]
+
+
+def stand_in_model(records, source_steps=0):
+    sources = [SimpleNamespace(waveform=np.zeros(source_steps))] if source_steps else []
+    return SimpleNamespace(model=SimpleNamespace(probes=dict.fromkeys(records), sources=sources))
+
+
+def test_run_until_quiet_waits_for_every_probe():
+    """Each probe must fall to 1e-6 of its own peak; one that starts late sets the end.
+
+    "early" decays from step 0 and is quiet in the chunk that starts at 7000 (exp(-14) < 1e-6 <
+    exp(-12)). "late" is zero until step 5000 and is quiet in the chunk that starts at 12000.
+    """
+    n = np.arange(40000)
+    records = {
+        "early": np.exp(-n / 500),
+        "late": np.where(n >= 5000, -3 * np.exp(-(n - 5000) / 500), 0.0),
+    }
+    assert (
+        line3d.run_until_quiet(
+            RecordedSolver({"early": records["early"]}),
+            stand_in_model({"early": None}),
+            cap=40000,
+            chunk=1000,
+        )
+        == 8000
+    )
+    solver = RecordedSolver(records)
+    assert line3d.run_until_quiet(solver, stand_in_model(records), cap=40000, chunk=1000) == 13000
+
+
+def test_run_until_quiet_waits_for_the_sources():
+    """Quiet probes do not end the run while a source is still adding its waveform."""
+    records = {"fast": np.exp(-np.arange(40000) / 10.0)}
+    line_model = stand_in_model(records, source_steps=5500)
+    steps = line3d.run_until_quiet(RecordedSolver(records), line_model, cap=40000, chunk=1000)
+    assert steps == 6000
+
+
+def test_run_until_quiet_raises_at_the_cap():
+    """A probe that has seen nothing is not quiet, and neither is one that decays too slowly."""
+    for record in (np.zeros(10000), np.exp(-np.arange(10000) / 2000)):
+        records = {"probe": record}
+        with pytest.raises(RuntimeError, match="not quiet after 7500 steps"):
+            line3d.run_until_quiet(
+                RecordedSolver(records), stand_in_model(records), cap=7500, chunk=1000
+            )
+
+
+def test_port_planes_and_positions():
+    """V at z_k and I half a cell further; no plane may lie in an absorbing layer."""
+    line_model = build("stripline", "even")
+    port = line3d.add_port(line_model, "p", [10, 12, 13])
+    z = line_model.model.lines[2]
+    np.testing.assert_array_equal(port.voltage_z, z[[10, 12, 13]])
+    np.testing.assert_allclose(port.current_z, z[[10, 12, 13]] + line3d.DZ / 2, rtol=1e-12)
+    for p in range(3):
+        for suffix in ("", line3d.HX, line3d.HY):
+            name = f"p.V{p}" if suffix == "" else f"p.I{p}{suffix}"
+            assert name in line_model.model.probes
+    with pytest.raises(ValueError, match="absorbing layer"):
+        line3d.add_port(line_model, "q", [9, 12])
+    with pytest.raises(ValueError, match="absorbing layer"):
+        line3d.add_port(line_model, "q", [12, CELLS_Z - 10])
+
+
+def test_port_spectra_put_v_and_i_at_their_own_times():
+    """The same record as V and as I: V belongs to (n + 1) dt and I to (n + 1/2) dt.
+
+    So the spectrum of I is that of V times exp(j omega dt / 2). The current is the sum of its
+    hx and hy records.
+    """
+    line_model = build("stripline", "even")
+    port = line3d.add_port(line_model, "p", [11, 13])
+    rng = np.random.default_rng(8)
+    signal = rng.standard_normal((2, 300))
+    part = rng.standard_normal((2, 300))
+    records = {}
+    for p in range(2):
+        records[f"p.V{p}"] = signal[p]
+        records[f"p.I{p}{line3d.HX}"] = part[p]
+        records[f"p.I{p}{line3d.HY}"] = signal[p] - part[p]
+    solver = RecordedSolver(records)
+    solver.steps = 300
+    frequencies = np.array([1e9, 7e9, 20e9])
+    voltage, current = line3d.port_spectra(solver, line_model, port, frequencies)
+    dt = line_model.model.dt
+    assert voltage.shape == current.shape == (2, 3)
+    expected = voltage * np.exp(1j * np.pi * frequencies * dt)
+    np.testing.assert_allclose(current, expected, rtol=1e-12)
+    t = (np.arange(300) + 1) * dt
+    first = np.sum(signal[0] * np.exp(-2j * np.pi * frequencies[1] * t)) * dt
+    assert voltage[0, 1] == pytest.approx(first, rel=1e-12)

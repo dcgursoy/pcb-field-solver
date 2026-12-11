@@ -75,7 +75,7 @@ class Absorption:
 
 
 class FdtdModel:
-    def __init__(self, x, y, z, boundaries="cpml", pml_cells=10, courant=0.99):
+    def __init__(self, x, y, z, boundaries="cpml", pml_cells=10, courant=0.99, cpml_alpha=None):
         """Empty space on the grid lines x, y, z.
 
         boundaries is one name for all six faces, or ((x0, x1), (y0, y1), (z0, z1)) with a name
@@ -85,7 +85,8 @@ class FdtdModel:
         "cpml" absorbing layer in the outermost `pml_cells` cells of the grid. Make these cells
                equally wide along the axis; a layer of uneven cells reflects more
 
-        courant is the time step as a fraction of the largest stable one.
+        courant is the time step as a fraction of the largest stable one. cpml_alpha replaces
+        CPML_ALPHA for this model (None keeps it); line models along z use 0 (design log, B-014).
         """
         self.lines = tuple(np.asarray(line, dtype=float) for line in (x, y, z))
         self.widths = tuple(np.diff(line) for line in self.lines)
@@ -101,6 +102,7 @@ class FdtdModel:
             raise ValueError(f"boundaries must be among {BOUNDARIES}")
         # Number of absorbing cells at each end of each axis. An axis without "cpml" has none.
         self.pml_cells = tuple(pml_cells if "cpml" in pair else 0 for pair in self.boundaries)
+        self.cpml_alpha = cpml_alpha
         for count, layer in zip(self.cells, self.pml_cells, strict=True):
             if layer and count < 2 * layer + 1:
                 raise ValueError("the absorbing layers are thicker than the grid")
@@ -250,6 +252,7 @@ class FdtdModel:
         unit 1/m.
         """
         line, width, layer = self.lines[axis], self.widths[axis], self.pml_cells[axis]
+        alpha_times_thickness = CPML_ALPHA if self.cpml_alpha is None else self.cpml_alpha
         sigma, alpha = np.zeros(len(points)), np.zeros(len(points))
         ends = (
             (line[layer] - points, line[layer] - line[0], width[0]),
@@ -259,7 +262,7 @@ class FdtdModel:
             if kind == "cpml":
                 depth = np.clip(distance / thickness, 0, 1)
                 sigma += CPML_SIGMA / cell * depth**3
-                alpha += np.where(depth > 0, CPML_ALPHA / thickness * (1 - depth), 0)
+                alpha += np.where(depth > 0, alpha_times_thickness / thickness * (1 - depth), 0)
         b = np.exp(-(sigma + alpha) * C0 * self.dt)
         c = np.divide(sigma * (b - 1), sigma + alpha, np.zeros_like(b), where=sigma > 0)
         return Absorption(b, c)

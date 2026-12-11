@@ -3,8 +3,8 @@
 The cross-section from Phase 1 lies in x and y, and the line runs along z (design log, D-015):
 
 - Across the line the box is closed, as in Phase 1: a "ground" side is an electric wall ("pec") and
-  an "open" side a magnetic wall ("pmc"). Only the two ends of z have absorbing layers, which the
-  traces and the dielectrics run through to the wall behind them.
+  an "open" side a magnetic wall ("pmc"). Only the two ends of z have absorbing layers, without
+  alpha (B-014), which the traces and the dielectrics run through to the wall behind them.
 - The cells along z are all dz long.
 - The sections are symmetric about x = 0. A model may hold only the half at x >= 0, with a
   magnetic wall at x = 0 for a single trace or the even mode of a pair, and an electric wall for
@@ -27,6 +27,7 @@ from pcbfield.cross_section import CrossSection
 from pcbfield.fdtd_model import C0, ETA0, FdtdModel
 from pcbfield.grid import Grid, make_grid
 from pcbfield.laplace import LaplaceSolver
+from pcbfield.signals import gaussian_pulse, probe_offset, spectrum
 
 MM = 1e-3
 DZ = 0.1 * MM  # length of the cells along the line
@@ -39,6 +40,12 @@ SIDE_WALLS = {"ground": "pec", "open": "pmc"}
 CELLS_PER_WAVELENGTH = 20
 # The highest frequency may be at most this fraction of the estimated cutoff of the box modes.
 BOX_MODE_MARGIN = 0.8
+# Alpha of the absorbing layers at the ends of z, times their thickness (fdtd_model.CPML_ALPHA).
+# With the 0.03 of Phase 2, field at low frequencies is held in the layer and leaks back onto the
+# line long after the pulse, which makes the result depend on where the run stops (design log,
+# B-014). Alpha was chosen for the near field of a point source (D-011); a mode source
+# launches the line's own mode instead.
+LINE_CPML_ALPHA = 0.0
 
 # Suffixes of the two probes whose sum is the current of a trace.
 HX, HY = ":hx", ":hy"
@@ -118,7 +125,9 @@ def extrude(section, cells_z, *, finest, f_max, symmetry="none", dz=DZ, pml_cell
     )
     z = np.arange(cells_z + 1) * dz
     x = full_grid.x[first_column:]
-    model = FdtdModel(x, full_grid.y, z, boundaries=boundaries, pml_cells=pml_cells)
+    model = FdtdModel(
+        x, full_grid.y, z, boundaries=boundaries, pml_cells=pml_cells, cpml_alpha=LINE_CPML_ALPHA
+    )
 
     everywhere = (-np.inf, np.inf)
     for layer in section.layers:
@@ -290,3 +299,137 @@ def static_field(line_model, voltages, dielectric=False):
     ex[:-1, :] = -np.diff(phi, axis=0) / np.diff(x)[:, None]
     ey[:, :-1] = -np.diff(phi, axis=1) / np.diff(y)[None, :]
     return ex, ey
+
+
+# ---- excitation, runs and ports ------------------------------------------------------------------
+
+SOURCE_BANDWIDTH = 30e9  # Hz, of the pulse of a mode source (signals.gaussian_pulse)
+
+
+def mode_voltages(line_model):
+    """Voltages of the traces in the mode that a model holds.
+
+    (1,) for one trace, (1, 1) for the even and (1, -1) for the odd mode of a pair. A full model of
+    a pair can carry either mode, so it has no default.
+    """
+    count = len(line_model.section.signals)
+    if count == 1:
+        return (1.0,)
+    if count == 2 and line_model.symmetry == "even":
+        return (1.0, 1.0)
+    if count == 2 and line_model.symmetry == "odd":
+        return (1.0, -1.0)
+    raise ValueError("give the voltages of the traces: the model can hold more than one mode")
+
+
+def add_mode_source(line_model, k, *, voltages=None, weights="current", bandwidth=SOURCE_BANDWIDTH):
+    """Soft source at the plane z_k: the pattern of the line's mode, times a pulse.
+
+    In every time step the pulse times a weight is added to each Ex and Ey across the line that is
+    not a conductor. Adding w to E is what an impressed current J = -w / (eta0 cb) does in the
+    update E = ca E + cb (curl h - eta0 J). By reciprocity, a current J excites each mode of the
+    line in proportion to the integral of J times that mode's E. In the static limit, only J
+    proportional to the static field of the line without dielectrics, E_air, is orthogonal to all
+    other modes; on a line filled with one dielectric this holds at every frequency. So the
+    weights are (design log, D-016)
+
+        weights="current":  w = E_air cb / (c dt),  which is E_air / eps_r of the edge without loss,
+        weights="field":    w = E of the static field with the dielectrics,
+
+    with E from static_field and the trace voltages of mode_voltages unless given. In a line
+    filled with one dielectric both are the same pattern, an exact mode of the grid.
+
+    The pulse is signals.gaussian_pulse with the given bandwidth, which has no DC part, so the
+    source leaves no charge behind. It is cut after 9 widths, where it is as small as at its start.
+    """
+    model = line_model.model
+    if not model.pml_cells[2] <= k < model.cells[2] - model.pml_cells[2]:
+        raise ValueError(f"plane {k} of the source lies in an absorbing layer")
+    if voltages is None:
+        voltages = mode_voltages(line_model)
+    if weights == "current":
+        fields = static_field(line_model, voltages, dielectric=False)
+    elif weights == "field":
+        fields = static_field(line_model, voltages, dielectric=True)
+    else:
+        raise ValueError('weights must be "current" or "field"')
+
+    width = 0.58 / bandwidth  # that of gaussian_pulse, which peaks 4.5 widths after its start
+    pulse = gaussian_pulse(model.dt, int(np.ceil(9 * width / model.dt)) + 1, bandwidth)
+    coefficients = model.e_coefficients()
+    for name, field in zip(("Ex", "Ey"), fields, strict=True):
+        cb = coefficients[name][1][:, :, k]
+        w = field * cb / (C0 * model.dt) if weights == "current" else np.where(cb > 0, field, 0.0)
+        i, j = np.nonzero(w)
+        model.add_source(name, (i, j, k), pulse, weights=w[i, j])
+
+
+def run_until_quiet(solver, line_model, *, cap, chunk=2000, quiet=1e-6):
+    """Run the solver in chunks until all probes have died out; return the number of steps.
+
+    A probe is quiet when its largest magnitude in the last chunk is at most `quiet` times its
+    largest magnitude so far. The run stops after a chunk in which every probe is quiet and the
+    sources have ended. A probe that has recorded only zeros is not quiet: its wave has not
+    arrived yet.
+
+    Raises RuntimeError if that has not happened after `cap` steps. A record cut off early is
+    wrong at low frequencies without any sign of it (design log, B-011). Running in chunks keeps
+    the memory of the compiled solvers small: they store every point of every probe until the end
+    of a call to run.
+    """
+    model = line_model.model
+    source_steps = max((len(source.waveform) for source in model.sources), default=0)
+    steps = 0
+    while steps < cap:
+        count = min(chunk, cap - steps)
+        solver.run(count)
+        steps += count
+        if steps >= source_steps and all(
+            _is_quiet(solver.probe(name), count, quiet) for name in model.probes
+        ):
+            return steps
+    raise RuntimeError(f"the probes were not quiet after {cap} steps")
+
+
+def _is_quiet(record, last, quiet):
+    peak = np.max(np.abs(record))
+    return peak > 0 and np.max(np.abs(record[-last:])) <= quiet * peak
+
+
+@dataclass(frozen=True)
+class Port:
+    """V and I probes at several planes of a uniform piece of line (transmission.fit_port)."""
+
+    name: str
+    planes: tuple[int, ...]  # k of the planes
+    voltage_z: np.ndarray  # m, z_k, where V is measured
+    current_z: np.ndarray  # m, z_(k + 1/2), where I is measured
+
+
+def add_port(line_model, name, planes, trace=0):
+    """Probes of V and I of a trace at the planes z_k, k in `planes`; returns the Port."""
+    model = line_model.model
+    planes = tuple(int(k) for k in planes)
+    if any(not model.pml_cells[2] <= k < model.cells[2] - model.pml_cells[2] for k in planes):
+        raise ValueError("a plane of the port lies in an absorbing layer")
+    for p, k in enumerate(planes):
+        add_voltage_probe(line_model, f"{name}.V{p}", k, trace)
+        add_current_probe(line_model, f"{name}.I{p}", k, trace)
+    z = model.lines[2][list(planes)]
+    return Port(name, planes, z, z + model.widths[2][list(planes)] / 2)
+
+
+def port_spectra(solver, line_model, port, frequencies):
+    """Spectra of V and I at the planes of a port, rows = planes, columns = frequencies.
+
+    Both belong to the same instants: entry n of a V record is at (n + 1) dt and of an I record at
+    (n + 1/2) dt (signals.probe_offset).
+    """
+    dt = line_model.model.dt
+    count = range(len(port.planes))
+    voltage = [solver.probe(f"{port.name}.V{p}") for p in count]
+    current = [current_record(solver, f"{port.name}.I{p}") for p in count]
+    return (
+        np.array([spectrum(v, dt, frequencies, probe_offset("Ey")) for v in voltage]),
+        np.array([spectrum(i, dt, frequencies, probe_offset("Hx")) for i in current]),
+    )
