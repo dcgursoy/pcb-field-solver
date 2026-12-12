@@ -580,7 +580,7 @@ permittivity of the edge for a lossless dielectric.
 - **Two weightings.** `weights="current"` is the one above. `weights="field"`, w = E with the dielectrics, is
   kept for comparison. On a line filled with one dielectric, such as a stripline, both are the same pattern, an
   exact mode of the grid. On a microstrip they differ. The choice between them is measured on a microstrip
-  before it is fixed, together with the distance from the source to the first plane.
+  before it is fixed, together with the distance from the source to the first plane (D-017).
 - **Tested without a run.** On a microstrip the weights are E_air divided by 1 in the air, 4.2 in the substrate
   and the height-weighted mean of the two on its surface, worked out from the layers of the section and not
   from the solver's coefficients. A half model gets exactly the full model's source at x >= 0, for a single
@@ -622,4 +622,64 @@ that the source plane, the gap to the planes and the weighting reach the model (
   (`LINE_CPML_ALPHA`). The models of Phase 2 keep 0.03. Small T1 now has limits of 1e-7 and must meet them
   also on a record twice as long; with alpha 0.03 it fails both. Alpha helps with the near field of a point
   source (D-011). A mode source on a microstrip also has some near field. Whether alpha 0 suits it is part of
-  the comparison of the sources on a microstrip, by the plane-position test over the whole band.
+  the comparison of the sources on a microstrip, by the plane-position test over the whole band (it does,
+  D-017).
+
+### D-017: the source weights E_air / eps_r and a gap of 1 mm (2 mm in a box at 15 h), measured on a microstrip (2026-12-10)
+
+On a microstrip the two weightings of D-016 differ, and the source also excites fields that die out along z.
+`analysis/phase3_source_weights.py` measures both on a microstrip 0.15 mm wide, 0.070 mm thick, on 0.092 mm of
+eps_r 4.2, in a box with electric walls 10 heights away: a half model with cells of 0.04 mm across the line,
+in double precision on the C++ solver. One run per weighting has five ports, whose planes start 1, 2, 3, 4 and
+8 mm after the source. All ports see the same uniform line, so the difference of Zc and of the corrected
+eps_eff between a port and the 8 mm port (`line_cases.plane_position_error`, the measure of T8) is what is left
+of the field near the source. It is taken at every frequency from 1 to 20 GHz.
+
+The rule was fixed before the runs: take the weighting with the smaller largest difference between the planes
+from 2 mm and from 8 mm; take as gap the smallest of 1, 2, 3 and 4 mm whose largest difference is at most 3e-4,
+the limit of T8; stop if no gap reaches it, or if the chosen weighting needs more than 3 times the steps of the
+other. Largest difference against the 8 mm planes, over 1 to 20 GHz (`results/phase3/source_weights.csv`):
+
+| Gap | weights="current" | weights="field" |
+|---|---|---|
+| 1 mm | 1.4e-4, at 19.75 GHz | 6.4e-3, at 1 GHz |
+| 2 mm | 3.1e-5 | 1.3e-3 |
+| 3 mm | 7.0e-6 | 2.7e-4 |
+| 4 mm | 1.6e-6 | 5.6e-5 |
+
+Both runs were quiet after 8000 steps.
+
+- **Chosen: weights="current", already the default, and a gap of 1 mm** in this box, the same as on a
+  homogeneous line (`line_cases.source_gap`; in a larger box see the last point).
+- **"field" leaves a near field at the bottom of the band** that the fit does not flag: with planes from 1 mm
+  its largest residual is 9.9e-4, below the limit of 1e-3, while Zc and eps_eff are off by 6.4e-3 at 1 GHz.
+  This is the case of D-013, where a small residual does not prove a clean line.
+- **Static limit (the measure of T7).** a + b f^2 fitted from 1 to 4 GHz gives at f = 0 the Zc and eps_eff of
+  Laplace on the same grid within 2.0e-6 and 3.8e-6 with "current" and planes from 1 mm, 1.9e-7 and 2.0e-7
+  from 8 mm. With "field" and planes from 1 mm it is off by 2.4e-3 and 4.9e-3.
+- **The absorbing layers without alpha (B-014)** suit the microstrip as well: continuing a "current" run to
+  twice its length changes Zc and eps_eff by at most 3.5e-7 in this box, on both grids below.
+- **The same runs on the grid of the validation** (cells of 0.02 mm) give the same picture: 1.4e-4 at 1 mm
+  with "current", 6.3e-3 with "field".
+- **The gap depends on the box.** With "current" the difference falls 4.49 times from 1 to 2 mm in this box,
+  and 2.72 times in a box at 15 heights, whose modes have lower cutoffs. There, planes from 1 mm give
+  3.02e-4, just above the limit, and from 2 mm 1.1e-4. In that box the "current" run also took 28000 steps,
+  against 10000 with "field", 2.8 times as many, and continuing it changed Zc and eps_eff by up to 2.6e-6.
+- **So the gap is looked up from the box, among measured gaps only.** The near field dies out like the
+  slowest box mode below its cutoff, exp(-alpha z) with alpha = (2 pi / c) sqrt(f_c^2 - f_max^2)
+  (`line_cases.box_mode_decay`, with f_c from `line3d.box_cutoff`). For the two boxes this gives 1468 /m and
+  968 /m, a fall of 4.34 and 2.63 times per mm, close to the 4.49 and 2.72 measured (the script with
+  `--check` prints both from the CSV). The rate leaves out a factor sqrt(eps_series) >= 1 of the filled box
+  of `box_cutoff`, so it errs toward a longer gap. `line_cases.source_gap` gives
+  1 mm to a line whose box modes die out at least as fast as in the box at 10 heights, 2 mm to one at least as
+  fast as in the box at 15 heights (T10's second box), and raises for a slower box, such as this microstrip at
+  20 heights, whose gap has to be measured first and then passed to `uniform_line`. It picks no gap that was
+  not measured, as a fixed number of decay lengths would at 15 heights. The script applies the rule of the gap
+  to each box and stops if `source_gap` gives another gap. The decay rate stands for the box only: a line
+  with another substrate or trace may start with a stronger near field, which T8 on that line would show.
+
+Tests (`tests/test_line_cases.py`): small T7 and T8 on this microstrip with the default source and gap, with
+limits of 1e-5 for T7 and 3e-4 for T8 over the whole band, also on a record twice as long; the same model
+with weights="field", whose T8 difference must be above 3e-3 and largest at 1 GHz; and, without a run,
+`source_gap` on the boxes at 10, 15 and 20 heights and a stripline, and the decay rates of its table against
+the boxes they were measured in.

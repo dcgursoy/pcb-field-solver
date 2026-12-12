@@ -337,7 +337,8 @@ def add_mode_source(line_model, k, *, voltages=None, weights="current", bandwidt
         weights="field":    w = E of the static field with the dielectrics,
 
     with E from static_field and the trace voltages of mode_voltages unless given. In a line
-    filled with one dielectric both are the same pattern, an exact mode of the grid.
+    filled with one dielectric both are the same pattern, an exact mode of the grid. On a
+    microstrip "field" leaves a much larger near field than "current" (design log, D-017).
 
     The pulse is signals.gaussian_pulse with the given bandwidth, which has no DC part, so the
     source leaves no charge behind. It is cut after 9 widths, where it is as small as at its start.
