@@ -12,6 +12,19 @@ Along z a model with one port is laid out as follows, in cells of dz:
 The gap g is source_gap unless given. A model may have several ports at different gaps g from the
 source, to see how far from the source the planes have to be (plane_position_error). The far gap
 then follows the last plane of all.
+
+A device under test (DUT) is a material or a conductor over a range of z (design log, D-018). The
+devices here fill the whole cross-section of a line filled with one dielectric, such as a
+stripline. The line is then one dielectric at every plane, so its field across the line is the
+static pattern everywhere, and the chain of fdtd_theory.discrete_line is its exact reference:
+
+- shorted_line: one port, then a conducting sheet across the line, which reflects with -1;
+- dielectric_section: a section of another dielectric between two ports, which gives S;
+- uniform_line with a conductivity: a lossy line.
+
+A model with two ports is laid out as follows, in cells of dz, and runs once with each source:
+
+    layer | gap | source 1 | g | port 1 | 5 | DUT | 5 | port 2 | g | source 2 | gap | layer
 """
 
 from dataclasses import dataclass
@@ -20,14 +33,23 @@ import numpy as np
 
 from pcbfield import line3d
 from pcbfield.fdtd_model import C0
-from pcbfield.fdtd_theory import yee_line_wavenumber
+from pcbfield.fdtd_theory import discrete_line, lossy_permittivity, yee_line_wavenumber
 from pcbfield.impedance import mode_capacitances
-from pcbfield.transmission import PortFit, fit_port, plane_spacing
+from pcbfield.transmission import (
+    PortFit,
+    abcd_to_s,
+    fit_port,
+    line_abcd,
+    plane_spacing,
+    s_from_runs,
+)
 
 MM = 1e-3
 PML_CELLS = 10
 GAP_CELLS = 10  # between an absorbing layer and the source or the planes
 PLANES = 5  # of a port
+DEVICE_GAP_CELLS = 5  # between the last plane of a port and a device under test
+EVERYWHERE = (-np.inf, np.inf)
 # Gap g from the source to the first plane of a homogeneous line, where the source launches only
 # the line mode. Also the shortest gap of all (source_gap).
 SOURCE_TO_PLANES = 1 * MM
@@ -48,6 +70,15 @@ class LineRun:
     solver: object  # after the run; running it further extends the records (fit_line)
     fits: tuple[PortFit, ...]  # one per port
     steps: int  # time steps until the probes were quiet
+
+
+@dataclass(frozen=True)
+class TwoPortRun:
+    """A device between two ports, run once with each source (transmission.s_from_runs)."""
+
+    runs: tuple[LineRun, LineRun]  # run j excites port j; each fits both ports
+    faces: tuple[int, int]  # planes k of the two faces of the device, the reference planes
+    s: np.ndarray  # shape (frequencies, 2, 2), referred to the Zc of the ports
 
 
 def box_mode_decay(line_model):
@@ -89,41 +120,72 @@ def source_gap(line_model):
 
 
 def uniform_line_model(
-    section, frequencies, *, finest, symmetry="even", gaps=None, weights="current"
+    section,
+    frequencies,
+    *,
+    finest,
+    symmetry="even",
+    gaps=None,
+    weights="current",
+    conductivity=0.0,
 ):
     """The model of uniform_line with its source and ports, before the run: (line_model, ports).
 
     Port n is named f"port{n}" and its first plane lies gaps[n] after the source. Without gaps
-    there is one port, at source_gap.
-
-    The planes are as far apart as transmission.plane_spacing allows over the band: beta at the
-    top of the band is at most that of the grid in the densest dielectric of the section, and beta
-    at the bottom at least that of the static eps_eff, which dispersion only raises.
+    there is one port, at source_gap. A conductivity in S/m is given to the whole cross-section,
+    which must be filled with one dielectric (one_dielectric), but only between the two absorbing
+    layers: the layers have no alpha (B-014) and do not damp the slow, diffusive field that a
+    conducting dielectric leaves at low frequencies (D-018).
     """
-    if len(section.signals) != 1:
-        raise ValueError("uniform_line needs a single trace")
-    frequencies = np.asarray(frequencies, dtype=float)
-    f_low, f_high = frequencies.min(), frequencies.max()
-    # A short model of the same cross-section, for the time step and the grid across the line.
-    short = line3d.extrude(
-        section, 2 * PML_CELLS + 1, finest=finest, f_max=f_high, symmetry=symmetry
-    )
-    dz, dt = line3d.DZ, short.model.dt
-
-    (c, c_air), *_ = mode_capacitances(section, short.full_grid)
-    beta_low = 2 * np.pi * f_low * np.sqrt(c / c_air) / C0
-    beta_high = yee_line_wavenumber(f_high, short.model.eps_r.max(), dz, dt)
-    spacing_cells = int(round(plane_spacing(beta_low, beta_high, dz) / dz))
+    short, spacing = _short_model(section, frequencies, finest, symmetry)
     if gaps is None:
         gaps = (source_gap(short),)
 
     source = PML_CELLS + GAP_CELLS
-    planes = [source + int(round(gap / dz)) + spacing_cells * np.arange(PLANES) for gap in gaps]
+    planes = [source + _cells(gap) + spacing * np.arange(PLANES) for gap in gaps]
     cells_z = max(p[-1] for p in planes) + GAP_CELLS + PML_CELLS
-    line_model = line3d.extrude(section, cells_z, finest=finest, f_max=f_high, symmetry=symmetry)
+    line_model = _extrude(short, cells_z, finest)
+    if conductivity:
+        eps_r, _ = one_dielectric(line_model)
+        z = line_model.model.lines[2]
+        fill(line_model, (z[PML_CELLS], z[cells_z - PML_CELLS]), eps_r, conductivity)
     line3d.add_mode_source(line_model, source, weights=weights)
     ports = tuple(line3d.add_port(line_model, f"port{n}", p) for n, p in enumerate(planes))
     return line_model, ports
+
+
+def _short_model(section, frequencies, finest, symmetry):
+    """A short model of the section and the spacing of the planes of a port, in cells.
+
+    The short model gives the time step and the grid across the line. The planes are as far apart
+    as transmission.plane_spacing allows over the band: beta at the top of the band is at most that
+    of the grid in the densest dielectric of the section, and beta at the bottom at least that of
+    the static eps_eff, which dispersion only raises.
+    """
+    if len(section.signals) != 1:
+        raise ValueError("these line cases need a single trace")
+    frequencies = np.asarray(frequencies, dtype=float)
+    f_low, f_high = frequencies.min(), frequencies.max()
+    short = line3d.extrude(
+        section, 2 * PML_CELLS + 1, finest=finest, f_max=f_high, symmetry=symmetry
+    )
+    dz, dt = line3d.DZ, short.model.dt
+    (c, c_air), *_ = mode_capacitances(section, short.full_grid)
+    beta_low = 2 * np.pi * f_low * np.sqrt(c / c_air) / C0
+    beta_high = yee_line_wavenumber(f_high, short.model.eps_r.max(), dz, dt)
+    return short, _cells(plane_spacing(beta_low, beta_high, dz))
+
+
+def _extrude(short, cells_z, finest):
+    """The section of a short model extruded to cells_z cells, with the same grid across it."""
+    return line3d.extrude(
+        short.section, cells_z, finest=finest, f_max=short.f_max, symmetry=short.symmetry
+    )
+
+
+def _cells(length):
+    """A length along z in whole cells of dz."""
+    return int(round(length / line3d.DZ))
 
 
 def uniform_line(
@@ -136,16 +198,24 @@ def uniform_line(
     symmetry="even",
     gaps=None,
     weights="current",
+    conductivity=0.0,
 ):
     """Waves on a uniform line with a single trace, from a source at one end.
 
     The source launches the line's mode toward +z (and toward -z, into the near absorbing layer).
     There is one port per gap, its planes starting that gap after the source, or without gaps one
-    port at source_gap (uniform_line_model).
+    port at source_gap (uniform_line_model). With a conductivity the line is lossy; its exact
+    gamma and Zc are those of lossy_line_reference.
     The run stops when the probes are quiet, after at most `cap` steps (line3d.run_until_quiet).
     """
     line_model, ports = uniform_line_model(
-        section, frequencies, finest=finest, symmetry=symmetry, gaps=gaps, weights=weights
+        section,
+        frequencies,
+        finest=finest,
+        symmetry=symmetry,
+        gaps=gaps,
+        weights=weights,
+        conductivity=conductivity,
     )
     solver = make_solver(line_model.model)
     steps = line3d.run_until_quiet(solver, line_model, cap=cap)
@@ -153,24 +223,243 @@ def uniform_line(
     return LineRun(line_model, ports, solver, fits, steps)
 
 
-def fit_line(solver, line_model, port, frequencies):
+def fit_line(solver, line_model, port, frequencies, *, reference_z=None, direction=1):
     """transmission.fit_port on the records of the solver so far.
 
-    The reference plane is the first plane of the port, facing +z. So A is the wave from the
-    source and B what the far absorbing layer sends back.
+    Without reference_z the reference plane is the first plane of the port, facing +z. So A is the
+    wave from the source and B what the far absorbing layer sends back. A port in front of a device
+    has its reference plane at the face of the device and faces it: direction -1 if the device
+    lies at smaller z.
     """
     voltage, current = line3d.port_spectra(solver, line_model, port, frequencies)
+    if reference_z is None:
+        reference_z = port.voltage_z[0]
+    return _fit(frequencies, voltage, current, port, reference_z, direction, line_model.model.dt)
+
+
+def _fit(frequencies, voltage, current, port, reference_z, direction, dt):
     return fit_port(
         frequencies,
         voltage,
         port.voltage_z,
         current,
         port.current_z,
-        reference_z=port.voltage_z[0],
-        direction=1,
+        reference_z=reference_z,
+        direction=direction,
         dz=line3d.DZ,
-        dt=line_model.model.dt,
+        dt=dt,
     )
+
+
+# ---- devices under test --------------------------------------------------------------------------
+
+
+def one_dielectric(line_model):
+    """(eps_r, conductivity) of a line model filled with one material; ValueError otherwise.
+
+    The exact references below hold only for such a line, a stripline for example: its field
+    across the line is the static pattern at every plane, so the grid is a chain along z.
+    """
+    return _one_material(line_model.model.eps_r, line_model.model.conductivity)
+
+
+def _one_material(eps_r, conductivity):
+    """(eps_r, conductivity) of cells that all hold the same material; ValueError otherwise."""
+    if np.any(eps_r != eps_r.flat[0]) or np.any(conductivity != conductivity.flat[0]):
+        raise ValueError("the line must be filled with one dielectric, such as a stripline")
+    return eps_r.flat[0], conductivity.flat[0]
+
+
+def fill(line_model, z_range, eps_r, conductivity=0.0):
+    """Give the whole cross-section between z_range = (z0, z1) another material, a device.
+
+    The cells whose centres lie between z0 and z1 change (FdtdModel.add_dielectric). The traces
+    stay: they are conducting edges of the grid, not cells.
+    """
+    line_model.model.add_dielectric(EVERYWHERE, EVERYWHERE, z_range, eps_r, conductivity)
+
+
+def shorted_line_model(section, frequencies, *, finest, symmetry="even"):
+    """One port, then a conducting sheet across the line: (line_model, port, sheet).
+
+    sheet is the plane k of the sheet, where all E across the line is zero. The planes start
+    source_gap after the source, and the sheet lies DEVICE_GAP_CELLS after the last plane.
+    """
+    short, spacing = _short_model(section, frequencies, finest, symmetry)
+    source = PML_CELLS + GAP_CELLS
+    planes = source + _cells(source_gap(short)) + spacing * np.arange(PLANES)
+    sheet = planes[-1] + DEVICE_GAP_CELLS
+    line_model = _extrude(short, sheet + GAP_CELLS + PML_CELLS, finest)
+    z = line_model.model.lines[2][sheet]
+    line_model.model.add_conductor(EVERYWHERE, EVERYWHERE, (z, z))
+    line3d.add_mode_source(line_model, source)
+    return line_model, line3d.add_port(line_model, "port0", planes), sheet
+
+
+def shorted_line(make_solver, section, frequencies, *, finest, cap, symmetry="even"):
+    """A line shorted by a conducting sheet, with its port referred to the sheet.
+
+    The sheet makes V zero at its plane. Between the planes and the sheet there are only the two
+    waves of the line, so their sum is zero at the sheet too, and B / A there is -1 exactly on the
+    grid. Returns a LineRun with one fit, whose reference plane is the sheet.
+    """
+    line_model, port, sheet = shorted_line_model(
+        section, frequencies, finest=finest, symmetry=symmetry
+    )
+    solver = make_solver(line_model.model)
+    steps = line3d.run_until_quiet(solver, line_model, cap=cap)
+    z = line_model.model.lines[2][sheet]
+    fit = fit_line(solver, line_model, port, frequencies, reference_z=z)
+    return LineRun(line_model, (port,), solver, (fit,), steps)
+
+
+def dielectric_section_model(
+    section, frequencies, *, eps_r, length, finest, excite, symmetry="even"
+):
+    """A section of another dielectric between two ports, with the source of port `excite`.
+
+    Returns (line_model, ports, faces): ports[0] lies before the section and ports[1] behind it,
+    and faces are the planes k where the section starts and ends. It fills the whole cross-section
+    over `length`, rounded to whole cells. The line must be filled with one dielectric.
+    """
+    short, spacing = _short_model(section, frequencies, finest, symmetry)
+    gap = _cells(source_gap(short))
+    first_source = PML_CELLS + GAP_CELLS
+    before = first_source + gap + spacing * np.arange(PLANES)
+    start = before[-1] + DEVICE_GAP_CELLS
+    faces = (start, start + _cells(length))
+    behind = faces[1] + DEVICE_GAP_CELLS + spacing * np.arange(PLANES)
+    sources = (first_source, behind[-1] + gap)
+
+    line_model = _extrude(short, sources[1] + GAP_CELLS + PML_CELLS, finest)
+    one_dielectric(line_model)
+    z = line_model.model.lines[2]
+    fill(line_model, (z[faces[0]], z[faces[1]]), eps_r)
+    line3d.add_mode_source(line_model, sources[excite])
+    ports = tuple(
+        line3d.add_port(line_model, f"port{n}", p) for n, p in enumerate((before, behind))
+    )
+    return line_model, ports, faces
+
+
+# Each port faces the device: port 0 lies before it (+1), port 1 behind it (-1).
+DIRECTIONS = (1, -1)
+
+
+def dielectric_section(
+    make_solver, section, frequencies, *, eps_r, length, finest, cap, symmetry="even"
+):
+    """S of a section of another dielectric between two ports, from one run per port.
+
+    The reference planes are the faces of the section, so S belongs to the section alone. It is
+    referred to the Zc of the ports, which is that of the line on both sides.
+    """
+    runs = []
+    for excite in (0, 1):
+        line_model, ports, faces = dielectric_section_model(
+            section,
+            frequencies,
+            eps_r=eps_r,
+            length=length,
+            finest=finest,
+            excite=excite,
+            symmetry=symmetry,
+        )
+        solver = make_solver(line_model.model)
+        steps = line3d.run_until_quiet(solver, line_model, cap=cap)
+        z = line_model.model.lines[2]
+        fits = tuple(
+            fit_line(solver, line_model, port, frequencies, reference_z=z[face], direction=d)
+            for port, face, d in zip(ports, faces, DIRECTIONS, strict=True)
+        )
+        runs.append(LineRun(line_model, ports, solver, fits, steps))
+    return TwoPortRun(tuple(runs), faces, s_from_runs([run.fits for run in runs]))
+
+
+def edge_permittivity(line_model):
+    """eps_r of the edges across the line at each plane k, as the solver has it: c dt / cb.
+
+    Taken at the Ey edge of the voltage path on the ground plane; on a line filled with one
+    dielectric at every plane, every edge of a plane has the same value. Between two sections it
+    is the mean of the two (FdtdModel.e_coefficients). NaN at a plane whose edges are fixed to
+    zero. Raises ValueError for a lossy line, where cb also holds the loss.
+    """
+    model = line_model.model
+    if np.any(model.conductivity):
+        raise ValueError("edge_permittivity is for lossless lines")
+    cb = model.e_coefficients()["Ey"][1][line3d.trace_nodes(line_model).center, 0, :]
+    return np.divide(C0 * model.dt, cb, out=np.full(cb.shape, np.nan), where=cb > 0)
+
+
+def chain_s_parameters(line_model, ports, faces, frequencies):
+    """S of the device of a dielectric_section model from the exact chain of the grid.
+
+    fdtd_theory.discrete_line gets the solver's edge permittivity at each plane from the first
+    plane of port 0 to one plane behind the last plane of port 1, with Laplace's capacitance of
+    the line with air on the same grid. It is solved once from each end, with only an outgoing
+    wave behind that end. Its V and I at the planes of the ports go through the same fit as the
+    records of a run, so S follows in the same way (test T5).
+    """
+    model = line_model.model
+    frequencies = np.asarray(frequencies, dtype=float)
+    (_, c_air), *_ = mode_capacitances(line_model.section, line_model.full_grid)
+    first, last = ports[0].planes[0], ports[1].planes[-1] + 1
+    eps = edge_permittivity(line_model)[first : last + 1]
+    z = model.lines[2]
+
+    runs = []
+    for excite in (0, 1):
+        if excite == 0:
+            voltage, current = discrete_line(eps, c_air, line3d.DZ, model.dt, frequencies)
+            shift = 0  # row k - first of the current lies at k + 1/2
+        else:
+            # Sent from the other end: reversed, row k - first of the current lies at k - 1/2.
+            voltage, current = discrete_line(eps[::-1], c_air, line3d.DZ, model.dt, frequencies)
+            voltage, current = voltage[::-1], -current[::-1]
+            shift = 1
+        fits = []
+        for port, face, direction in zip(ports, faces, DIRECTIONS, strict=True):
+            rows = np.array(port.planes) - first
+            v, i = voltage[rows], current[rows + shift]
+            fits.append(_fit(frequencies, v, i, port, z[face], direction, model.dt))
+        runs.append(fits)
+    return s_from_runs(runs)
+
+
+def junction_s_parameters(line_model, faces, eps_r, frequencies):
+    """S of the section of a dielectric_section model as a line between two ideal junctions.
+
+    The section has the grid's beta in eps_r (fdtd_theory.yee_line_wavenumber) and
+    Zc = Z_air / sqrt(eps_r), the ports Zc = Z_air / sqrt(eps of the line), with
+    Z_air = 1 / (c C_air) of Laplace on the same grid. Its length is the distance between the
+    faces. This is not exact: at a face the grid has the mean of the two permittivities, so the
+    junction is ideal only up to terms of order dz (test T5b).
+    """
+    model = line_model.model
+    (_, c_air), *_ = mode_capacitances(line_model.section, line_model.full_grid)
+    z_air = 1 / (C0 * c_air)
+    eps_line = edge_permittivity(line_model)[faces[0] - 1]
+    gamma = 1j * yee_line_wavenumber(frequencies, eps_r, line3d.DZ, model.dt)
+    length = (faces[1] - faces[0]) * line3d.DZ
+    return abcd_to_s(line_abcd(gamma, z_air / np.sqrt(eps_r), length), z_air / np.sqrt(eps_line))
+
+
+def lossy_line_reference(line_model, frequencies):
+    """gamma and Zc of a line model filled with one lossy dielectric (test T6).
+
+    With the permittivity eps the solver gives such a dielectric (fdtd_theory.lossy_permittivity),
+    the relations of a lossless line hold: (2/dz) sinh(gamma dz / 2) = j (omega~ / c) sqrt(eps),
+    which yee_line_wavenumber solves, and Zc = Z_air / sqrt(eps), with Z_air = 1 / (c C_air) of
+    Laplace on the same grid. The material is read from the cells between the absorbing layers,
+    the only ones that conduct (uniform_line_model).
+    """
+    model = line_model.model
+    inside = slice(PML_CELLS, model.cells[2] - PML_CELLS)
+    eps_r, conductivity = _one_material(model.eps_r[:, :, inside], model.conductivity[:, :, inside])
+    eps = lossy_permittivity(eps_r, conductivity, frequencies, model.dt)
+    (_, c_air), *_ = mode_capacitances(line_model.section, line_model.full_grid)
+    gamma = 1j * yee_line_wavenumber(frequencies, eps, line3d.DZ, model.dt)
+    return gamma, 1 / (C0 * c_air * np.sqrt(eps))
 
 
 def plane_position_error(fit, reference):

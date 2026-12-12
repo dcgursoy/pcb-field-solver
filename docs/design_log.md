@@ -683,3 +683,66 @@ limits of 1e-5 for T7 and 3e-4 for T8 over the whole band, also on a record twic
 with weights="field", whose T8 difference must be above 3e-3 and largest at 1 GHz; and, without a run,
 `source_gap` on the boxes at 10, 15 and 20 heights and a stripline, and the decay rates of its table against
 the boxes they were measured in.
+
+### D-018: a device is a material or a conductor over a range of z, between ports referred to its faces (2026-12-12)
+
+A device under test needs no new mechanism. It is `FdtdModel.add_dielectric` or `add_conductor` over a range
+of z, applied after `extrude`. `line_cases` has three devices with exact answers. Each fills the whole
+cross-section of a stripline, so the line is one dielectric at every plane: its field across the line is the
+static pattern everywhere, and the grid is exactly the chain of `fdtd_theory.discrete_line` along z.
+
+- **Short** (`shorted_line`): a conducting sheet across the whole line, 5 cells after the last plane of the
+  port. All E across the line is zero at the sheet. Only the two waves of the line lie between the planes and
+  the sheet, so their sum is zero there too, and B / A referred to the sheet is -1 exactly on the grid (T4).
+- **Section of another dielectric** (`dielectric_section`): two ports, laid out along z as
+
+  | layer | gap | source 1 | g | port 1 | 5 | device | 5 | port 2 | g | source 2 | gap | layer |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+
+  The model runs once with each source (D-014). Each port is referred to the face of the device next to it
+  and faces it, so S belongs to the device alone. Its references:
+  - **the chain** (T5, exact): `discrete_line` with the solver's own edge permittivity at each plane
+    (c dt / cb, the mean of the two sides at a face), from the first plane of port 1 to one plane behind
+    port 2, solved once from each end. Its V and I at the planes go through the same `fit_port`, so the
+    comparison tests the run;
+  - **two ideal junctions** (T5b, approximate): a line with the grid's beta of the section and
+    Zc = Z_air / sqrt(eps_r), between ports of Z_air / sqrt(4.2), with Z_air from Laplace on the same grid.
+    At a face the grid has the mean permittivity of the two sides, so this is ideal only up to terms of
+    order dz.
+- **Lossy line** (`uniform_line` with a conductivity): the whole cross-section conducts between the two
+  absorbing layers; the layers stay lossless (see below). With the permittivity the solver gives a
+  conducting dielectric (`fdtd_theory.lossy_permittivity`) the relations of a lossless line hold, so
+  `lossy_line_reference` gives gamma and Zc exactly (T6). It reads the material from the cells between the
+  layers.
+
+Measured on the stripline of the validation with cells of 0.04 mm across the line, 1 to 20 GHz, on the C++
+solver in double precision (`tests/test_line_cases.py`):
+
+| Test | Measure | Measured | Limit of the validation |
+|---|---|---|---|
+| T4 | \|\|Gamma\| - 1\|; angle from 180 degrees | 2.3e-10; 1.9e-8 degrees | 1e-3; 0.1 degrees |
+| T5 | max \|S - S of the chain\| | 4.4e-8 | 1e-4 |
+| T5b | max \|S - S of the junctions\| | 2.5e-4 | 2e-3 |
+| T5c | \|S12 - S21\|; \|\|S11\|^2 + \|S21\|^2 - 1\| | 6.5e-10; 3.5e-8 | 1e-4; 1e-4 |
+| T6 | gamma; Zc, relative | 4.0e-9; 5.0e-9 | 1e-4 |
+
+The section (10 mm of eps_r 4.2 replaced by 2.2) reflects up to |S11| = 0.31, so T5 is not a near-trivial
+match. The chain of the same section also differs from the junctions by 2.5e-4, so the run adds nothing to
+the junction error.
+
+The checks of the box modes and of the cell size (`line3d._check_box_modes`, `_check_cell_size`) look only
+at the cross-section at the first plane, so they do not see the dielectric of a device. For these devices that
+is harmless: each fills the whole cross-section of a line of one dielectric, so the static pattern stays the
+field at every plane, and the section's 2.2 is less dense than the line's 4.2.
+
+**The conductivity stops at the absorbing layers.** This is an exception to D-012, where the dielectrics run
+through the layers. With the conductivity in the layers as well, the source left a slow tail of V: its largest
+value per 8000 steps fell only from 3.3e-4 to 2.5e-6 of the peak between 8000 and 160000 steps, the run was
+quiet only after 220000 steps (115 s for the small model), and cut at 40000 steps gamma was off by 1.2e-3.
+The likely cause: a conducting dielectric makes the field at low frequencies diffusive, which decays like an
+evanescent field, and a layer without alpha (B-014) only stretches such a field without damping it, most of all
+in its front cells, where its grading is weak. This was not measured apart from the fix below. With the
+layers lossless the run is quiet after 12000 steps (15 s with the setup), and gamma and Zc are off by 4.0e-9
+and 5.0e-9. The step from a lossy to a lossless dielectric at the front of each layer reflects (|B/A| up to
+-27 dB); the fit of the port removes that wave, and T6 does not limit it. Without the cos(omega dt / 2) of
+`lossy_permittivity` the same run is off by 2.3e-8, so T6 is held to 1e-8 rather than the validation's 1e-4.

@@ -11,6 +11,7 @@ import pytest
 from pcbfield import line3d, line_cases
 from pcbfield.cross_section import microstrip, stripline
 from pcbfield.fdtd_compiled import CompiledFdtd
+from pcbfield.fdtd_theory import lossy_permittivity, yee_line_wavenumber
 from pcbfield.impedance import line_from_capacitance, mode_capacitances
 
 MM = 1e-3
@@ -220,3 +221,193 @@ def test_uniform_line_needs_a_single_trace():
     pair = stripline(0.15 * MM, 0.771 * MM, 0.035 * MM, 4.2, spacing=0.2 * MM, margin=2)
     with pytest.raises(ValueError, match="single trace"):
         line_cases.uniform_line(cpu_float64, pair, FREQUENCIES, finest=FINEST, cap=CAP)
+
+
+# ---- devices under test: a short, a section of another dielectric, a lossy line ------------------
+
+
+def test_short_reflects_with_minus_one(cuda_module):
+    """Small T4: a conducting sheet across a stripline, the port referred to the sheet.
+
+    V is zero at the sheet, and between the planes and the sheet there are only the two waves of the
+    line, so B / A at the sheet is -1 exactly on the grid. A port referred to its first plane would
+    see the phase of twice the distance to the sheet instead.
+    Measured: ||Gamma| - 1| 2.3e-10 and 1.9e-8 degrees from 180 over 1 to 20 GHz; T4's limits are
+    1e-3 and 0.1 degrees.
+    """
+    run = line_cases.shorted_line(cpu_float64, STRIPLINE, FREQUENCIES, finest=FINEST, cap=CAP)
+    (fit,) = run.fits
+    reflection = fit.reflection
+    assert np.max(abs(abs(reflection) - 1)) <= 1e-8
+    assert np.max(abs(np.degrees(np.angle(-reflection)))) <= 1e-6
+    assert fit.valid.all()
+
+
+def test_short_model_has_a_sheet_across_the_whole_line():
+    """Without a run: every E across the line is fixed to zero at the sheet, and only there."""
+    line_model, port, sheet = line_cases.shorted_line_model(STRIPLINE, FREQUENCIES, finest=FINEST)
+    coefficients = line_model.model.e_coefficients()
+    for name in ("Ex", "Ey"):
+        cb = coefficients[name][1]
+        assert np.all(cb[:, :, sheet] == 0)
+        assert np.any(cb[:, :, sheet - 1] > 0) and np.any(cb[:, :, sheet + 1] > 0)
+    assert sheet == port.planes[-1] + line_cases.DEVICE_GAP_CELLS
+
+
+SECTION_EPS = 2.2  # of the section of test T5
+SECTION_LENGTH = 10 * MM
+
+
+def test_dielectric_section_matches_the_exact_chain(cuda_module):
+    """Small T5, T5b and T5c: 10 mm of eps_r 2.2 across the whole stripline, between two ports.
+
+    T5: the line is one dielectric at every plane, so the run must give the S of the chain of the
+    grid (discrete_line) fed through the same fit, to rounding. T5b: two ideal junctions with the
+    grid's beta in the section are close, but not exact, because at a face the grid has the mean
+    of the two permittivities. T5c: the section is reciprocal and lossless.
+    Measured: 4.4e-8 against the chain (T5's limit 1e-4), 2.5e-4 against the junctions (T5b's limit
+    2e-3), |S12 - S21| 6.5e-10 and ||S11|^2 + |S21|^2 - 1| 3.5e-8 (T5c's limits 1e-4).
+    """
+    two = line_cases.dielectric_section(
+        cpu_float64,
+        STRIPLINE,
+        FREQUENCIES,
+        eps_r=SECTION_EPS,
+        length=SECTION_LENGTH,
+        finest=FINEST,
+        cap=CAP,
+    )
+    line_model, ports = two.runs[0].line_model, two.runs[0].ports
+    chain = line_cases.chain_s_parameters(line_model, ports, two.faces, FREQUENCIES)
+    junctions = line_cases.junction_s_parameters(line_model, two.faces, SECTION_EPS, FREQUENCIES)
+    s = two.s
+    assert np.max(abs(s - chain)) <= 1e-6
+    assert 1e-5 < np.max(abs(s - junctions)) <= 2e-3
+    assert np.max(abs(s[:, 0, 1] - s[:, 1, 0])) <= 1e-7
+    assert np.max(abs(abs(s[:, 0, 0]) ** 2 + abs(s[:, 1, 0]) ** 2 - 1)) <= 1e-6
+    assert np.max(abs(s[:, 0, 0])) > 0.1  # the section does reflect
+    assert all(fit.valid.all() for run in two.runs for fit in run.fits)
+
+
+def section_model(excite, eps_r=SECTION_EPS):
+    return line_cases.dielectric_section_model(
+        STRIPLINE,
+        FREQUENCIES,
+        eps_r=eps_r,
+        length=SECTION_LENGTH,
+        finest=FINEST,
+        excite=excite,
+    )
+
+
+@pytest.mark.parametrize("excite", [0, 1])
+def test_dielectric_section_layout(excite):
+    """Without a run: the section between the faces, the ports and the source of the run.
+
+    The edges at a face have the mean of the two permittivities, the solver's own average, which
+    the chain of T5 takes from the solver.
+    """
+    line_model, ports, (start, end) = section_model(excite)
+    assert end - start == round(SECTION_LENGTH / line3d.DZ)
+    assert start == ports[0].planes[-1] + line_cases.DEVICE_GAP_CELLS
+    assert ports[1].planes[0] == end + line_cases.DEVICE_GAP_CELLS
+    eps = line_cases.edge_permittivity(line_model)
+    np.testing.assert_allclose(eps[[start, end]], (4.2 + SECTION_EPS) / 2, rtol=1e-12)
+    np.testing.assert_allclose(eps[start + 1 : end], SECTION_EPS, rtol=1e-12)
+    np.testing.assert_allclose(eps[ports[0].planes[0] : start], 4.2, rtol=1e-12)
+    np.testing.assert_allclose(eps[end + 1 : ports[1].planes[-1] + 2], 4.2, rtol=1e-12)
+
+    gap = round(line_cases.SOURCE_TO_PLANES / line3d.DZ)
+    expected = ports[0].planes[0] - gap if excite == 0 else ports[1].planes[-1] + gap
+    (source,) = {int(k) for s in line_model.model.sources for k in s.points.k}
+    assert source == expected
+
+
+def test_chain_of_a_section_of_the_same_dielectric_is_a_plain_line():
+    """Without a run: with eps_r 4.2 in the "section", the chain is a uniform line.
+
+    Then S11 = S22 = 0 and S21 = S12 = exp(-j beta l) with the grid's beta over the length between
+    the faces, and the ideal junctions are exact. This checks the chain sent from the second port,
+    whose rows are reversed and whose current lies half a step the other way.
+    """
+    line_model, ports, faces = section_model(0, eps_r=4.2)
+    chain = line_cases.chain_s_parameters(line_model, ports, faces, FREQUENCIES)
+    beta = yee_line_wavenumber(FREQUENCIES, 4.2, line3d.DZ, line_model.model.dt)
+    through = np.exp(-1j * beta * SECTION_LENGTH)
+    assert np.max(abs(chain[:, 0, 0])) <= 1e-10 and np.max(abs(chain[:, 1, 1])) <= 1e-10
+    np.testing.assert_allclose(chain[:, 1, 0], through, atol=1e-10)
+    np.testing.assert_allclose(chain[:, 0, 1], through, atol=1e-10)
+    junctions = line_cases.junction_s_parameters(line_model, faces, 4.2, FREQUENCIES)
+    np.testing.assert_allclose(junctions, chain, atol=1e-10)
+
+
+def test_chain_of_a_section_is_close_to_ideal_junctions():
+    """Without a run: the chain of the section of T5 against two ideal junctions (T5b's limit).
+
+    On a uniform line an error in the chain sent from the second port, such as its current taken
+    half a step off, changes Zc of both ports alike and cancels in S. Behind a section that
+    reflects it does not. Measured: 2.5e-4, the same as the run of T5 against the junctions.
+    """
+    line_model, ports, faces = section_model(1)
+    chain = line_cases.chain_s_parameters(line_model, ports, faces, FREQUENCIES)
+    junctions = line_cases.junction_s_parameters(line_model, faces, SECTION_EPS, FREQUENCIES)
+    assert np.max(abs(chain - junctions)) <= 2e-3
+
+
+SIGMA = 0.0467  # S/m: tan delta 0.02 at 10 GHz with eps_r 4.2, the lossy stripline of T6
+
+
+def test_lossy_stripline_matches_the_lossy_permittivity(cuda_module):
+    """Small T6: a stripline whose dielectric conducts, against the solver's lossy permittivity.
+
+    With eps of fdtd_theory.lossy_permittivity the lossless relations hold on the grid, so gamma and
+    Zc must be those of line_cases.lossy_line_reference. Measured: 4.0e-9 (gamma) and 5.0e-9 (Zc)
+    after 12000 steps. The limit is tight on purpose: without the cos(omega dt / 2) of
+    lossy_permittivity the error is 2.3e-8. With the absorbing layers conducting too, the run was
+    not quiet before 220000 steps (D-018).
+    """
+    run = line_cases.uniform_line(
+        cpu_float64, STRIPLINE, FREQUENCIES, finest=FINEST, cap=40000, conductivity=SIGMA
+    )
+    gamma, zc = line_cases.lossy_line_reference(run.line_model, FREQUENCIES)
+    (fit,) = run.fits
+    assert np.max(abs(fit.gamma / gamma - 1)) <= 1e-8
+    assert np.max(abs(fit.zc / zc - 1)) <= 1e-8
+    assert fit.valid.all()
+
+
+def test_lossy_line_model_conducts_only_between_the_absorbing_layers():
+    """Without a run: the whole cross-section conducts between the layers; the layers do not.
+
+    lossy_line_reference reads eps_r and the conductivity back from the cells between the layers.
+    """
+    line_model, _ = line_cases.uniform_line_model(
+        STRIPLINE, FREQUENCIES, finest=FINEST, conductivity=SIGMA
+    )
+    model = line_model.model
+    layer = model.pml_cells[2]
+    assert layer == line_cases.PML_CELLS
+    assert np.all(model.eps_r == 4.2)
+    assert np.all(model.conductivity[:, :, layer:-layer] == SIGMA)
+    assert not np.any(model.conductivity[:, :, :layer])
+    assert not np.any(model.conductivity[:, :, -layer:])
+    gamma, zc = line_cases.lossy_line_reference(line_model, FREQUENCIES)
+    eps = lossy_permittivity(4.2, SIGMA, FREQUENCIES, line_model.model.dt)
+    beta = yee_line_wavenumber(FREQUENCIES, eps, line3d.DZ, line_model.model.dt)
+    np.testing.assert_allclose(gamma, 1j * beta, rtol=1e-12)
+    assert np.all(gamma.real > 0) and np.all(zc.imag > 0)
+
+
+def test_devices_need_a_line_of_one_dielectric():
+    """The chain is exact only for a line filled with one dielectric; a microstrip is refused."""
+    with pytest.raises(ValueError, match="one dielectric"):
+        line_cases.dielectric_section_model(
+            MICROSTRIP,
+            FREQUENCIES,
+            eps_r=SECTION_EPS,
+            length=SECTION_LENGTH,
+            finest=FINEST,
+            excite=0,
+        )
+    with pytest.raises(ValueError, match="one dielectric"):
+        line_cases.uniform_line_model(MICROSTRIP, FREQUENCIES, finest=FINEST, conductivity=SIGMA)
