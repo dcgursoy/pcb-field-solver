@@ -1,0 +1,274 @@
+"""The YAML stackup: what the loader rejects, and the cross-sections it maps lines to."""
+
+import copy
+from dataclasses import astuple
+from itertools import chain
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+
+from pcbfield.cross_section import CrossSection, Layer, Rect, microstrip
+from pcbfield.stackup import Copper, line_section, load_stackup, parse_stackup
+
+MM = 1e-3
+EXAMPLE = Path(__file__).parent.parent / "examples" / "stackups" / "six_layer.yaml"
+
+
+@pytest.fixture
+def data():
+    """The example file as dictionaries and lists, for a test to break."""
+    return yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
+
+
+def layer(data, name):
+    return next(entry for entry in data["layers"] if entry["name"] == name)
+
+
+def remove_layer(data, name):
+    data["layers"].remove(layer(data, name))
+
+
+def assert_same_section(actual, expected):
+    """The same kinds of walls, and the same numbers in the box, the traces and the layers."""
+    assert (actual.bottom, actual.top, actual.sides) == (
+        expected.bottom,
+        expected.top,
+        expected.sides,
+    )
+    assert len(actual.signals) == len(expected.signals)
+    assert len(actual.layers) == len(expected.layers)
+
+    def numbers(section):
+        return list(chain(*map(astuple, (section.box, *section.signals, *section.layers))))
+
+    np.testing.assert_allclose(numbers(actual), numbers(expected), rtol=1e-12, atol=1e-15)
+
+
+def test_the_example_loads_in_metres():
+    stackup = load_stackup(EXAMPLE)
+    assert stackup.total_thickness == pytest.approx(1.56 * MM, rel=1e-12)
+    assert [layer.name for layer in stackup.layers][:3] == ["L1", "PP1", "L2"]
+    assert stackup.layers[0] == Copper("L1", 0.070 * MM, "signal", stackup.layers[0].fill)
+    assert stackup.layers[0].fill.eps_r == 1.0
+    assert stackup.layers[4].fill.name == "fr4"
+    assert stackup.layers[1].material.eps_r == 4.2
+    assert len(stackup.assumptions) == 6
+    pair = stackup.line("diff100_L3")
+    assert (pair.width, pair.spacing, pair.target_z_differential) == (None, 0.200 * MM, 100)
+    assert stackup.line("se50_L1").target_z0 == 50
+
+
+def test_only_plain_data_is_read_from_yaml(tmp_path):
+    """safe_load refuses the tags that let a YAML file build Python objects."""
+    path = tmp_path / "bad.yaml"
+    path.write_text("name: !!python/name:os.system\n", encoding="utf-8")
+    with pytest.raises(yaml.constructor.ConstructorError):
+        load_stackup(path)
+
+
+def test_the_layers_must_add_up_to_the_total(data):
+    data["total_thickness"] = 1.5605  # 0.5 um off: a rounding of the last digit
+    parse_stackup(data)
+    data["total_thickness"] = 1.558  # the layers add up to more than the total
+    with pytest.raises(ValueError, match=r"add up to 1.5600 mm, not total_thickness 1.5580"):
+        parse_stackup(data)
+    data["total_thickness"] = 1.562
+    with pytest.raises(ValueError, match=r"add up to 1.5600 mm, not total_thickness 1.5620"):
+        parse_stackup(data)
+    layer(data, "PP2")["dielectric"] = 0.378  # the layers change instead
+    parse_stackup(data)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        lambda d: d,
+        lambda d: d["materials"]["fr4"],
+        lambda d: layer(d, "L1"),
+        lambda d: layer(d, "L2"),
+        lambda d: layer(d, "PP1"),
+        lambda d: d["lines"][0],
+    ],
+)
+def test_unknown_keys_are_rejected(data, entry):
+    """A misspelt key, which would otherwise be ignored."""
+    entry(data)["thicknes"] = 0.1
+    with pytest.raises(ValueError, match=r"unknown keys \['thicknes'\]"):
+        parse_stackup(data)
+
+
+@pytest.mark.parametrize(
+    ("where", "key", "value"),
+    [
+        ("PP1", "dielectric", 0.0),
+        ("L2", "copper", -0.035),
+        ("material", "eps_r", 0),
+        ("line", "target_z0", 0),
+        ("line", "width", "TBD"),
+        ("line", "width", True),
+        ("pair", "spacing", -0.2),
+        ("pair", "target_z_differential", float("nan")),
+        ("file", "total_thickness", 0),
+    ],
+)
+def test_values_that_are_not_positive_numbers_are_rejected(data, where, key, value):
+    entries = {
+        "material": data["materials"]["fr4"],
+        "line": data["lines"][0],
+        "pair": data["lines"][1],
+        "file": data,
+    }
+    entry = entries[where] if where in entries else layer(data, where)
+    entry[key] = value
+    with pytest.raises(ValueError, match="positive number"):
+        parse_stackup(data)
+
+
+def test_copper_and_dielectric_must_alternate(data):
+    two_dielectrics = copy.deepcopy(data)
+    remove_layer(two_dielectrics, "L2")
+    with pytest.raises(ValueError, match="PP1 and C1 are next to each other"):
+        parse_stackup(two_dielectrics)
+    remove_layer(data, "PP1")
+    with pytest.raises(ValueError, match="L1 and L2 are next to each other"):
+        parse_stackup(data)
+
+
+def test_unknown_materials_are_rejected(data):
+    fill = copy.deepcopy(data)
+    layer(fill, "L3")["fill"] = "fr5"
+    with pytest.raises(ValueError, match="layer L3 uses the unknown material 'fr5'"):
+        parse_stackup(fill)
+    layer(data, "C2")["material"] = "fr5"
+    with pytest.raises(ValueError, match="layer C2 uses the unknown material 'fr5'"):
+        parse_stackup(data)
+
+
+@pytest.mark.parametrize("on", ["L2", "PP1", "L9"])
+def test_a_line_must_be_on_a_signal_layer(data, on):
+    data["lines"][0]["layer"] = on
+    with pytest.raises(ValueError, match=f"is on '{on}', which is not a signal layer"):
+        parse_stackup(data)
+
+
+def test_a_signal_layer_needs_a_plane_across_each_dielectric(data):
+    """L4 made a signal layer leaves L3 with a signal layer, not a plane, across PP2."""
+    layer(data, "L4").update(role="signal", fill="fr4")
+    with pytest.raises(ValueError, match="signal layer L3 has no plane on the other side of PP2"):
+        parse_stackup(data)
+
+
+def test_a_signal_layer_at_the_edge_of_the_board_needs_a_plane_across_its_dielectric(data):
+    """A dielectric on top of L1 (a solder mask, say) has no plane on its other side."""
+    data["layers"].insert(0, {"name": "mask", "dielectric": 0.02, "material": "fr4"})
+    data["total_thickness"] = 1.58
+    with pytest.raises(ValueError, match="signal layer L1 has no plane on the other side of mask"):
+        parse_stackup(data)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda d: d.update(units="in"), "units must be 'mm'"),
+        (lambda d: layer(d, "L2").update(role="ground"), "must be 'signal' or 'plane'"),
+        (lambda d: layer(d, "L2").update(fill="fr4"), "layer L2 has unknown keys"),
+        (lambda d: layer(d, "L3").pop("fill"), "layer L3 lacks the keys"),
+        (lambda d: d["materials"].update(air={"eps_r": 1.0}), "air is built in"),
+        (lambda d: layer(d, "L4").update(name="L2"), "'L2' is not"),
+        (lambda d: d["lines"][1].pop("spacing"), "a pair has a spacing"),
+        (lambda d: d["lines"][0].update(spacing=0.2), "a pair has a spacing"),
+        (lambda d: d["lines"][0].update(target_z_differential=100), "needs one of"),
+        (lambda d: d["lines"][0].pop("target_z0"), "needs one of"),
+    ],
+)
+def test_other_mistakes_are_rejected(data, change, message):
+    change(data)
+    with pytest.raises(ValueError, match=message):
+        parse_stackup(data)
+
+
+def test_the_pair_on_l3_maps_to_a_hand_built_stripline():
+    """b = PP2 + L3 + C1 = 0.771 mm from L4 up to L2; the traces are 8 um above the centre."""
+    w, s, b = 0.15 * MM, 0.2 * MM, 0.771 * MM
+    far = 5 * b  # the margin of Phase 1
+    expected = CrossSection(
+        Rect(-s / 2 - w - far, s / 2 + w + far, 0.0, b),
+        (
+            Rect(-s / 2 - w, -s / 2, 0.376 * MM, 0.411 * MM),
+            Rect(s / 2, s / 2 + w, 0.376 * MM, 0.411 * MM),
+        ),
+        (
+            Layer(0.0, 0.376 * MM, 4.2),  # PP2
+            Layer(0.376 * MM, 0.411 * MM, 4.2),  # the fill of L3
+            Layer(0.411 * MM, b, 4.2),  # C1
+        ),
+    )
+    assert_same_section(line_section(load_stackup(EXAMPLE), "diff100_L3", width=w), expected)
+
+
+def test_the_line_on_l1_maps_to_the_microstrip_of_phase_1():
+    section = line_section(load_stackup(EXAMPLE), "se50_L1", width=0.15 * MM, margin=10)
+    expected = microstrip(0.15 * MM, 0.092 * MM, 0.070 * MM, 4.2, margin=10, walls="ground")
+    assert_same_section(section, expected)
+    section = line_section(load_stackup(EXAMPLE), "se50_L1", width=0.15 * MM, walls="open")
+    expected = microstrip(0.15 * MM, 0.092 * MM, 0.070 * MM, 4.2, walls="open")  # margin 300
+    assert_same_section(section, expected)
+
+
+def test_a_line_under_its_plane_is_turned_upside_down(data):
+    """L6 mirrors L1 in the example, so a line on L6 has the section of the same line on L1."""
+    data["lines"].append({"name": "se50_L6", "layer": "L6", "width": 0.15, "target_z0": 50})
+    stackup = parse_stackup(data)
+    on_l6 = line_section(stackup, "se50_L6", margin=10)
+    assert_same_section(on_l6, line_section(stackup, "se50_L1", width=0.15 * MM, margin=10))
+
+
+def test_a_line_needs_a_width(data):
+    stackup = parse_stackup(data)
+    with pytest.raises(ValueError, match="se50_L1 has no width yet"):
+        line_section(stackup, "se50_L1")
+    data["lines"][0]["width"] = 0.15
+    assert parse_stackup(data).line("se50_L1").width == pytest.approx(0.15 * MM, rel=1e-12)
+
+
+def test_each_slab_gets_its_own_material(data):
+    """Three different eps_r: one material on every slab, or the wrong one, would change Z0."""
+    data["materials"].update(pp={"eps_r": 3.9}, resin={"eps_r": 3.6}, core={"eps_r": 4.4})
+    layer(data, "PP2")["material"] = "pp"
+    layer(data, "L3")["fill"] = "resin"
+    layer(data, "C1")["material"] = "core"
+    layer(data, "L1")["fill"] = "resin"
+    layer(data, "PP1")["material"] = "core"
+    stackup = parse_stackup(data)
+    w, s, b = 0.15 * MM, 0.2 * MM, 0.771 * MM
+    pair = line_section(stackup, "diff100_L3", width=w)
+    assert [layer.eps_r for layer in pair.layers] == [3.9, 3.6, 4.4]  # PP2, fill of L3, C1
+    assert_same_section(
+        pair,
+        CrossSection(
+            Rect(-s / 2 - w - 5 * b, s / 2 + w + 5 * b, 0.0, b),
+            (
+                Rect(-s / 2 - w, -s / 2, 0.376 * MM, 0.411 * MM),
+                Rect(s / 2, s / 2 + w, 0.376 * MM, 0.411 * MM),
+            ),
+            (
+                Layer(0.0, 0.376 * MM, 3.9),
+                Layer(0.376 * MM, 0.411 * MM, 3.6),
+                Layer(0.411 * MM, b, 4.4),
+            ),
+        ),
+    )
+    h, t, far = 0.092 * MM, 0.070 * MM, 10 * 0.092 * MM
+    expected = CrossSection(
+        Rect(-w / 2 - far, w / 2 + far, 0.0, h + t + far),
+        (Rect(-w / 2, w / 2, h, h + t),),
+        (Layer(0.0, h, 4.4), Layer(h, h + t, 3.6)),  # PP1, then the fill of L1
+    )
+    assert_same_section(line_section(stackup, "se50_L1", width=w, margin=10), expected)
+
+
+def test_a_stripline_box_is_ground_on_all_sides():
+    with pytest.raises(ValueError, match="diff100_L3 is a stripline"):
+        line_section(load_stackup(EXAMPLE), "diff100_L3", width=0.15 * MM, walls="open")

@@ -811,3 +811,40 @@ with cells of 0.04 mm across the line, 1 to 20 GHz, on the C++ solver in double 
 | Zc of the full model against 2 Zc of the odd half model | 8.5e-15 | 1e-6 |
 
 The test also requires Z_even > 1.5 Z_odd, so that the two walls give clearly different lines.
+
+### D-021: the stackup is a YAML file, read with PyYAML's safe_load and checked strictly (2026-12-12)
+
+A board is described once, in a YAML file in mm (`examples/stackups/six_layer.yaml`), and `stackup.py` turns
+each of its lines into a `CrossSection` in m for the Laplace and FDTD solvers. YAML needs PyYAML, a new
+dependency, which the user approved on 2026-12-10. Only `yaml.safe_load` is used: it builds plain dictionaries,
+lists, strings and numbers, and refuses the tags with which a YAML file can build Python objects
+(`test_only_plain_data_is_read_from_yaml`).
+
+- **The file.** Top-level keys `name`, `units` (only `mm`), `total_thickness`, `assumptions`, `materials`
+  (`{name: {eps_r}}`, with `air` built in), `layers` from the top of the board to the bottom, and `lines`.
+  A copper layer is `{name, copper, role, fill}` with role `signal` or `plane`; `fill`, the material between
+  the traces, is required on a signal layer and not allowed on a plane. A dielectric is
+  `{name, dielectric, material}`. A line is `{name, layer, width}` with either `target_z0`, or `spacing`
+  and `target_z_differential` for a pair. A width of `null` means that the line has not been designed yet.
+- **The loader rejects** an unknown or missing key (a misspelt key would otherwise be ignored), a value that
+  is not a positive number (`TBD`, `yes`, 0, NaN), copper or dielectric layers that do not alternate, layers
+  that do not add up to `total_thickness` within 1 µm, an unknown material, a name used twice, a line that
+  is not on a signal layer, and a signal layer with a dielectric next to it that has no plane on its other
+  side. `tests/test_stackup.py` breaks the example file in each of these ways.
+- **The cross-section** (`line_section`). The references of a line are the planes across the dielectrics next
+  to its layer: two make a stripline, one a microstrip. y = 0 is the surface of the lower reference plane, the
+  traces are centred on x = 0, and the copper of the signal layer becomes a layer of its fill (nothing for
+  air). A microstrip with its plane above it is turned upside down, which does not change the line. The box
+  of a stripline is ground on all sides, 5 b to the left and right of the traces, as in Phase 1 (asking for
+  open walls is an error); that of a microstrip ends `margin` heights from the traces (300 by default, as
+  in Phase 1). Each slab keeps its own eps_r; `test_each_slab_gets_its_own_material` gives the dielectrics
+  and fills three different values, since the all-FR-4 example could not tell them apart.
+- **The example** takes only L1 (0.070 mm), PP1 (0.092 mm), the total of 1.56 mm and the 100 ohm pair on L3
+  from the brief. The rest are assumptions that the user accepted on 2026-12-10, listed in the file and
+  copied into every result made from it: eps_r 4.2 everywhere and lossless (typical FR-4), 0.035 mm inner
+  copper, a symmetric build with 0.360 mm cores and a PP2 of 0.376 mm set by the total, a pair spacing of
+  0.200 mm, rectangular traces without solder mask, and the power plane L4 taken as a ground. The pair on L3
+  then lies between L4 and L2, b = 0.771 mm, with its traces from y = 0.376 to 0.411 mm, 8 µm above the
+  centre and so nearer L2, because C1 is thinner than PP2
+  (`test_the_pair_on_l3_maps_to_a_hand_built_stripline`). The whole board is FR-4, so this stripline
+  is one dielectric and exactly TEM.

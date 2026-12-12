@@ -1,0 +1,30 @@
+# The example board of Phase 3, read by pcbfield.stackup.load_stackup. Lengths in mm, layers from
+# the top of the board to the bottom. Only L1, PP1, the total thickness and the 100 ohm pair on L3
+# come from the brief; everything else is an assumption, listed below.
+name: six-layer example
+units: mm
+total_thickness: 1.56            # brief
+assumptions:
+  - "eps_r 4.2 for all dielectrics, lossless, frequency independent (typical FR-4)"
+  - "inner copper 1 oz = 0.035 mm; L6 mirrors L1 (2 oz); PP3 mirrors PP1"
+  - "cores 0.360 mm; PP2 0.376 mm set by the total; symmetric build"
+  - "thicknesses measured between copper surfaces; prepreg fills the L3 copper layer"
+  - "rectangular traces, no etch factor, no plating, no solder mask"
+  - "L4 (power) is an AC ground; pair spacing 0.200 mm"
+materials:
+  fr4: {eps_r: 4.2}
+layers:
+  - {name: L1,  copper: 0.070, role: signal, fill: air}   # brief
+  - {name: PP1, dielectric: 0.092, material: fr4}         # brief
+  - {name: L2,  copper: 0.035, role: plane}
+  - {name: C1,  dielectric: 0.360, material: fr4}
+  - {name: L3,  copper: 0.035, role: signal, fill: fr4}
+  - {name: PP2, dielectric: 0.376, material: fr4}
+  - {name: L4,  copper: 0.035, role: plane}
+  - {name: C2,  dielectric: 0.360, material: fr4}
+  - {name: L5,  copper: 0.035, role: plane}
+  - {name: PP3, dielectric: 0.092, material: fr4}
+  - {name: L6,  copper: 0.070, role: signal, fill: air}
+lines:   # width null: not designed yet; analysis/phase3_stackup.py will write the widths
+  - {name: se50_L1,    layer: L1, width: null, target_z0: 50}
+  - {name: diff100_L3, layer: L3, width: null, spacing: 0.200, target_z_differential: 100}
