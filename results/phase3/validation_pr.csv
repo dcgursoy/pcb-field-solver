@@ -1,0 +1,9 @@
+test,case,measure,measured,limit,result
+T12,"PR, pair on L3",|Zc / Z_even - 1|,8.06e-08,0.0001,pass
+T12,"PR, pair on L3","|eps_eff_corr / eps_eff_G - 1|, even",1.68e-07,0.0001,pass
+T12,"PR, pair on L3","Z_even of Laplace on the same grid, ohm",80.1,,report
+T12,"PR, pair on L3",|Zc / Z_odd - 1|,8.06e-08,0.0001,pass
+T12,"PR, pair on L3","|eps_eff_corr / eps_eff_G - 1|, odd",1.68e-07,0.0001,pass
+T12,"PR, pair on L3","Z_odd of Laplace on the same grid, ohm",49.4,,report
+T12,"PR, pair on L3",|Zdiff / (2 Zc of the odd half model) - 1|,1.34e-14,1e-06,pass
+T12,"PR, pair on L3",largest residual of the three fits,2.95e-08,,report

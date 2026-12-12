@@ -1,0 +1,22 @@
+test,case,measure,measured,limit,result
+T1,SL,|Zc / Z_G - 1|,3.02e-08,0.0001,pass
+T1,SL,|Im Zc / Re Zc|,5.16e-09,0.0001,pass
+T1,SL,|eps_eff_corr / eps_r - 1|,6.26e-08,0.0001,pass
+T1,SL,"largest residual r_V, r_I",1.11e-08,1e-05,pass
+T1,SL,|B/A| in dB,-85.7,-60,pass
+B-014,SL,"change of Zc, eps_eff with a record twice as long",6.31e-08,,report
+T2,SL,"float32 against float64, Zc",8.51e-07,0.0003,pass
+T2,SL,"float32 against float64, eps_eff_corr",9.4e-07,0.0003,pass
+T4,SL,||Gamma| - 1|,2.8e-09,0.001,pass
+T4,SL,angle of Gamma from 180 degrees,2.51e-07,0.1,pass
+T5,SL,max |S - S of the chain|,3.75e-08,0.0001,pass
+T5b,SL,max |S - S of ideal junctions|,0.000253,0.002,pass
+T5c,SL,|S12 - S21|,5.43e-10,0.0001,pass
+T5c,SL,||S11|^2 + |S21|^2 - 1|,2.78e-08,0.0001,pass
+T5,SL,largest |S11| (the section reflects),0.312,,report
+T5,SL,largest residual of the four fits,4.95e-08,,report
+T6,SL,|gamma / gamma_ref - 1|,2.37e-08,1e-08,FAIL
+T6,SL,|Zc / Zc_ref - 1|,2.88e-08,1e-08,FAIL
+T9,SL,"corrected Zc, G against G/2",1.24e-09,0.0005,pass
+T9,SL,"corrected eps_eff, G against G/2",3.61e-08,0.0005,pass
+T9,SL,Z_G against Z_G/2 of Laplace (report),0.00786,,report

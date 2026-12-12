@@ -874,3 +874,116 @@ These are the static values of Phase 1, for an assumed stackup (D-021). How they
 measured by FDTD later in this phase. `tests/test_stackup.py` solves both lines again at the widths in the file,
 with `solve_line` and `solve_pair` directly, and requires |Z - target| <= 0.5 ohm; it also runs the design
 again and requires the same rounded widths, so a stale file fails.
+
+### D-023: published values are Phase 1's static values times the FDTD's change with frequency (2026-12-12)
+
+The grid across a line gives FDTD the same transverse error as Laplace on that grid (T1), and refining it in 3D
+costs eight times per halving. A published value is therefore
+
+    Z0(f) = Z0 of Phase 1 x Zc(f) / Z_G,    eps_eff(f) = eps_eff of Phase 1 x eps_eff_corr(f) / eps_eff_G
+
+with Z_G and eps_eff_G from `mode_capacitances` on the grid and in the box of the run, and Phase 1's values
+extrapolated in the published geometry (for a microstrip, the box 300 h away). The raw FDTD values and Z_G are
+published next to them. Two runs of the same line on two grids (T9) or in two boxes (T10) share Phase 1's
+value, so they are compared by these ratios (`line_cases.static_correction_difference`); a test checks that
+each run is divided by its own Laplace values. The correction is valid only if these ratios do not depend on
+the grid and the box, which is what T9 and T10 measure.
+
+### D-024: a finer grid growth for the cases MD and PR, and a given plane spacing on MD (2026-12-12)
+
+- **Growth.** With make_grid's growth of 1.2 the outer cells of the box at 10 h of MD (eps_r 10.2) and of the
+  board's pair on L3 (sides 5 b away) are longer than a twentieth of a wavelength at 20 GHz, which
+  `line3d.extrude` refuses. These cases use a growth of 1.08, both boxes of MD alike. `LineModel` now keeps the
+  growth, so that the long model of a line case gets the grid of its short model, and `uniform_line` and
+  `pair_mode` take it (`tests/test_line_cases.py`).
+- **Plane spacing on MD.** `line_cases` takes beta at 20 GHz from the densest dielectric, eps_r 10.2, and beta
+  at 1 GHz from the static eps_eff, about 6.7. No multiple of dz = 0.1 mm then keeps beta times the spacing
+  between 0.1 and 0.8 pi over the whole band. MD uses the smallest multiple of dz with beta times the spacing
+  at least 0.1 at 1 GHz, 1.9 mm (`analysis/phase3_validation.py`, `md_spacing`), passed to `uniform_line` as
+  `spacing`. `fit_port` still checks beta times the spacing at every frequency: measured 0.103 and 2.12 at 1
+  and 20 GHz in the box at 5 h, 0.104 and 2.13 at 10 h (`results/phase3/validation_md.csv`).
+
+### B-015: T6 missed its limit at full size because the record ended early (2026-12-12)
+
+- **Symptom:** the lossy stripline on the grid of the validation (0.02 mm) gave gamma and Zc off by 2.37e-8
+  and 2.88e-8, above the 1e-8 of D-018. The small T6 (0.04 mm) gave 4.0e-9.
+- **Cause, as far as investigated:** the error is largest at 1 GHz, so the record ends before the field at low
+  frequencies has died out. `run_until_quiet` stops after the first chunk of 2000 steps in which every probe
+  stays below 1e-6 of its peak (`quiet`). What is left of the tail after that is small enough for the limits
+  of 1e-4, but not for one of 1e-8, and whether a run passes then depends on where the chunk boundaries fall.
+  The time step is not the cause: only the cross-section is refined, with dz the same, so the finer grid
+  does not halve the time step. In scratch runs (not in the repo) the full and the small T6 stopped at about
+  the same time, and continuing the run of T6 and fitting again brought it well below the limit. T1 shows the
+  same effect below its limit: continuing it changes Zc and eps_eff by 6.31e-8
+  (`results/phase3/validation_sl.csv`).
+- **Found by:** `analysis/phase3_validation.py sl`.
+- **Fix:** open, for the lead to decide; the limit stays 1e-8. The fix acts on the threshold or the length
+  of the record, for example a smaller `quiet` for the tests at 1e-8, or always continuing to twice the
+  length as `twice_as_long` does. A chunk of fixed length in time would not help.
+
+### B-016: T10 missed its limit in eps_eff: the box at 10 h changes the dispersion of the microstrip (2026-12-12)
+
+- **Symptom:** the statically corrected eps_eff of the microstrip on L1 differs between the boxes at 10 h and
+  15 h by 5.65e-4 at 20 GHz, above the 5e-4 of T10. Zc differs by 4.63e-4 and passes. The difference grows
+  smoothly with frequency: 7.0e-5 at 5 GHz, 2.47e-4 at 10 GHz, 4.45e-4 at 15 GHz
+  (`results/phase3/validation_ms_frequencies.csv`).
+- **Cause, as far as investigated:** mostly the box, partly the field near the source. The script also reports
+  T10 with the planes from 1, 2 and 8 mm in the box at 10 h and from 2 and 8 mm in the box at 15 h. Over these
+  six pairs eps_eff differs by 4.74e-4 to 5.65e-4 and Zc by 3.99e-4 to 5.32e-4; with the planes from 8 mm in
+  both boxes, by 4.79e-4 and 4.29e-4. So the boxes change the dispersion by about 4.8e-4, which grows with
+  frequency and which the static correction does not remove, and the choice of planes moves the result by up
+  to 1.3e-4, an amount T8's limit of 3e-4 allows (planes from 2 mm in both boxes: Zc 5.03e-4, a miss).
+  T10's margin is smaller than that spread: whether it passes depends on the planes, so picking the planes
+  that pass would not be a fix.
+- **Found by:** `analysis/phase3_validation.py ms`.
+- **Fix:** open, for the lead to decide on a principle, for example the far planes in both boxes or a larger
+  pair of boxes (which needs a measured source gap, D-017); the limit stays 5e-4.
+
+### B-017: T11 could not be completed: the box at 5 h is too small, and at 10 h the gap rule finds no gap (2026-12-12)
+
+- **Symptom:** in the box at 10 h no gap of 1 to 4 mm meets T8: planes from 4 mm still differ from those from
+  8 mm by 7.11e-4, so the rule of D-017 stops. In the box at 5 h the rule gives 3 mm (2.73e-4), and eps_eff
+  then differs from Kirschning and Jansen by up to 0.991 %, at 20 GHz, above the 0.7 % of T11. The precondition
+  holds: the formula rises by 4.36 % to 20 GHz. All 77 frequencies are valid. Without a second box the result
+  can only be "inconclusive" by the plan's own rule.
+- **Cause, as far as investigated (scratch runs, not in the repo):** the box modes of the box at 10 h die out
+  along z more slowly than those of the box at 5 h (`line_cases.box_mode_decay`; `source_gap` raises for
+  both, since both are slower than the boxes of `MEASURED_SOURCE_GAPS`), so the near field of the source
+  reaches past 4 mm. The box at 5 h is close enough to the trace to change both the static eps_eff and the
+  rise with frequency.
+- **Found by:** `analysis/phase3_validation.py md`.
+- **Fix:** open, for the lead to decide; the limits of T8 and T11 stay.
+
+### V-008: the validation of Phase 3 at full size, first run (2026-12-12)
+
+`analysis/phase3_validation.py`, on the C++ CPU solver with 8 threads, in double precision except T2. The rows,
+limits and run times are in `results/phase3/validation.md`, the measures per frequency in
+`results/phase3/validation_*_frequencies.csv`, and four of them are plotted in `figures/phase3_validation.png`.
+The cases are those of the plan with the board's widths (D-022): SL and MS with cells of 0.02 mm, MD with h / 10
+and PR with a third of its copper, both with the growth of D-024.
+
+| Test | Measure | Measured | Limit |
+|---|---|---|---|
+| T1 | Zc against Z_G; Im Zc / Re Zc; eps_eff against eps_r | 3.02e-8; 5.16e-9; 6.26e-8 | 1e-4 |
+| T1 | residuals; \|B/A\| | 1.11e-8; -85.7 dB | 1e-5; -60 dB |
+| T2 | float32 against float64, Zc; eps_eff | 8.51e-7; 9.4e-7 | 3e-4 |
+| T3 | mistakes in the measurement chain | `tests/test_transmission.py` | each > 1e-3 |
+| T4 | \|\|Gamma\| - 1\|; angle from 180 degrees | 2.8e-9; 2.51e-7 degrees | 1e-3; 0.1 degrees |
+| T5; T5b | S against the chain; against ideal junctions | 3.75e-8; 2.53e-4 | 1e-4; 2e-3 |
+| T5c | \|S12 - S21\|; \|\|S11\|^2 + \|S21\|^2 - 1\| | 5.43e-10; 2.78e-8 | 1e-4 |
+| T6 | gamma; Zc | **2.37e-8; 2.88e-8 (B-015)** | 1e-8 |
+| T7 | MS at f = 0 against Laplace, Zc; eps_eff | 1.87e-6; 3.53e-6 | 2e-4 |
+| T8 | MS, planes from 1 mm; from 2 mm, against 8 mm | 1.35e-4; 2.98e-5 | 3e-4 |
+| T9 | SL, G against G/2, Zc; eps_eff | 1.24e-9; 3.61e-8 | 5e-4 |
+| T9 | MS, G against G/2, Zc; eps_eff | 1.1e-4; 1.34e-4 | 5e-4 |
+| T10 | MS, 10 h against 15 h, Zc; eps_eff | 4.63e-4; **5.65e-4 (B-016)** | 5e-4 |
+| T11 | MD at 5 h against Kirschning and Jansen; at 10 h | **0.991 %; no gap (B-017)** | 0.7 % |
+| T12 | PR, Zc against Z_even and Z_odd; eps_eff | 8.06e-8; 1.68e-7 in both modes | 1e-4 |
+| T12 | Zdiff against 2 Zc of the odd half model | 1.34e-14 | 1e-6 |
+
+T6, T10 and T11 are open (B-015 to B-017). The other tests pass. The measures that are only reported: the
+microstrip's largest residual 2.0e-4 and \|B/A\| -79.2 dB, and the change of Zc and eps_eff when the run is
+continued to twice its length, 6.31e-8 on SL and 3.41e-7 on MS. The section of T5 reflects up to \|S11\| = 0.312.
+
+**Run time.** The 15 runs took 1027 s of wall time with setup and fits: SL 162 s, MS 97 s, MD 449 s and PR
+319 s. The solver ran at 75 to 110 Mcell/s in double precision and at 142 Mcell/s in single precision.

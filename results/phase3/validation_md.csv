@@ -1,0 +1,23 @@
+test,case,measure,measured,limit,result
+T11,"MD, box at 5 h","spacing of the planes, mm",1.9,,report
+T11,"MD, box at 5 h",beta spacing at 1 GHz (fit_port: >= 0.1),0.103,,report
+T11,"MD, box at 5 h",beta spacing at 20 GHz (fit_port: <= 2.51),2.12,,report
+T8,"MD, box at 5 h",planes from 1 mm against 8 mm,0.00214,,report
+T8,"MD, box at 5 h",planes from 2 mm against 8 mm,0.000756,,report
+T8,"MD, box at 5 h",planes from 3 mm against 8 mm,0.000273,,report
+T8,"MD, box at 5 h",planes from 4 mm against 8 mm,0.0001,,report
+T8,"MD, box at 5 h","smallest gap of 1 to 4 mm that meets T8, mm",3,,report
+T11,"MD, box at 5 h",eps_eff_0 (static limit of the run),6.71,,report
+T11,"MD, box at 5 h",eps_eff_0 against eps_eff_G,9.81e-06,,report
+T11,"MD, box at 5 h",rise of the formula to 20 GHz (at least the limit),0.0436,0.02,pass
+T11,"MD, box at 5 h",valid frequencies cover 1 to 15 GHz,True,True,pass
+T11,"MD, box at 5 h","valid frequencies, of 77",77,,report
+T11,"MD, box at 5 h","max |eps_eff / eps_eff_KJ - 1|, valid",0.00991,0.007,FAIL
+T11,"MD, box at 10 h","spacing of the planes, mm",1.9,,report
+T11,"MD, box at 10 h",beta spacing at 1 GHz (fit_port: >= 0.1),0.104,,report
+T11,"MD, box at 10 h",beta spacing at 20 GHz (fit_port: <= 2.51),2.13,,report
+T8,"MD, box at 10 h",planes from 1 mm against 8 mm,0.00249,,report
+T8,"MD, box at 10 h",planes from 2 mm against 8 mm,0.00138,,report
+T8,"MD, box at 10 h",planes from 3 mm against 8 mm,0.000906,,report
+T8,"MD, box at 10 h",planes from 4 mm against 8 mm,0.000711,,report
+T8,"MD, box at 10 h",smallest gap of 1 to 4 mm that meets T8,none,a gap,FAIL

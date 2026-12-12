@@ -1,0 +1,25 @@
+test,case,measure,measured,limit,result
+T7,"MS, box at 10 h",Zc at f = 0 against Z_G,1.87e-06,0.0002,pass
+T7,"MS, box at 10 h",eps_eff at f = 0 against eps_eff_G,3.53e-06,0.0002,pass
+T8,"MS, box at 10 h","planes from 1 mm against 8 mm, 1 to 20 GHz",0.000135,0.0003,pass
+T8,"MS, box at 10 h","planes from 2 mm against 8 mm, 1 to 20 GHz",2.98e-05,0.0003,pass
+T7,"MS, box at 10 h","largest residual, planes at the gap",0.0002,,report
+T7,"MS, box at 10 h","|B/A| in dB, planes at the gap",-79.2,,report
+B-014,"MS, box at 10 h","change of Zc, eps_eff with a record twice as long",3.41e-07,,report
+T9,"MS, box at 10 h","corrected Zc, G against G/2",0.00011,0.0005,pass
+T9,"MS, box at 10 h","corrected eps_eff, G against G/2",0.000134,0.0005,pass
+T10,"MS, box at 10 h","source gap in the box at 15 h, mm",2,,report
+T10,"MS, box at 10 h","corrected Zc, box at 10 h against 15 h",0.000463,0.0005,pass
+T10,"MS, box at 10 h","corrected eps_eff, box at 10 h against 15 h",0.000565,0.0005,FAIL
+T10,"MS, box at 10 h","corrected Zc, planes from 1 mm in 10 h, 2 mm in 15 h",0.000463,,report
+T10,"MS, box at 10 h","corrected eps_eff, planes from 1 mm in 10 h, 2 mm in 15 h",0.000565,,report
+T10,"MS, box at 10 h","corrected Zc, planes from 1 mm in 10 h, 8 mm in 15 h",0.000399,,report
+T10,"MS, box at 10 h","corrected eps_eff, planes from 1 mm in 10 h, 8 mm in 15 h",0.00054,,report
+T10,"MS, box at 10 h","corrected Zc, planes from 2 mm in 10 h, 2 mm in 15 h",0.000503,,report
+T10,"MS, box at 10 h","corrected eps_eff, planes from 2 mm in 10 h, 2 mm in 15 h",0.000514,,report
+T10,"MS, box at 10 h","corrected Zc, planes from 2 mm in 10 h, 8 mm in 15 h",0.000402,,report
+T10,"MS, box at 10 h","corrected eps_eff, planes from 2 mm in 10 h, 8 mm in 15 h",0.000474,,report
+T10,"MS, box at 10 h","corrected Zc, planes from 8 mm in 10 h, 2 mm in 15 h",0.000532,,report
+T10,"MS, box at 10 h","corrected eps_eff, planes from 8 mm in 10 h, 2 mm in 15 h",0.000528,,report
+T10,"MS, box at 10 h","corrected Zc, planes from 8 mm in 10 h, 8 mm in 15 h",0.000429,,report
+T10,"MS, box at 10 h","corrected eps_eff, planes from 8 mm in 10 h, 8 mm in 15 h",0.000479,,report

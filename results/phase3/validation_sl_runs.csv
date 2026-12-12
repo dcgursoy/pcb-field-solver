@@ -1,0 +1,9 @@
+run,precision,cells,points,steps,solver_s,mcell_s
+T1 SL,float64,21x18x166,69806,20000,13.4,104
+T2 SL,float32,21x18x166,69806,10000,4.9,142
+T4 SL short,float64,21x18x171,71896,16000,13.5,85
+T5 SL section,float64,21x18x402,168454,22000,41.9,89
+T5 SL section,float64,21x18x402,168454,22000,44.6,83
+T6 SL lossy,float64,21x18x166,69806,14000,8.9,110
+T9 SL G/2,float64,27x26x166,126252,20000,31.8,80
+"all runs, with setup and fits (wall time)",,,,,162,

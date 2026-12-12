@@ -1,0 +1,5 @@
+run,precision,cells,points,steps,solver_s,mcell_s
+T12 PR even,float64,63x38x166,416832,18000,81.6,92
+T12 PR odd,float64,63x38x166,416832,18000,82.2,91
+T12 PR differential,float64,126x38x166,827151,18000,153.4,97
+"all runs, with setup and fits (wall time)",,,,,319,

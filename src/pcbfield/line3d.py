@@ -61,6 +61,7 @@ class LineModel:
     symmetry: str  # "none" for the full section, "even" or "odd" for the half at x >= 0
     first_column: int  # index in full_grid.x of the model's first grid line
     f_max: float  # Hz, highest frequency the model is meant for
+    growth: float  # of make_grid, so that a longer model of the section gets the same grid
 
     @property
     def grid(self):
@@ -99,8 +100,9 @@ def mirrored_grid(section, finest, growth=1.2):
 def extrude(section, cells_z, *, finest, f_max, symmetry="none", dz=DZ, pml_cells=10, growth=1.2):
     """FDTD model of the section along z, cells_z cells long, with absorbing layers at both ends.
 
-    finest is the smallest cell across the line (make_grid); it also sets the time step. f_max is
-    the highest frequency of interest, for two checks that raise ValueError:
+    finest is the smallest cell across the line and growth the factor by which the cells grow away
+    from the edges (make_grid); finest also sets the time step. f_max is the highest frequency of
+    interest, for two checks that raise ValueError:
 
     - no cell may be longer than 1 / CELLS_PER_WAVELENGTH of the wavelength in its material;
     - if the section has more than one dielectric, f_max must stay below BOX_MODE_MARGIN times
@@ -139,7 +141,7 @@ def extrude(section, cells_z, *, finest, f_max, symmetry="none", dz=DZ, pml_cell
             raise ValueError(f"{signal} crosses the electric wall of the odd mode at x = 0")
         model.add_conductor((signal.x0, signal.x1), (signal.y0, signal.y1), (z[0], z[-1]))
 
-    line_model = LineModel(section, model, full_grid, symmetry, first_column, f_max)
+    line_model = LineModel(section, model, full_grid, symmetry, first_column, f_max, growth)
     _check_box_modes(line_model)
     _check_cell_size(line_model)
     return line_model

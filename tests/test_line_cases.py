@@ -12,6 +12,7 @@ from pcbfield import line3d, line_cases
 from pcbfield.cross_section import microstrip, stripline
 from pcbfield.fdtd_compiled import CompiledFdtd
 from pcbfield.fdtd_theory import lossy_permittivity, yee_line_wavenumber
+from pcbfield.formulas import microstrip_dispersion_kirschning_jansen
 from pcbfield.impedance import Pair, line_from_capacitance, mode_capacitances
 
 MM = 1e-3
@@ -146,6 +147,70 @@ def test_static_limit_fits_a_plus_b_f_squared_below_4_ghz():
     assert abs(line_cases.static_limit(f, values) - (50 + 1j)) <= 1e-12
 
 
+def test_static_correction_difference_compares_ratios_to_the_same_grid():
+    """T9 and T10 compare Zc / Z_G and eps_eff / eps_eff_G, each run against its own Laplace.
+
+    The two runs here have different Z_G (51 and 50 ohm): taken without them, Zc would differ by
+    2 %. Only the 1e-4 of the first run and the 3e-4 of eps_eff of the second must remain.
+    """
+    f = np.array([1e9, 2e9])
+    line = SimpleNamespace(z0=50.0, eps_eff=3.0)
+    other_line = SimpleNamespace(z0=51.0, eps_eff=3.1)
+    fit = SimpleNamespace(zc=50.0 * np.array([1 + 1e-4, 1.0]), eps_eff_corrected=np.full(2, 3.0))
+    other = SimpleNamespace(zc=np.full(2, 51.0), eps_eff_corrected=3.1 * np.array([1.0, 1 - 3e-4]))
+    zc, eps_eff = line_cases.static_correction_difference(fit, line, other, other_line)
+    assert zc.shape == eps_eff.shape == f.shape
+    np.testing.assert_allclose(zc, [1e-4, 0.0], atol=1e-15)
+    np.testing.assert_allclose(eps_eff, [0.0, 3e-4 / (1 - 3e-4)], rtol=1e-9)
+
+
+@pytest.mark.parametrize("width", [0.254 * MM, 0.508 * MM])
+def test_kirschning_jansen_error_takes_the_static_limit_of_the_run(width):
+    """T11: the formula gets the run's own eps_eff at f = 0, w / h, eps_r and f h in Hz m.
+
+    The corrected eps_eff of the run is 6.8 + 1e-3 (f / GHz)^2 up to 4 GHz, so its static limit
+    is 6.8 exactly; the raw eps_eff, which T11 must not use, is far off.
+    """
+    height = 0.254 * MM
+    f = FREQUENCIES
+    corrected = 6.8 + 1e-3 * (f / 1e9) ** 2 + np.where(f > 4e9, 0.05, 0.0)
+    fit = SimpleNamespace(eps_eff_corrected=corrected + 0j, eps_eff_raw=corrected + 1.0)
+    eps_eff_0, formula, error = line_cases.kirschning_jansen_error(
+        fit, f, width=width, height=height, eps_r=10.2
+    )
+    assert abs(eps_eff_0 - 6.8) <= 1e-12
+    expected = microstrip_dispersion_kirschning_jansen(width / height, 10.2, 6.8, f * height)
+    np.testing.assert_allclose(formula, expected, rtol=1e-12)
+    np.testing.assert_allclose(error, abs(corrected / expected - 1), rtol=1e-9)
+
+
+def test_growth_of_the_grid_reaches_the_long_model():
+    """The grid across a long model is make_grid's with the growth given, as in its short model.
+
+    The microstrip on eps_r 10.2 in a box 10 heights away needs a growth below 1.2: with 1.2 a cell
+    is longer than a twentieth of a wavelength at 20 GHz, which extrude refuses (validation, T11).
+    On the stripline a growth of 1.1 gives another grid than 1.2, and the plane spacing and the
+    time step of the short model must belong to it.
+    """
+    md = microstrip(0.254 * MM, 0.254 * MM, 0.0, 10.2, margin=10, walls="ground")
+    with pytest.raises(ValueError, match="wavelengths long"):
+        line_cases.uniform_line_model(md, FREQUENCIES, finest=0.0254 * MM)
+    line_model, _ = line_cases.uniform_line_model(
+        md, FREQUENCIES, finest=0.0254 * MM, growth=1.08, spacing=1.9 * MM, gaps=(6 * MM,)
+    )
+    assert line_model.growth == 1.08
+
+    line_model, _ = line_cases.uniform_line_model(STRIPLINE, FREQUENCIES, finest=FINEST, growth=1.1)
+    grid = line3d.mirrored_grid(STRIPLINE, FINEST, 1.1)
+    np.testing.assert_array_equal(line_model.full_grid.x, grid.x)
+    np.testing.assert_array_equal(line_model.full_grid.y, grid.y)
+    assert len(grid.x) != len(line3d.mirrored_grid(STRIPLINE, FINEST, 1.2).x)
+    short = line3d.extrude(
+        STRIPLINE, 21, finest=FINEST, f_max=FREQUENCIES[-1], symmetry="even", growth=1.1
+    )
+    assert line_model.model.dt == short.model.dt
+
+
 @pytest.mark.parametrize("gaps", [(2 * MM, 0.5 * MM), (0.5 * MM, 2 * MM)])
 def test_uniform_line_layout(gaps):
     """The source 10 cells after the absorbing layer, each port its gap after it, the weights given.
@@ -177,6 +242,22 @@ def test_uniform_line_layout(gaps):
     for ours, theirs in zip(model.sources, reference.model.sources, strict=True):
         assert ours.points.field == theirs.points.field
         np.testing.assert_array_equal(ours.points.weights, theirs.points.weights)
+
+
+def test_a_given_plane_spacing_replaces_the_chosen_one():
+    """With a given spacing the planes are that far apart; it must be whole cells of dz.
+
+    The microstrip on eps_r 10.2 of T11 gets no spacing from the rule of _short_model over 1 to
+    20 GHz, which takes beta at 20 GHz from eps_r 10.2 (validation, D-024).
+    """
+    md = microstrip(0.254 * MM, 0.254 * MM, 0.0, 10.2, margin=5, walls="ground")
+    kwargs = {"finest": 0.0254 * MM, "growth": 1.08, "gaps": (1 * MM,)}
+    with pytest.raises(ValueError, match="no plane spacing fits"):
+        line_cases.uniform_line_model(md, FREQUENCIES, **kwargs)
+    _, (port,) = line_cases.uniform_line_model(md, FREQUENCIES, spacing=1.9 * MM, **kwargs)
+    assert np.all(np.diff(port.planes) == 19)
+    with pytest.raises(ValueError, match="whole number of cells"):
+        line_cases.uniform_line_model(md, FREQUENCIES, spacing=1.95 * MM, **kwargs)
 
 
 def test_measured_source_gaps_belong_to_the_boxes_of_d017():
@@ -494,6 +575,18 @@ def test_pair_mode_layout(mode):
         ex = weights["Ex"][:-1]
         np.testing.assert_allclose(ex, ex[::-1], rtol=0, atol=rounding)
         assert np.max(abs(ex)) > 0
+
+
+def test_pair_mode_model_takes_the_growth_of_the_grid():
+    """The board's pair, sides 5 b away, needs a growth below 1.2 (validation, T12)."""
+    pair = stripline(0.149 * MM, 0.771 * MM, 0.035 * MM, 4.2, spacing=0.2 * MM, margin=5)
+    with pytest.raises(ValueError, match="wavelengths long"):
+        line_cases.pair_mode_model(pair, FREQUENCIES, finest=FINEST, mode="odd")
+    line_model, _ = line_cases.pair_mode_model(
+        pair, FREQUENCIES, finest=FINEST, mode="odd", growth=1.08
+    )
+    grid = line3d.mirrored_grid(pair, FINEST, 1.08)
+    np.testing.assert_array_equal(line_model.full_grid.x, grid.x)
 
 
 def test_pair_modes_need_a_pair_in_one_dielectric():

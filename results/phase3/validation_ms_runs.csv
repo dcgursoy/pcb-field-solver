@@ -1,0 +1,5 @@
+run,precision,cells,points,steps,solver_s,mcell_s
+T7 T8 MS,float64,16x21x236,88638,24000,21.7,98
+T9 MS G/2,float64,22x29x166,115230,16000,24.6,75
+T10 MS 15 h,float64,18x23x236,108072,40000,48.2,90
+"all runs, with setup and fits (wall time)",,,,,97,

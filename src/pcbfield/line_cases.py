@@ -37,6 +37,7 @@ import numpy as np
 from pcbfield import line3d
 from pcbfield.fdtd_model import C0
 from pcbfield.fdtd_theory import discrete_line, lossy_permittivity, yee_line_wavenumber
+from pcbfield.formulas import microstrip_dispersion_kirschning_jansen
 from pcbfield.impedance import mode_capacitances
 from pcbfield.transmission import (
     PortFit,
@@ -131,6 +132,8 @@ def uniform_line_model(
     gaps=None,
     weights="current",
     conductivity=0.0,
+    growth=1.2,
+    spacing=None,
 ):
     """The model of uniform_line with its source and ports, before the run: (line_model, ports).
 
@@ -138,9 +141,17 @@ def uniform_line_model(
     there is one port, at source_gap. A conductivity in S/m is given to the whole cross-section,
     which must be filled with one dielectric (one_dielectric), but only between the two absorbing
     layers: the layers have no alpha (B-014) and do not damp the slow, diffusive field that a
-    conducting dielectric leaves at low frequencies (D-018).
+    conducting dielectric leaves at low frequencies (D-018). finest and growth are those of
+    make_grid, the grid across the line.
+
+    spacing, in m, replaces the spacing of the planes that _short_model chooses. That choice takes
+    beta at the top of the band from the densest dielectric, which on a microstrip on eps_r 10.2
+    leaves no spacing for 1 to 20 GHz. fit_port still checks beta times the spacing at every
+    frequency and raises if it leaves the allowed range.
     """
-    short, spacing = _short_model(section, frequencies, finest, symmetry)
+    short, spacing = _short_model(
+        section, frequencies, finest, symmetry, growth=growth, spacing=spacing
+    )
     if gaps is None:
         gaps = (source_gap(short),)
 
@@ -157,14 +168,14 @@ def uniform_line_model(
     return line_model, ports
 
 
-def _short_model(section, frequencies, finest, symmetry, traces=1):
+def _short_model(section, frequencies, finest, symmetry, traces=1, growth=1.2, spacing=None):
     """A short model of the section and the spacing of the planes of a port, in cells.
 
     The short model gives the time step and the grid across the line. The planes are as far apart
     as transmission.plane_spacing allows over the band: beta at the top of the band is at most that
     of the grid in the densest dielectric of the section, and beta at the bottom at least that of
     the smallest static eps_eff of the modes, which dispersion only raises. The section must have
-    `traces` traces.
+    `traces` traces. A given spacing in m is used instead; it must be a whole number of cells.
     """
     if len(section.signals) != traces:
         need = "a single trace" if traces == 1 else "a pair of traces"
@@ -172,8 +183,12 @@ def _short_model(section, frequencies, finest, symmetry, traces=1):
     frequencies = np.asarray(frequencies, dtype=float)
     f_low, f_high = frequencies.min(), frequencies.max()
     short = line3d.extrude(
-        section, 2 * PML_CELLS + 1, finest=finest, f_max=f_high, symmetry=symmetry
+        section, 2 * PML_CELLS + 1, finest=finest, f_max=f_high, symmetry=symmetry, growth=growth
     )
+    if spacing is not None:
+        if not np.isclose(spacing, _cells(spacing) * line3d.DZ, rtol=0, atol=1e-9 * line3d.DZ):
+            raise ValueError("the spacing of the planes must be a whole number of cells of dz")
+        return short, _cells(spacing)
     dz, dt = line3d.DZ, short.model.dt
     capacitances = mode_capacitances(section, short.full_grid)  # rows (c, c_air), one per mode
     eps_eff_low = np.min(capacitances[:, 0] / capacitances[:, 1])
@@ -185,7 +200,12 @@ def _short_model(section, frequencies, finest, symmetry, traces=1):
 def _extrude(short, cells_z, finest):
     """The section of a short model extruded to cells_z cells, with the same grid across it."""
     return line3d.extrude(
-        short.section, cells_z, finest=finest, f_max=short.f_max, symmetry=short.symmetry
+        short.section,
+        cells_z,
+        finest=finest,
+        f_max=short.f_max,
+        symmetry=short.symmetry,
+        growth=short.growth,
     )
 
 
@@ -205,6 +225,8 @@ def uniform_line(
     gaps=None,
     weights="current",
     conductivity=0.0,
+    growth=1.2,
+    spacing=None,
 ):
     """Waves on a uniform line with a single trace, from a source at one end.
 
@@ -222,6 +244,8 @@ def uniform_line(
         gaps=gaps,
         weights=weights,
         conductivity=conductivity,
+        growth=growth,
+        spacing=spacing,
     )
     solver = make_solver(line_model.model)
     steps = line3d.run_until_quiet(solver, line_model, cap=cap)
@@ -495,6 +519,37 @@ def static_limit(frequencies, values, top=STATIC_FIT_TOP):
     return limit
 
 
+def static_correction_difference(fit, same_grid, other_fit, other_same_grid):
+    """Relative differences of the statically corrected Zc and eps_eff of two runs: (zc, eps_eff).
+
+    Per frequency; the measure of tests T9, T10 and of the boxes of T11. A published value is
+    Phase 1's static value times Zc / Z_G or eps_eff / eps_eff_G, with Z_G and eps_eff_G of Laplace
+    on the grid and in the box of the run (same_grid, an impedance.Line; design log, D-023). Two
+    runs of the same line on two grids, or in two boxes, share Phase 1's value, so their published
+    values differ as these ratios do.
+    """
+    zc = (fit.zc / same_grid.z0) / (other_fit.zc / other_same_grid.z0)
+    eps_eff = (fit.eps_eff_corrected / same_grid.eps_eff) / (
+        other_fit.eps_eff_corrected / other_same_grid.eps_eff
+    )
+    return abs(zc - 1), abs(eps_eff - 1)
+
+
+def kirschning_jansen_error(fit, frequencies, *, width, height, eps_r):
+    """(eps_eff_0, eps_eff of Kirschning and Jansen, relative error of the fit), per frequency.
+
+    The measure of test T11, for a microstrip of zero thickness. The formula is given the static
+    eps_eff of the run itself, static_limit of its corrected eps_eff, so that only the rise with
+    frequency is compared, not the static solution (design log, D-019).
+    """
+    frequencies = np.asarray(frequencies, dtype=float)
+    eps_eff_0 = static_limit(frequencies, fit.eps_eff_corrected).real
+    formula = microstrip_dispersion_kirschning_jansen(
+        width / height, eps_r, eps_eff_0, frequencies * height
+    )
+    return eps_eff_0, formula, abs(fit.eps_eff_corrected / formula - 1)
+
+
 # ---- pairs of traces -----------------------------------------------------------------------------
 
 # The modes that pair_mode measures, and the symmetry of the model of each.
@@ -502,7 +557,7 @@ PAIR_MODES = {"even": "even", "odd": "odd", "differential": "none"}
 ODD_VOLTAGES = (1.0, -1.0)
 
 
-def pair_mode_model(section, frequencies, *, finest, mode):
+def pair_mode_model(section, frequencies, *, finest, mode, growth=1.2):
     """The model of pair_mode with its source and port, before the run: (line_model, ports).
 
     "even" and "odd" are half models, laid out like uniform_line, with one port on the second
@@ -511,7 +566,8 @@ def pair_mode_model(section, frequencies, *, finest, mode):
 
     The pair must lie in one dielectric, a stripline for example: the gap from the source to the
     planes was measured on a microstrip with one trace only (design log, D-017), and a near field of
-    the source would not show in the residual of the fit (D-013).
+    the source would not show in the residual of the fit (D-013). finest and growth are those of
+    make_grid, the grid across the line.
     """
     if mode not in PAIR_MODES:
         raise ValueError(f"mode must be among {tuple(PAIR_MODES)}")
@@ -519,8 +575,12 @@ def pair_mode_model(section, frequencies, *, finest, mode):
         raise ValueError("this line case needs a pair of traces")
     # Before _short_model, whose plane spacing can fail first on a microstrip pair.
     f_max = np.max(frequencies)
-    one_dielectric(line3d.extrude(section, 2 * PML_CELLS + 1, finest=finest, f_max=f_max))
-    short, spacing = _short_model(section, frequencies, finest, PAIR_MODES[mode], traces=2)
+    one_dielectric(
+        line3d.extrude(section, 2 * PML_CELLS + 1, finest=finest, f_max=f_max, growth=growth)
+    )
+    short, spacing = _short_model(
+        section, frequencies, finest, PAIR_MODES[mode], traces=2, growth=growth
+    )
     source = PML_CELLS + GAP_CELLS
     planes = source + _cells(source_gap(short)) + spacing * np.arange(PLANES)
     line_model = _extrude(short, planes[-1] + GAP_CELLS + PML_CELLS, finest)
@@ -534,7 +594,7 @@ def pair_mode_model(section, frequencies, *, finest, mode):
     return line_model, ports
 
 
-def pair_mode(make_solver, section, frequencies, *, finest, cap, mode):
+def pair_mode(make_solver, section, frequencies, *, finest, cap, mode, growth=1.2):
     """Waves of one mode of a symmetric pair of traces, from a source at one end (test T12).
 
     - "even" and "odd": a half model with a magnetic or an electric wall at x = 0. Zc of the fit
@@ -546,7 +606,9 @@ def pair_mode(make_solver, section, frequencies, *, finest, cap, mode):
 
     Returns a LineRun with the ports of pair_mode_model and one fit.
     """
-    line_model, ports = pair_mode_model(section, frequencies, finest=finest, mode=mode)
+    line_model, ports = pair_mode_model(
+        section, frequencies, finest=finest, mode=mode, growth=growth
+    )
     solver = make_solver(line_model.model)
     steps = line3d.run_until_quiet(solver, line_model, cap=cap)
     fit = fit_pair(solver, line_model, ports, frequencies)
