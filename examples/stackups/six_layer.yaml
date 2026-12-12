@@ -25,6 +25,6 @@ layers:
   - {name: L5,  copper: 0.035, role: plane}
   - {name: PP3, dielectric: 0.092, material: fr4}
   - {name: L6,  copper: 0.070, role: signal, fill: air}
-lines:   # width null: not designed yet; analysis/phase3_stackup.py will write the widths
-  - {name: se50_L1,    layer: L1, width: null, target_z0: 50}
-  - {name: diff100_L3, layer: L3, width: null, spacing: 0.200, target_z_differential: 100}
+lines:   # widths designed and written by analysis/phase3_stackup.py (design log, D-022)
+  - {name: se50_L1,    layer: L1, width: 0.144, target_z0: 50}
+  - {name: diff100_L3, layer: L3, width: 0.149, spacing: 0.200, target_z_differential: 100}

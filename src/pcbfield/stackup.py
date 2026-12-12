@@ -10,15 +10,21 @@ The loader converts mm to m once, here, and rejects a file that is wrong in any 
 
 A line lies on a signal layer between its references, the planes across the dielectrics next to the
 layer: a stripline with a plane on both sides, a microstrip with one (line_section).
+
+The width of a line comes from its target impedance and Phase 1's solver (design_width), and is
+written into the file (set_widths, used by analysis/phase3_stackup.py; design log, D-022).
 """
 
 import math
+import re
 from dataclasses import dataclass
 from itertools import pairwise
 
 import yaml
+from scipy.optimize import brentq
 
 from pcbfield.cross_section import CrossSection, Layer, Rect, _traces
+from pcbfield.impedance import solve_line, solve_pair
 
 MM = 1e-3
 AIR = "air"  # a material every file has, with eps_r 1
@@ -28,6 +34,8 @@ THICKNESS_TOLERANCE = 1e-3 * MM
 # between the planes of a stripline, times the height h of the dielectric of a microstrip.
 STRIPLINE_MARGIN = 5
 MICROSTRIP_MARGIN = 300
+# A designed width is rounded to this, a step a board maker can draw (design_width).
+WIDTH_STEP = 1e-3 * MM
 
 
 @dataclass(frozen=True)
@@ -167,6 +175,64 @@ def line_section(stackup, line_name, *, width=None, margin=None, walls="ground")
     far = (MICROSTRIP_MARGIN if margin is None else margin) * slabs[0].thickness
     box = Rect(traces[0].x0 - far, traces[-1].x1 + far, 0.0, y + far)
     return CrossSection(box, traces, tuple(layers), bottom="ground", top=walls, sides=walls)
+
+
+def line_impedance(stackup, line_name, width=None):
+    """The impedance the target of the line refers to, from Phase 1's extrapolated solve.
+
+    Z0 for a single trace, the differential impedance 2 Z_odd for a pair. The box is the default
+    of line_section, as in Phase 1.
+    """
+    section = line_section(stackup, line_name, width=width)
+    if stackup.line(line_name).spacing is None:
+        return solve_line(section).z0
+    return solve_pair(section).z_differential
+
+
+def target_impedance(line):
+    """The target Z0 of a trace, or the target differential impedance of a pair, in ohm."""
+    return line.target_z0 if line.target_z0 is not None else line.target_z_differential
+
+
+def design_width(stackup, line_name, low=0.02 * MM, high=2 * MM):
+    """The width, unrounded, at which the line has its target impedance (line_impedance).
+
+    The impedance falls as the width grows, so there is one width between `low` and `high` with
+    the target; brentq finds it to 1 nm, far below the WIDTH_STEP the caller rounds to. brentq
+    raises if the target is not between the impedances at `low` and `high`.
+    """
+    target = target_impedance(stackup.line(line_name))
+
+    def mismatch(width):
+        return line_impedance(stackup, line_name, width) - target
+
+    return brentq(mismatch, low, high, xtol=1e-9)
+
+
+def round_width(width):
+    """A width rounded to the nearest WIDTH_STEP (1 um)."""
+    return round(width / WIDTH_STEP) * WIDTH_STEP
+
+
+def set_widths(text, widths):
+    """The text of a stackup file with the widths of some lines replaced; the rest is unchanged.
+
+    `widths` maps line names to widths in m, written in mm to 1 um. Rewriting the text instead of
+    dumping the parsed data keeps the comments and the layout of the file. Each line must be
+    written on one line of text, as {name: ..., ..., width: ..., ...}, as in the example.
+    """
+    lines = text.splitlines(keepends=True)
+    for name, width in widths.items():
+        start = re.compile(r"^\s*- \{name: *" + re.escape(name) + r" *,")
+        matches = [index for index, line in enumerate(lines) if start.match(line)]
+        if len(matches) != 1:
+            raise ValueError(f"line {name!r} is not written once as {{name: {name}, ...}}")
+        index = matches[0]
+        new, count = re.subn(r"width: *[^,}]+", f"width: {width / MM:.3f}", lines[index])
+        if count != 1:
+            raise ValueError(f"line {name!r} has no width key on its line of text")
+        lines[index] = new
+    return "".join(lines)
 
 
 def _neighbour(layers, index):

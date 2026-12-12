@@ -10,7 +10,17 @@ import pytest
 import yaml
 
 from pcbfield.cross_section import CrossSection, Layer, Rect, microstrip
-from pcbfield.stackup import Copper, line_section, load_stackup, parse_stackup
+from pcbfield.impedance import solve_line, solve_pair
+from pcbfield.stackup import (
+    Copper,
+    design_width,
+    line_impedance,
+    line_section,
+    load_stackup,
+    parse_stackup,
+    round_width,
+    set_widths,
+)
 
 MM = 1e-3
 EXAMPLE = Path(__file__).parent.parent / "examples" / "stackups" / "six_layer.yaml"
@@ -56,7 +66,7 @@ def test_the_example_loads_in_metres():
     assert stackup.layers[1].material.eps_r == 4.2
     assert len(stackup.assumptions) == 6
     pair = stackup.line("diff100_L3")
-    assert (pair.width, pair.spacing, pair.target_z_differential) == (None, 0.200 * MM, 100)
+    assert (pair.spacing, pair.target_z_differential) == (0.200 * MM, 100)
     assert stackup.line("se50_L1").target_z0 == 50
 
 
@@ -226,6 +236,7 @@ def test_a_line_under_its_plane_is_turned_upside_down(data):
 
 
 def test_a_line_needs_a_width(data):
+    data["lines"][0]["width"] = None  # not designed yet
     stackup = parse_stackup(data)
     with pytest.raises(ValueError, match="se50_L1 has no width yet"):
         line_section(stackup, "se50_L1")
@@ -272,3 +283,73 @@ def test_each_slab_gets_its_own_material(data):
 def test_a_stripline_box_is_ground_on_all_sides():
     with pytest.raises(ValueError, match="diff100_L3 is a stripline"):
         line_section(load_stackup(EXAMPLE), "diff100_L3", width=0.15 * MM, walls="open")
+
+
+# ---- the widths of the example (analysis/phase3_stackup.py, design log D-022) --------------------
+
+
+def test_the_widths_in_the_example_give_their_targets_within_half_an_ohm():
+    """Solved again here with Phase 1's solver, not through stackup.line_impedance."""
+    stackup = load_stackup(EXAMPLE)
+    z0 = solve_line(line_section(stackup, "se50_L1")).z0
+    z_differential = solve_pair(line_section(stackup, "diff100_L3")).z_differential
+    assert abs(z0 - 50) <= 0.5
+    assert abs(z_differential - 100) <= 0.5
+    for line in stackup.lines:  # whole micrometres, as a board maker draws them
+        assert line.width / (1e-3 * MM) == pytest.approx(round(line.width / (1e-3 * MM)), abs=1e-9)
+
+
+def test_design_width_gives_the_widths_in_the_example():
+    """The file was written by the same design; a stale file or a changed design shows here."""
+    stackup = load_stackup(EXAMPLE)
+    for line in stackup.lines:
+        target = line.target_z0 or line.target_z_differential
+        exact = design_width(stackup, line.name)
+        assert line_impedance(stackup, line.name, exact) == pytest.approx(target, abs=1e-3)
+        assert round_width(exact) == pytest.approx(line.width, rel=1e-12)
+        assert abs(exact - line.width) <= 0.5e-3 * MM  # rounded to the nearest micrometre
+
+
+def test_round_width_goes_to_the_nearest_micrometre():
+    assert round_width(0.14361 * MM) == pytest.approx(0.144 * MM, rel=1e-12)
+    assert round_width(0.14349 * MM) == pytest.approx(0.143 * MM, rel=1e-12)
+
+
+def test_design_width_raises_when_the_target_is_out_of_reach():
+    """From 0.2 mm on, the L1 microstrip is below 43 ohm, so its 50 ohm is not in the bracket."""
+    stackup = load_stackup(EXAMPLE)
+    with pytest.raises(ValueError, match="different signs"):
+        design_width(stackup, "se50_L1", low=0.2 * MM, high=0.4 * MM)
+
+
+def test_set_widths_changes_only_the_widths():
+    text = EXAMPLE.read_text(encoding="utf-8")
+    new = set_widths(text, {"se50_L1": 0.1234 * MM, "diff100_L3": 0.2 * MM})
+    changed = [
+        line for old, line in zip(text.splitlines(), new.splitlines(), strict=True) if old != line
+    ]
+    assert changed == [
+        "  - {name: se50_L1,    layer: L1, width: 0.123, target_z0: 50}",
+        "  - {name: diff100_L3, layer: L3, width: 0.200, spacing: 0.200, "
+        "target_z_differential: 100}",
+    ]
+    stackup = parse_stackup(yaml.safe_load(new))
+    assert stackup.line("se50_L1").width == pytest.approx(0.123 * MM, rel=1e-12)
+    assert stackup.line("diff100_L3").width == pytest.approx(0.2 * MM, rel=1e-12)
+    assert stackup.line("diff100_L3").spacing == pytest.approx(0.2 * MM, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            "lines:\n  - {name: se50_L10, layer: L1, width: 0.1, target_z0: 50}\n",
+            "not written once",
+        ),
+        ("lines:\n  - name: se50_L1\n    width: 0.1\n", "not written once"),
+        ("lines:\n  - {name: se50_L1, layer: L1, target_z0: 50}\n", "no width key"),
+    ],
+)
+def test_set_widths_rejects_a_line_it_cannot_find(text, message):
+    with pytest.raises(ValueError, match=message):
+        set_widths(text, {"se50_L1": 0.1 * MM})

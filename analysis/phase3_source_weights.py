@@ -49,7 +49,8 @@ CAP = 100000  # steps; a run that is not quiet by then raises
 LAST_CHUNK = 2000  # steps, line3d.run_until_quiet's chunk
 
 # The microstrip of the README example, the outer layer of the board of Phase 3: 0.070 mm of
-# copper on 0.092 mm of eps_r 4.2. Its 50 ohm width is solved later; 0.15 mm serves here.
+# copper on 0.092 mm of eps_r 4.2. 0.15 mm was chosen before the 50 ohm width was designed
+# (0.144 mm, D-022); the recorded results of this script use 0.15 mm.
 WIDTH, HEIGHT, THICKNESS, EPS_R = 0.15 * MM, 0.092 * MM, 0.070 * MM, 4.2
 CASES = [  # name, finest cell across the line, box margin in heights; the first one decides
     ("small", 0.04 * MM, 10),

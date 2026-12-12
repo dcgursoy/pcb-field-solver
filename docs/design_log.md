@@ -848,3 +848,29 @@ lists, strings and numbers, and refuses the tags with which a YAML file can buil
   centre and so nearer L2, because C1 is thinner than PP2
   (`test_the_pair_on_l3_maps_to_a_hand_built_stripline`). The whole board is FR-4, so this stripline
   is one dielectric and exactly TEM.
+
+### D-022: the widths of the board's lines come from Phase 1's solver, rounded to 1 µm and solved again (2026-12-12)
+
+The example file gives each line a target, not a width. `stackup.design_width` finds the width at which
+Phase 1's extrapolated solve (`solve_line`, or `solve_pair` for a pair) gives the target: Z0 of a single trace,
+the differential impedance 2 Z_odd of a pair. The box is the default of `line_section`, as in Phase 1: a
+microstrip with ground walls 300 h from the trace, a stripline with ground sides 5 b from the traces. The
+impedance falls as the width grows, so `brentq` finds the one width between 0.02 and 2 mm to 1 nm. The width
+is then rounded to 1 µm, a step a board maker can draw, and the line is solved again at the rounded width;
+that impedance is the one reported, and it must be within 0.5 ohm of the target.
+
+`analysis/phase3_stackup.py` does this for every line and writes the widths into
+`examples/stackups/six_layer.yaml`. It replaces the value after `width:` on the line's own line of text
+(`stackup.set_widths`) instead of writing out the parsed data, which would lose the comments of the file, and
+then reads the file back to check the widths. Its table, with the assumptions of the stackup, is in
+`results/phase3/stackup.md`:
+
+| Line | Target | Width before rounding | Width | Impedance at the width | eps_eff |
+|---|---|---|---|---|---|
+| se50_L1, microstrip on L1 | Z0 50 ohm | 0.14361 mm | 0.144 mm | 49.9358 ohm (-0.0642) | 2.8346 |
+| diff100_L3, stripline pair on L3 | Z_diff 100 ohm | 0.14886 mm | 0.149 mm | 99.9738 ohm (-0.0262) | 4.2000 (odd mode) |
+
+These are the static values of Phase 1, for an assumed stackup (D-021). How they change with frequency is
+measured by FDTD later in this phase. `tests/test_stackup.py` solves both lines again at the widths in the file,
+with `solve_line` and `solve_pair` directly, and requires |Z - target| <= 0.5 ohm; it also runs the design
+again and requires the same rounded widths, so a stale file fails.
