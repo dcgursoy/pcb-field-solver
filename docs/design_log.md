@@ -780,3 +780,34 @@ h / lambda_0 = 0.12 and f h = 36 GHz mm, where the frequency terms of P1 and P3 
 - **T11 has something to measure.** For its case, eps_r 10.2, h 0.254 mm and w = h, the formula rises by
   4.1 % from eps_eff_0 = 6.83 (Hammerstad and Jensen) to 20 GHz, above the 2 % that T11 requires
   (`test_the_dispersion_of_the_md_case_is_large_enough_for_t11`). 20 GHz is h / lambda_0 = 0.017.
+
+### D-020: a pair is measured one mode at a time, in half models, and differentially in the full model (2026-12-12)
+
+`line_cases.pair_mode` measures a symmetric pair of traces with the same ports and fit as a single trace, one
+mode per run, laid out like `uniform_line`:
+
+- **Even and odd mode:** a half model at x >= 0 with a magnetic wall at x = 0 for the even mode and an
+  electric wall for the odd mode (D-015). The port is on the trace at x > 0, which lies wholly in the model,
+  so its current loop needs no doubling. Zc of the fit is Z_even or Z_odd of one trace.
+- **Differential:** the full model with the source of the odd mode, voltages (1, -1). Each trace has a port
+  at the same planes, and the fit gets V1 - V2 and (I1 - I2) / 2 (`line3d.differential_spectra`). In the odd
+  mode that is 2 V1 at the current I1, so Zc is the differential impedance 2 Z_odd; a part that is the same
+  on both traces drops out. The full grid is exactly the mirror of the half grid, so this run must give twice
+  Zc of the odd half model to rounding. It checks the half model, its electric wall and the differential
+  measure against each other; the board uses the cheaper odd half model.
+
+A pair must lie in one dielectric, such as the stripline pair on L3, and `pair_mode_model` raises otherwise.
+The gap from the source to the planes was measured only for one trace on a microstrip (D-017), and a near field
+of the source would not show in the residual of the fit (D-013).
+
+Measured on a stripline pair (w 0.15, b 0.771, t 0.035, spacing 0.2 mm, eps_r 4.2, sides 2b from the traces)
+with cells of 0.04 mm across the line, 1 to 20 GHz, on the C++ solver in double precision
+(`tests/test_line_cases.py`, small T12):
+
+| Measure | Measured | Limit of T12 |
+|---|---|---|
+| Zc against Z_even and Z_odd of Laplace on the same grid | 3.8e-10 in both modes | 1e-4 |
+| corrected eps_eff against eps_r 4.2 | 6.0e-10 in both modes | 1e-4 |
+| Zc of the full model against 2 Zc of the odd half model | 8.5e-15 | 1e-6 |
+
+The test also requires Z_even > 1.5 Z_odd, so that the two walls give clearly different lines.

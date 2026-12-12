@@ -434,3 +434,18 @@ def port_spectra(solver, line_model, port, frequencies):
         np.array([spectrum(v, dt, frequencies, probe_offset("Ey")) for v in voltage]),
         np.array([spectrum(i, dt, frequencies, probe_offset("Hx")) for i in current]),
     )
+
+
+def differential_spectra(solver, line_model, ports, frequencies):
+    """Spectra of V1 - V2 and (I1 - I2) / 2 of a pair, from the ports of its two traces.
+
+    ports[0] belongs to the first trace and ports[1] to the second, at the same planes. In the odd
+    mode V2 = -V1 and I2 = -I1, so the voltage is 2 V1 at the current I1: their ratio is the
+    differential impedance, 2 Z_odd. An even part, the same on both traces, drops out of both.
+    """
+    first, second = ports
+    if first.planes != second.planes:
+        raise ValueError("the ports of the two traces must have the same planes")
+    v1, i1 = port_spectra(solver, line_model, first, frequencies)
+    v2, i2 = port_spectra(solver, line_model, second, frequencies)
+    return v1 - v2, (i1 - i2) / 2

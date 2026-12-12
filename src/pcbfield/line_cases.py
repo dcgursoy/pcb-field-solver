@@ -25,6 +25,9 @@ static pattern everywhere, and the chain of fdtd_theory.discrete_line is its exa
 A model with two ports is laid out as follows, in cells of dz, and runs once with each source:
 
     layer | gap | source 1 | g | port 1 | 5 | DUT | 5 | port 2 | g | source 2 | gap | layer
+
+A symmetric pair of traces is measured one mode at a time (pair_mode): the even and the odd mode
+in half models, and the differential impedance in the full model, laid out like uniform_line.
 """
 
 from dataclasses import dataclass
@@ -66,9 +69,9 @@ STATIC_FIT_TOP = 4e9  # Hz
 @dataclass(frozen=True)
 class LineRun:
     line_model: line3d.LineModel
-    ports: tuple[line3d.Port, ...]  # one per gap, in the order of the gaps
+    ports: tuple[line3d.Port, ...]  # one per gap, in the order of the gaps; pair_mode: per trace
     solver: object  # after the run; running it further extends the records (fit_line)
-    fits: tuple[PortFit, ...]  # one per port
+    fits: tuple[PortFit, ...]  # one per port; pair_mode: one for the mode
     steps: int  # time steps until the probes were quiet
 
 
@@ -154,24 +157,27 @@ def uniform_line_model(
     return line_model, ports
 
 
-def _short_model(section, frequencies, finest, symmetry):
+def _short_model(section, frequencies, finest, symmetry, traces=1):
     """A short model of the section and the spacing of the planes of a port, in cells.
 
     The short model gives the time step and the grid across the line. The planes are as far apart
     as transmission.plane_spacing allows over the band: beta at the top of the band is at most that
     of the grid in the densest dielectric of the section, and beta at the bottom at least that of
-    the static eps_eff, which dispersion only raises.
+    the smallest static eps_eff of the modes, which dispersion only raises. The section must have
+    `traces` traces.
     """
-    if len(section.signals) != 1:
-        raise ValueError("these line cases need a single trace")
+    if len(section.signals) != traces:
+        need = "a single trace" if traces == 1 else "a pair of traces"
+        raise ValueError(f"this line case needs {need}")
     frequencies = np.asarray(frequencies, dtype=float)
     f_low, f_high = frequencies.min(), frequencies.max()
     short = line3d.extrude(
         section, 2 * PML_CELLS + 1, finest=finest, f_max=f_high, symmetry=symmetry
     )
     dz, dt = line3d.DZ, short.model.dt
-    (c, c_air), *_ = mode_capacitances(section, short.full_grid)
-    beta_low = 2 * np.pi * f_low * np.sqrt(c / c_air) / C0
+    capacitances = mode_capacitances(section, short.full_grid)  # rows (c, c_air), one per mode
+    eps_eff_low = np.min(capacitances[:, 0] / capacitances[:, 1])
+    beta_low = 2 * np.pi * f_low * np.sqrt(eps_eff_low) / C0
     beta_high = yee_line_wavenumber(f_high, short.model.eps_r.max(), dz, dt)
     return short, _cells(plane_spacing(beta_low, beta_high, dz))
 
@@ -487,3 +493,70 @@ def static_limit(frequencies, values, top=STATIC_FIT_TOP):
     basis = np.column_stack([np.ones(low.sum()), (frequencies[low] / top) ** 2])
     (limit, _), *_ = np.linalg.lstsq(basis, np.asarray(values)[low], rcond=None)
     return limit
+
+
+# ---- pairs of traces -----------------------------------------------------------------------------
+
+# The modes that pair_mode measures, and the symmetry of the model of each.
+PAIR_MODES = {"even": "even", "odd": "odd", "differential": "none"}
+ODD_VOLTAGES = (1.0, -1.0)
+
+
+def pair_mode_model(section, frequencies, *, finest, mode):
+    """The model of pair_mode with its source and port, before the run: (line_model, ports).
+
+    "even" and "odd" are half models, laid out like uniform_line, with one port on the second
+    trace, the one at x > 0. "differential" is the full model with the source of the odd mode,
+    ODD_VOLTAGES, and one port on each trace at the same planes.
+
+    The pair must lie in one dielectric, a stripline for example: the gap from the source to the
+    planes was measured on a microstrip with one trace only (design log, D-017), and a near field of
+    the source would not show in the residual of the fit (D-013).
+    """
+    if mode not in PAIR_MODES:
+        raise ValueError(f"mode must be among {tuple(PAIR_MODES)}")
+    if len(section.signals) != 2:
+        raise ValueError("this line case needs a pair of traces")
+    # Before _short_model, whose plane spacing can fail first on a microstrip pair.
+    f_max = np.max(frequencies)
+    one_dielectric(line3d.extrude(section, 2 * PML_CELLS + 1, finest=finest, f_max=f_max))
+    short, spacing = _short_model(section, frequencies, finest, PAIR_MODES[mode], traces=2)
+    source = PML_CELLS + GAP_CELLS
+    planes = source + _cells(source_gap(short)) + spacing * np.arange(PLANES)
+    line_model = _extrude(short, planes[-1] + GAP_CELLS + PML_CELLS, finest)
+    if mode == "differential":
+        line3d.add_mode_source(line_model, source, voltages=ODD_VOLTAGES)
+        traces = (0, 1)
+    else:
+        line3d.add_mode_source(line_model, source)
+        traces = (1,)
+    ports = tuple(line3d.add_port(line_model, f"trace{t}", planes, trace=t) for t in traces)
+    return line_model, ports
+
+
+def pair_mode(make_solver, section, frequencies, *, finest, cap, mode):
+    """Waves of one mode of a symmetric pair of traces, from a source at one end (test T12).
+
+    - "even" and "odd": a half model with a magnetic or an electric wall at x = 0. Zc of the fit
+      is Z_even or Z_odd of one trace.
+    - "differential": the full model, excited in the odd mode. The fit is that of V1 - V2 and
+      (I1 - I2) / 2 (line3d.differential_spectra), so Zc is the differential impedance 2 Z_odd.
+      The full grid is the mirror of the half grid, so this must equal twice Zc of the odd half
+      model to rounding.
+
+    Returns a LineRun with the ports of pair_mode_model and one fit.
+    """
+    line_model, ports = pair_mode_model(section, frequencies, finest=finest, mode=mode)
+    solver = make_solver(line_model.model)
+    steps = line3d.run_until_quiet(solver, line_model, cap=cap)
+    fit = fit_pair(solver, line_model, ports, frequencies)
+    return LineRun(line_model, ports, solver, (fit,), steps)
+
+
+def fit_pair(solver, line_model, ports, frequencies):
+    """The fit of pair_mode on the records of the solver so far: one trace, or V1 - V2."""
+    if len(ports) == 1:
+        return fit_line(solver, line_model, ports[0], frequencies)
+    voltage, current = line3d.differential_spectra(solver, line_model, ports, frequencies)
+    port = ports[0]
+    return _fit(frequencies, voltage, current, port, port.voltage_z[0], 1, line_model.model.dt)

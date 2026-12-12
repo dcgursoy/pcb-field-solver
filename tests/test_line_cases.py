@@ -12,7 +12,7 @@ from pcbfield import line3d, line_cases
 from pcbfield.cross_section import microstrip, stripline
 from pcbfield.fdtd_compiled import CompiledFdtd
 from pcbfield.fdtd_theory import lossy_permittivity, yee_line_wavenumber
-from pcbfield.impedance import line_from_capacitance, mode_capacitances
+from pcbfield.impedance import Pair, line_from_capacitance, mode_capacitances
 
 MM = 1e-3
 FREQUENCIES = np.arange(1, 20.001, 0.25) * 1e9  # the band of Phase 3
@@ -411,3 +411,97 @@ def test_devices_need_a_line_of_one_dielectric():
         )
     with pytest.raises(ValueError, match="one dielectric"):
         line_cases.uniform_line_model(MICROSTRIP, FREQUENCIES, finest=FINEST, conductivity=SIGMA)
+
+
+# ---- a pair of traces: even, odd and differential ------------------------------------------------
+
+# A stripline pair like the board's pair on L3, in a narrower box.
+PAIR = stripline(0.15 * MM, 0.771 * MM, 0.035 * MM, 4.2, spacing=0.2 * MM, margin=2)
+
+
+def test_pair_modes_match_laplace_and_the_differential_is_twice_odd(cuda_module):
+    """Small T12: even and odd half models against Laplace, the full model against the odd one.
+
+    The pair lies in one dielectric, so each mode is exactly that of Laplace on the same grid, as in
+    T1: Zc must equal Z_even or Z_odd and the corrected eps_eff must equal eps_r. The full model,
+    excited in the odd mode, gives V1 - V2 and (I1 - I2) / 2, whose Zc is the differential
+    impedance. Its grid is exactly the mirror of the odd half model's, so Zdiff must be twice Zc of
+    the odd half model to rounding.
+    Measured: 3.8e-10 (Zc) and 6.0e-10 (eps_eff) against Laplace in both modes, and Zdiff 8.5e-15
+    from twice the odd mode; T12's limits are 1e-4 and 1e-6. The three runs take about 20 s, so
+    unlike small T1 the record is not run twice as long: T1 already checks that on the same kind of
+    line (design log, B-014).
+    """
+    runs = {
+        mode: line_cases.pair_mode(
+            cpu_float64, PAIR, FREQUENCIES, finest=FINEST, cap=CAP, mode=mode
+        )
+        for mode in line_cases.PAIR_MODES
+    }
+    even, odd = mode_capacitances(PAIR, runs["odd"].line_model.full_grid)
+    same_grid = Pair(even=line_from_capacitance(*even), odd=line_from_capacitance(*odd))
+    assert same_grid.even.z0 > 1.5 * same_grid.odd.z0  # the traces are coupled
+
+    fits = {mode: run.fits[0] for mode, run in runs.items()}
+    for mode, line in (("even", same_grid.even), ("odd", same_grid.odd)):
+        fit = fits[mode]
+        assert np.max(abs(fit.zc / line.z0 - 1)) <= 1e-8
+        assert np.max(abs(fit.eps_eff_corrected / 4.2 - 1)) <= 1e-8
+    differential = fits["differential"]
+    assert np.max(abs(differential.zc / (2 * fits["odd"].zc) - 1)) <= 1e-12
+    assert np.max(abs(differential.zc / same_grid.z_differential - 1)) <= 1e-8
+    np.testing.assert_allclose(
+        differential.eps_eff_corrected, fits["odd"].eps_eff_corrected, rtol=1e-12
+    )
+    assert all(fit.valid.all() for fit in fits.values())
+
+
+@pytest.mark.parametrize("mode", list(line_cases.PAIR_MODES))
+def test_pair_mode_layout(mode):
+    """Without a run: the model of each mode, its ports and its source.
+
+    The half models hold the second trace, at x > 0, with the wall of their mode at x = 0. The full
+    model has a port on each trace at the same planes, and its source is the odd pattern: Ey is
+    odd about x = 0 and Ex even. All three have the same planes, 1 mm after the source.
+    """
+    line_model, ports = line_cases.pair_mode_model(PAIR, FREQUENCIES, finest=FINEST, mode=mode)
+    model = line_model.model
+    assert line_model.symmetry == line_cases.PAIR_MODES[mode]
+    traces = [0, 1] if mode == "differential" else [1]
+    assert [port.name for port in ports] == [f"trace{t}" for t in traces]
+    for port, trace in zip(ports, traces, strict=True):
+        nodes = line3d.trace_nodes(line_model, trace)
+        probe = model.probes[f"{port.name}.V0"]
+        assert np.all(probe.i == nodes.center)
+
+    source = line_cases.PML_CELLS + line_cases.GAP_CELLS
+    assert all(np.all(s.points.k == source) for s in model.sources)
+    gap = round(line_cases.SOURCE_TO_PLANES / line3d.DZ)
+    assert ports[0].planes[0] == source + gap
+    assert all(port.planes == ports[0].planes for port in ports)
+    assert model.cells[2] == ports[0].planes[-1] + line_cases.GAP_CELLS + line_cases.PML_CELLS
+
+    if mode == "differential":
+        weights = {}
+        for s in model.sources:
+            w = np.zeros(model.shape[:2])
+            w[s.points.i, s.points.j] = s.points.weights
+            weights[s.points.field] = w
+        # With N cells across, Ey[i] on the line x_i mirrors to Ey[N - i], and Ex[i] between x_i and
+        # x_(i + 1) to Ex[N - 1 - i]; Ex has N entries, the last row of the array is unused.
+        rounding = 1e-12 * np.max(abs(weights["Ey"]))
+        np.testing.assert_allclose(weights["Ey"], -weights["Ey"][::-1], rtol=0, atol=rounding)
+        ex = weights["Ex"][:-1]
+        np.testing.assert_allclose(ex, ex[::-1], rtol=0, atol=rounding)
+        assert np.max(abs(ex)) > 0
+
+
+def test_pair_modes_need_a_pair_in_one_dielectric():
+    """A single trace, an unknown mode and a microstrip pair, whose source gap is unmeasured."""
+    with pytest.raises(ValueError, match="pair of traces"):
+        line_cases.pair_mode_model(STRIPLINE, FREQUENCIES, finest=FINEST, mode="odd")
+    with pytest.raises(ValueError, match="mode must be"):
+        line_cases.pair_mode_model(PAIR, FREQUENCIES, finest=FINEST, mode="common")
+    pair = microstrip(0.15 * MM, 0.092 * MM, 0.070 * MM, 4.2, spacing=0.2 * MM, margin=10)
+    with pytest.raises(ValueError, match="one dielectric"):
+        line_cases.pair_mode_model(pair, FREQUENCIES, finest=FINEST, mode="odd")

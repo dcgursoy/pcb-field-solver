@@ -11,6 +11,7 @@ from pcbfield.fdtd_model import C0, ETA0, FdtdModel
 from pcbfield.fdtd_numpy import NumpyFdtd
 from pcbfield.grid import make_grid
 from pcbfield.laplace import FREE, LaplaceSolver
+from pcbfield.signals import spectrum
 
 MM = 1e-3
 F_MAX = 20e9
@@ -604,3 +605,34 @@ def test_port_spectra_put_v_and_i_at_their_own_times():
     t = (np.arange(300) + 1) * dt
     first = np.sum(signal[0] * np.exp(-2j * np.pi * frequencies[1] * t)) * dt
     assert voltage[0, 1] == pytest.approx(first, rel=1e-12)
+
+
+def test_differential_spectra_take_the_odd_part_of_a_pair():
+    """V1 - V2 and (I1 - I2) / 2: an odd part counts once per trace, an even part drops out.
+
+    Trace 1 carries v and i plus a common part, trace 2 -v and -i plus the same common part. The
+    result must be the spectra of 2 v and of i, at the times of V and of I.
+    """
+    line_model = build("pair", "none")
+    ports = [line3d.add_port(line_model, f"t{t}", [11, 13], trace=t) for t in (0, 1)]
+    rng = np.random.default_rng(9)
+    v, i, common = rng.standard_normal((3, 2, 300))
+    records = {}
+    for name, sign in (("t0", 1.0), ("t1", -1.0)):
+        for p in range(2):
+            records[f"{name}.V{p}"] = sign * v[p] + common[p]
+            records[f"{name}.I{p}{line3d.HX}"] = sign * i[p] + common[p]
+            records[f"{name}.I{p}{line3d.HY}"] = np.zeros(300)
+    frequencies = np.array([1e9, 7e9, 20e9])
+    solver = RecordedSolver(records)
+    solver.steps = 300
+    voltage, current = line3d.differential_spectra(solver, line_model, ports, frequencies)
+    dt = line_model.model.dt
+    expected_v = [spectrum(2 * v[p], dt, frequencies, 1.0) for p in range(2)]
+    expected_i = [spectrum(i[p], dt, frequencies, 0.5) for p in range(2)]
+    np.testing.assert_allclose(voltage, expected_v, rtol=1e-12)
+    np.testing.assert_allclose(current, expected_i, rtol=1e-12)
+
+    other = line3d.add_port(line_model, "t2", [10, 12], trace=1)
+    with pytest.raises(ValueError, match="same planes"):
+        line3d.differential_spectra(RecordedSolver(records), line_model, [ports[0], other], [1e9])
