@@ -7,11 +7,11 @@ PCBFIELD_CUDA=ON. They are split into four groups, which can run apart:
   model with cells of 0.02 mm: T1 uniform, T2 the same in single precision, T4 a short, T5 a
   section of eps_r 2.2, T6 a lossy dielectric, T9 the uniform line again with cells of 0.01 mm.
 - ms: the microstrip on L1 of the example board (examples/stackups/six_layer.yaml) in a box with
-  electric walls 10 heights away, cells of 0.02 mm: T7 and T8, T9 with cells of 0.01 mm, T10 in a
-  box 15 heights away.
+  electric walls 10 heights away, cells of 0.02 mm: T7 and T8, T9 with cells of 0.01 mm; T10
+  between boxes 15 and 20 heights away, with 10 against 15 heights reported (design log, D-025).
 - md: the microstrip MD (eps_r 10.2, h 0.254 mm, w = h, no thickness) in boxes 5 and 10 heights
-  away, cells of h / 10: the gap from the source to the planes, measured as in D-017, then T11
-  against Kirschning and Jansen.
+  away, cells of h / 10: the gap from the source to the planes by the rule of D-017 and D-025,
+  then T11 against Kirschning and Jansen in the box at 10 h, with the box at 5 h reported.
 - pr: the pair on L3 of the example board, cells of a third of its copper: T12.
 
 T3 is not a run: it is tests/test_transmission.py.
@@ -53,9 +53,10 @@ G = 0.02 * MM  # the finest cell across SL and MS; G / 2 for T9
 SECTION_EPS, SECTION_LENGTH = 2.2, 10 * MM  # T5
 SIGMA = 0.0467  # S/m, tan delta 0.02 at 10 GHz with eps_r 4.2 (T6)
 
-FAR = 8 * MM  # planes this far from the source are the reference of T8
+FAR = line_cases.REFERENCE_GAP  # planes this far from the source are the reference of T8
 MD_HEIGHT, MD_EPS = 0.254 * MM, 10.2
-MD_GAPS = (1 * MM, 2 * MM, 3 * MM, 4 * MM)  # the gaps of the rule of D-017
+MD_GAPS = line_cases.CANDIDATE_GAPS  # the gaps of the rule (D-017, D-025)
+MD_T11_BOX = 10  # T11 is judged in the box at 10 h; the box at 5 h is reported (D-025)
 # Grid growth for MD and PR. make_grid's 1.2 leaves cells longer than a twentieth of a wavelength
 # in the outer parts of these boxes, which line3d.extrude refuses (tests/test_line_cases.py); with
 # 1.08 the box at 10 h of MD and the pair are accepted (design log, D-024).
@@ -74,7 +75,7 @@ LIMITS = {  # fixed before the runs (design log, V-008)
     "T5c": 1e-4,
     "T6": 1e-8,  # D-018: 1e-4 of the plan, tightened because 1e-4 would not see a missing cosine
     "T7": 2e-4,
-    "T8": 3e-4,
+    "T8": line_cases.T8_LIMIT,
     "T9": 5e-4,
     "T10": 5e-4,
     "T11": 7e-3,
@@ -312,6 +313,21 @@ def board_microstrip(margin):
     return stackup.line_section(stackup.load_stackup(BOARD), "se50_L1", margin=margin)
 
 
+def box_run(group, margin):
+    """The board's microstrip in a box `margin` heights away, at its source gap and at FAR.
+
+    Returns (run, Laplace line on the same grid, gaps). The gap is line_cases.source_gap, which
+    must have been measured for a box this large (MEASURED_SOURCE_GAPS, D-025).
+    """
+    section = board_microstrip(margin)
+    short = line3d.extrude(section, 21, finest=G, f_max=FREQUENCIES[-1], symmetry="even")
+    gaps = (line_cases.source_gap(short), FAR)
+    run = line_cases.uniform_line(
+        group.solver(f"T10 MS {margin} h"), section, FREQUENCIES, finest=G, cap=CAP, gaps=gaps
+    )
+    return run, same_grid_line(section, run.line_model), gaps
+
+
 def microstrip_group():
     group = Group("ms")
     case = "MS, box at 10 h"
@@ -355,32 +371,40 @@ def microstrip_group():
     group.check("T9", case, "corrected Zc, G against G/2", zc_diff.max(), LIMITS["T9"])
     group.check("T9", case, "corrected eps_eff, G against G/2", eps_diff.max(), LIMITS["T9"])
 
-    wide = board_microstrip(15)
-    wide_short = line3d.extrude(wide, 21, finest=G, f_max=FREQUENCIES[-1], symmetry="even")
-    wide_gaps = (line_cases.source_gap(wide_short), FAR)
-    box = line_cases.uniform_line(
-        group.solver("T10 MS 15 h"), wide, FREQUENCIES, finest=G, cap=CAP, gaps=wide_gaps
+    box15, line15, gaps15 = box_run(group, 15)
+    box20, line20, gaps20 = box_run(group, 20)
+    group.check("T10", case, "source gap in the box at 15 h, mm", gaps15[0] / MM)
+    group.check("T10", case, "source gap in the box at 20 h, mm", gaps20[0] / MM)
+    case_t10 = "MS, boxes at 15 h and 20 h"
+    zc_diff, eps_diff = line_cases.static_correction_difference(
+        box15.fits[0], line15, box20.fits[0], line20
     )
-    wide_line = same_grid_line(wide, box.line_model)
-    gap_15 = box.ports[0].planes[0] - (line_cases.PML_CELLS + line_cases.GAP_CELLS)
-    group.check("T10", case, "source gap in the box at 15 h, mm", gap_15 * line3d.DZ / MM)
-    zc_diff, eps_diff = line_cases.static_correction_difference(near, line, box.fits[0], wide_line)
-    group.check("T10", case, "corrected Zc, box at 10 h against 15 h", zc_diff.max(), LIMITS["T10"])
+    group.check("T10", case_t10, "corrected Zc, 15 h against 20 h", zc_diff.max(), LIMITS["T10"])
     group.check(
-        "T10", case, "corrected eps_eff, box at 10 h against 15 h", eps_diff.max(), LIMITS["T10"]
+        "T10", case_t10, "corrected eps_eff, 15 h against 20 h", eps_diff.max(), LIMITS["T10"]
     )
     group.per_frequency("t10_zc", zc_diff)
     group.per_frequency("t10_eps_eff", eps_diff)
-    # Report only (B-016): T10 with other planes in each box, to see how much of it is the near
-    # field of the source, which T8 allows up to 3e-4.
-    for g, fit in zip(gaps, run.fits, strict=True):
-        for g_wide, fit_wide in zip(wide_gaps, box.fits, strict=True):
-            zc_diff, eps_diff = line_cases.static_correction_difference(
-                fit, line, fit_wide, wide_line
-            )
-            planes = f"planes from {g / MM:g} mm in 10 h, {g_wide / MM:g} mm in 15 h"
-            group.check("T10", case, f"corrected Zc, {planes}", zc_diff.max())
-            group.check("T10", case, f"corrected eps_eff, {planes}", eps_diff.max())
+    # Report only: the box at 10 h against 15 h, the effect of the box at 10 h (B-016), and both
+    # comparisons with other planes in each box, which T8 allows to differ by up to 3e-4.
+    zc_diff, eps_diff = line_cases.static_correction_difference(near, line, box15.fits[0], line15)
+    group.check("T10", case, "corrected Zc, 10 h against 15 h (report, B-016)", zc_diff.max())
+    group.check("T10", case, "corrected eps_eff, 10 h against 15 h (report, B-016)", eps_diff.max())
+    group.per_frequency("t10_10h_zc", zc_diff)
+    group.per_frequency("t10_10h_eps_eff", eps_diff)
+    pairs = [
+        (case, (10, gaps, run.fits, line), (15, gaps15, box15.fits, line15)),
+        (case_t10, (15, gaps15, box15.fits, line15), (20, gaps20, box20.fits, line20)),
+    ]
+    for pair_case, (m1, gaps1, fits1, line1), (m2, gaps2, fits2, line2) in pairs:
+        for g1, fit1 in zip(gaps1, fits1, strict=True):
+            for g2, fit2 in zip(gaps2, fits2, strict=True):
+                zc_diff, eps_diff = line_cases.static_correction_difference(
+                    fit1, line1, fit2, line2
+                )
+                planes = f"planes from {g1 / MM:g} mm in {m1} h, {g2 / MM:g} mm in {m2} h"
+                group.check("T10", pair_case, f"corrected Zc, {planes}", zc_diff.max())
+                group.check("T10", pair_case, f"corrected eps_eff, {planes}", eps_diff.max())
     return group
 
 
@@ -412,11 +436,16 @@ def md_spacing(section):
 
 
 def md_group():
-    """The gap of each box by the rule of D-017, then T11 with the planes at that gap."""
+    """The gap of each box by the rule (D-017, D-025), then T11 with the planes at that gap.
+
+    T11 is judged in the box at 10 h. The box at 5 h changes eps_eff itself (B-017), so its rows
+    and the comparison of the two boxes are reported without a limit (D-025).
+    """
     group = Group("md")
     chosen = {}
     for margin in (5, 10):
         case = f"MD, box at {margin} h"
+        judged = margin == MD_T11_BOX  # otherwise the rows of T11 are reported without a limit
         section = md_section(margin)
         spacing = md_spacing(section)
         run = line_cases.uniform_line(
@@ -436,17 +465,18 @@ def md_group():
         largest_differences = []
         for g, fit in zip(MD_GAPS, run.fits[:-1], strict=True):
             difference = line_cases.plane_position_error(fit, run.fits[-1])
-            group.check("T8", case, f"planes from {g / MM:g} mm against 8 mm", difference.max())
+            measure = f"planes from {g / MM:g} mm against {FAR / MM:g} mm"
+            group.check("T8", case, measure, difference.max())
             group.per_frequency(f"t8_{margin}h_{g / MM:g}mm", difference)
             largest_differences.append(difference.max())
-        meets = [n for n, d in enumerate(largest_differences) if d <= LIMITS["T8"]]
-        if not meets:
+        gap = line_cases.rule_gap(MD_GAPS, largest_differences)
+        if gap is None:
             group.check(
-                "T8", case, "smallest gap of 1 to 4 mm that meets T8", "none", "a gap", False
+                "T8", case, "smallest gap of 1 to 8 mm that meets T8", "none", "a gap", False
             )
             continue
-        gap, fit_at_gap = MD_GAPS[meets[0]], run.fits[meets[0]]
-        group.check("T8", case, "smallest gap of 1 to 4 mm that meets T8, mm", gap / MM)
+        fit_at_gap = run.fits[MD_GAPS.index(gap)]
+        group.check("T8", case, "smallest gap of 1 to 8 mm that meets T8, mm", gap / MM)
         line = same_grid_line(section, run.line_model)
         chosen[margin] = (fit_at_gap, line)
 
@@ -463,19 +493,24 @@ def md_group():
             case,
             "rise of the formula to 20 GHz (at least the limit)",
             rise,
-            LIMITS["T11 rise"],
-            rise >= 0.02,
+            LIMITS["T11 rise"] if judged else None,
+            rise >= LIMITS["T11 rise"],
         )
         group.check(
-            "T11", case, "valid frequencies cover 1 to 15 GHz", str(covered), "True", covered
+            "T11",
+            case,
+            "valid frequencies cover 1 to 15 GHz",
+            str(covered),
+            "True" if judged else None,
+            covered,
         )
         group.check("T11", case, "valid frequencies, of 77", str(int(valid.sum())))
         group.check(
             "T11",
             case,
-            "max |eps_eff / eps_eff_KJ - 1|, valid",
+            "max |eps_eff / eps_eff_KJ - 1|, valid" + ("" if judged else " (report, B-017)"),
             largest(error, valid),
-            LIMITS["T11"],
+            LIMITS["T11"] if judged else None,
         )
         group.per_frequency(f"md{margin}_eps_eff", fit_at_gap.eps_eff_corrected.real)
         group.per_frequency(f"md{margin}_kj", formula)
@@ -486,13 +521,12 @@ def md_group():
         _, eps_diff = line_cases.static_correction_difference(fit5, line5, fit10, line10)
         both = fit5.valid & fit10.valid
         agree = largest(eps_diff, both)
-        result = "boxes agree" if agree <= LIMITS["T11 boxes"] else "inconclusive"
+        within = "within" if agree <= LIMITS["T11 boxes"] else "not within"
         group.check(
             "T11",
             "MD",
-            f"corrected eps_eff, 5 h against 10 h ({result})",
+            f"corrected eps_eff, 5 h against 10 h (report, {within} 2e-3)",
             agree,
-            LIMITS["T11 boxes"],
         )
         raw = largest(fit5.eps_eff_corrected / fit10.eps_eff_corrected - 1, both)
         group.check("T11", "MD", "raw eps_eff, 5 h against 10 h (report)", raw)
@@ -610,9 +644,9 @@ def plot():
     for key in md:
         if key.startswith("t8_10h_"):
             b.semilogy(f, md[key], color=AQUA, linewidth=1, label=None)
-    b.plot([], [], color=AQUA, linewidth=1, label="MD at 10 h, planes from 1 to 4 mm")
+    b.plot([], [], color=AQUA, linewidth=1, label="MD at 10 h, planes from 1 to 8 mm")
     b.axhline(LIMITS["T8"], color=GRAY, linewidth=1, linestyle=":")
-    b.set_title("T8: against planes 8 mm from the source")
+    b.set_title(f"T8: against planes {FAR / MM:g} mm from the source")
     b.set_xlabel("frequency in GHz")
     b.set_ylabel("larger difference of Zc and eps_eff")
     b.legend(fontsize=8)

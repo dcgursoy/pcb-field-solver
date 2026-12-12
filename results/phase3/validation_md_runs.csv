@@ -1,4 +1,4 @@
 run,precision,cells,points,steps,solver_s,mcell_s
-T11 MD 5 h,float64,26x29x196,159570,52000,98.1,85
-T11 MD 10 h,float64,34x37x196,262010,108000,341.0,83
-"all runs, with setup and fits (wall time)",,,,,449,
+T11 MD 5 h,float64,26x29x236,191970,62000,434.2,27
+T11 MD 10 h,float64,34x37x236,315210,110000,801.5,43
+"all runs, with setup and fits (wall time)",,,,,1258,

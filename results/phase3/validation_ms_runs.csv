@@ -1,5 +1,6 @@
 run,precision,cells,points,steps,solver_s,mcell_s
-T7 T8 MS,float64,16x21x236,88638,24000,21.7,98
-T9 MS G/2,float64,22x29x166,115230,16000,24.6,75
-T10 MS 15 h,float64,18x23x236,108072,40000,48.2,90
-"all runs, with setup and fits (wall time)",,,,,97,
+T7 T8 MS,float64,16x21x276,103598,28000,121.2,24
+T9 MS G/2,float64,22x29x166,115230,16000,54.1,34
+T10 MS 15 h,float64,18x23x276,126312,48000,212.7,29
+T10 MS 20 h,float64,20x25x276,151242,98000,473.7,31
+"all runs, with setup and fits (wall time)",,,,,871,

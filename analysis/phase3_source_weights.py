@@ -1,29 +1,31 @@
 """Choose the weights of the mode source and the gap to the planes, on a microstrip.
 
 On a microstrip the two weightings of line3d.add_mode_source differ: "current" (E_air / eps_r of
-the edge) and "field" (E with the dielectrics). Each run has ports whose planes start 1, 2, 3, 4
-and 8 mm after the source. On a uniform line all ports see the same line, so the difference of Zc
-and of the corrected eps_eff between a port and the 8 mm port (test T8,
+the edge) and "field" (E with the dielectrics). Each run has ports whose planes start 1, 2, 3, 4,
+6, 8 and 12 mm after the source. On a uniform line all ports see the same line, so the difference
+of Zc and of the corrected eps_eff between a port and the 12 mm port (test T8,
 line_cases.plane_position_error) shows how much of the field near the source is still there.
 
-The rule, fixed before the runs (design log, D-017):
+The rule, fixed before the runs (design log, D-017), with the gaps and the reference planes that
+the user chose after the first validation run (D-025):
 
 - take the weighting with the smaller largest T8 difference over 1 to 20 GHz between the ports at
-  2 mm and at 8 mm, on the small microstrip (cells of 0.04 mm, box at 10 h);
-- take as gap the smallest of 1, 2, 3, 4 mm whose largest difference is at most 3e-4, the limit of
-  T8;
+  2 mm and at 12 mm, on the small microstrip (cells of 0.04 mm, box at 10 h);
+- take as gap the smallest of 1, 2, 3, 4, 6 and 8 mm whose largest difference is at most 3e-4, the
+  limit of T8 (line_cases.rule_gap);
 - stop if no gap reaches 3e-4, or if the chosen weighting needs more than 3 times the steps of the
   other.
 
-The same runs on the grid of the validation (0.02 mm) and in a box at 15 h are reported. A larger
+The same runs on the grid of the validation (0.02 mm) and in boxes at 15 h and 20 h are reported. A
+larger
 box needs a longer gap, because its modes have lower cutoffs and die out more slowly
 (line_cases.box_mode_decay). So the gap is found in each box by the same rule, and it must be the
 gap that line_cases.source_gap gives a model in that box (line_cases.MEASURED_SOURCE_GAPS). Each
 run is then continued to twice its length and fitted again: the result must not depend on where
 the run stopped (B-014). Writes results/phase3/source_weights.csv, a row per port.
 
-Runs in double precision on the C++ CPU solver, which needs a build with PCBFIELD_CUDA=ON. It took
-9 minutes on a laptop with 8 cores. With --check it runs nothing: it applies the rule and the
+Runs in double precision on the C++ CPU solver, which needs a build with PCBFIELD_CUDA=ON. The run
+time of each run is printed. With --check it runs nothing: it applies the rule and the
 check of the gap to the recorded CSV and prints the decay rates and falls that D-017 quotes.
 """
 
@@ -41,9 +43,8 @@ from pcbfield.impedance import line_from_capacitance, mode_capacitances
 
 MM = 1e-3
 FREQUENCIES = np.arange(1, 20.001, 0.25) * 1e9  # the band of Phase 3
-GAPS_MM = (1.0, 2.0, 3.0, 4.0)  # the gaps of the rule
-REFERENCE_MM = 8.0  # the planes the others are compared with
-T8_LIMIT = 3e-4
+GAPS_MM = tuple(g / MM for g in line_cases.CANDIDATE_GAPS)  # the gaps of the rule
+REFERENCE_MM = line_cases.REFERENCE_GAP / MM  # the planes the others are compared with
 STEP_RATIO_LIMIT = 3
 CAP = 100000  # steps; a run that is not quiet by then raises
 LAST_CHUNK = 2000  # steps, line3d.run_until_quiet's chunk
@@ -56,6 +57,7 @@ CASES = [  # name, finest cell across the line, box margin in heights; the first
     ("small", 0.04 * MM, 10),
     ("validation grid", 0.02 * MM, 10),
     ("box at 15 h", 0.04 * MM, 15),
+    ("box at 20 h", 0.04 * MM, 20),
 ]
 WEIGHTS = ("current", "field")
 
@@ -133,7 +135,7 @@ HEADER = [
     "gap_mm",
     "steps_until_quiet",
     "last_chunk_over_peak",
-    "t8_max_vs_8mm",
+    "t8_max_vs_12mm",
     "t8_max_at_ghz",
     "t8_at_1ghz",
     "max_residual",
@@ -151,27 +153,25 @@ def value(rows, case, weights, gap, column):
 
 
 def smallest_gap(rows, case, weights):
-    """The smallest gap of GAPS_MM whose largest T8 difference is at most T8_LIMIT, or None."""
-    for gap in GAPS_MM:
-        if value(rows, case, weights, gap, "t8_max_vs_8mm") <= T8_LIMIT:
-            return gap
-    return None
+    """The gap in mm of the rule (line_cases.rule_gap) in a case, or None if no gap meets it."""
+    differences = [value(rows, case, weights, gap, "t8_max_vs_12mm") for gap in GAPS_MM]
+    return line_cases.rule_gap(GAPS_MM, differences)
 
 
 def decide(rows):
     """Apply the rule to the rows of the first case; return (weights, gap in mm) or exit."""
     first = CASES[0][0]
-    t8 = {w: value(rows, first, w, 2.0, "t8_max_vs_8mm") for w in WEIGHTS}
+    t8 = {w: value(rows, first, w, 2.0, "t8_max_vs_12mm") for w in WEIGHTS}
     chosen = min(WEIGHTS, key=t8.get)
     other = [w for w in WEIGHTS if w != chosen][0]
-    print(f"largest T8 difference, planes at 2 mm against 8 mm: {t8}; chosen: {chosen}")
+    print(f"largest T8 difference, planes at 2 mm against 12 mm: {t8}; chosen: {chosen}")
 
     steps = {w: value(rows, first, w, 2.0, "steps_until_quiet") for w in WEIGHTS}
     if steps[chosen] > STEP_RATIO_LIMIT * steps[other]:
         sys.exit(f"STOP: {chosen} needs {steps[chosen]:.0f} steps, {other} {steps[other]:.0f}")
     gap = smallest_gap(rows, first, chosen)
     if gap is None:
-        sys.exit(f"STOP: with {chosen} weights no gap up to 4 mm reaches {T8_LIMIT}")
+        sys.exit(f"STOP: with {chosen} weights no gap up to 8 mm reaches {line_cases.T8_LIMIT}")
     print(f"gap: {gap:.0f} mm")
     return chosen, gap
 
@@ -186,7 +186,7 @@ def check_source_gap(rows, chosen):
         default = line_cases.source_gap(short) / MM
         steps = {w: value(rows, case, w, REFERENCE_MM, "steps_until_quiet") for w in WEIGHTS}
         decay = line_cases.box_mode_decay(short)
-        t8 = [value(rows, case, chosen, g, "t8_max_vs_8mm") for g in (1.0, 2.0)]
+        t8 = [value(rows, case, chosen, g, "t8_max_vs_12mm") for g in (1.0, 2.0)]
         print(
             f"{case}: box modes decay at {decay:.1f} /m, a fall of {np.exp(decay * MM):.2f} per mm;"
             f" T8 falls {t8[0] / t8[1]:.2f} times from 1 to 2 mm; smallest gap {gap} mm,"

@@ -57,12 +57,18 @@ EVERYWHERE = (-np.inf, np.inf)
 # Gap g from the source to the first plane of a homogeneous line, where the source launches only
 # the line mode. Also the shortest gap of all (source_gap).
 SOURCE_TO_PLANES = 1 * MM
+# The rule of the source gap (design log, D-017 and D-025): the gap is the smallest of
+# CANDIDATE_GAPS whose planes give the Zc and corrected eps_eff of planes REFERENCE_GAP from the
+# source within T8_LIMIT at every frequency of the band (plane_position_error, rule_gap).
+CANDIDATE_GAPS = tuple(g * MM for g in (1, 2, 3, 4, 6, 8))
+REFERENCE_GAP = 12 * MM
+T8_LIMIT = 3e-4
 # On a line with more than one dielectric the source also excites box modes below their cutoff,
-# which die out along z. Measured in D-017 with weights="current", on the microstrip of
-# analysis/phase3_source_weights.py: (box_mode_decay of the box in 1/m, rounded down; the smallest
-# of 1, 2, 3, 4 mm that met T8's limit of 3e-4 in that box), the box at 10 heights first, then the
-# box at 15 heights. Only these gaps have been measured; source_gap picks no other.
-MEASURED_SOURCE_GAPS = ((1468.0, 1 * MM), (967.8, 2 * MM))
+# which die out along z. Measured with weights="current" on the microstrip of
+# analysis/phase3_source_weights.py: (box_mode_decay of the box in 1/m, rounded down; the gap of
+# the rule in that box), the boxes at 10, 15 and 20 heights in that order. Only these gaps have
+# been measured; source_gap picks no other.
+MEASURED_SOURCE_GAPS = ((1468.0, 1 * MM), (967.8, 2 * MM), (688.1, 2 * MM))
 # Top of the band over which static_limit fits a + b f^2 (test T7).
 STATIC_FIT_TOP = 4e9  # Hz
 
@@ -107,8 +113,8 @@ def source_gap(line_model):
     A homogeneous line gets SOURCE_TO_PLANES. On a line with more than one dielectric the near
     field of the source dies out at the rate box_mode_decay, so a box whose modes die out at least
     as fast as in a box of MEASURED_SOURCE_GAPS can use that box's gap. A slower box, such as the
-    microstrip in a box at 20 heights, raises: its gap has to be measured first, with
-    analysis/phase3_source_weights.py, and then given to uniform_line (design log, D-017).
+    microstrip in a box at 25 heights, raises: its gap has to be measured first, with
+    analysis/phase3_source_weights.py, and then given to uniform_line (design log, D-017, D-025).
     """
     eps_r = line_model.model.eps_r
     if np.all(eps_r == eps_r.flat[0]):
@@ -119,7 +125,7 @@ def source_gap(line_model):
             return gap
     raise ValueError(
         f"no measured source gap for box modes that decay at {decay:.0f} /m, slower than "
-        f"{MEASURED_SOURCE_GAPS[-1][0]:.0f} /m; measure it (design log, D-017) and pass gaps"
+        f"{MEASURED_SOURCE_GAPS[-1][0]:.0f} /m; measure it (design log, D-025) and pass gaps"
     )
 
 
@@ -506,6 +512,22 @@ def plane_position_error(fit, reference):
         abs(fit.zc / reference.zc - 1),
         abs(fit.eps_eff_corrected / reference.eps_eff_corrected - 1),
     )
+
+
+def rule_gap(gaps, largest_differences, limit=T8_LIMIT):
+    """The smallest gap whose largest T8 difference is at most the limit, or None if none is.
+
+    largest_differences[n] is the largest plane_position_error over the band between the planes
+    at gaps[n] and those at REFERENCE_GAP. The gaps must be in increasing order (D-025).
+    """
+    if list(gaps) != sorted(gaps):
+        raise ValueError("the gaps of the rule must be in increasing order")
+    if len(gaps) != len(largest_differences):
+        raise ValueError("the rule needs one largest difference per gap")
+    for gap, difference in zip(gaps, largest_differences, strict=True):
+        if difference <= limit:
+            return gap
+    return None
 
 
 def static_limit(frequencies, values, top=STATIC_FIT_TOP):

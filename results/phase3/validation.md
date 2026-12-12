@@ -24,52 +24,75 @@ Written by `analysis/phase3_validation.py`.
 | T9 | SL | corrected Zc, G against G/2 | 1.24e-09 | 0.0005 | pass |
 | T9 | SL | corrected eps_eff, G against G/2 | 3.61e-08 | 0.0005 | pass |
 | T9 | SL | Z_G against Z_G/2 of Laplace (report) | 0.00786 |  | report |
-| T7 | MS, box at 10 h | Zc at f = 0 against Z_G | 1.87e-06 | 0.0002 | pass |
-| T7 | MS, box at 10 h | eps_eff at f = 0 against eps_eff_G | 3.53e-06 | 0.0002 | pass |
-| T8 | MS, box at 10 h | planes from 1 mm against 8 mm, 1 to 20 GHz | 0.000135 | 0.0003 | pass |
-| T8 | MS, box at 10 h | planes from 2 mm against 8 mm, 1 to 20 GHz | 2.98e-05 | 0.0003 | pass |
+| T7 | MS, box at 10 h | Zc at f = 0 against Z_G | 1.9e-06 | 0.0002 | pass |
+| T7 | MS, box at 10 h | eps_eff at f = 0 against eps_eff_G | 3.6e-06 | 0.0002 | pass |
+| T8 | MS, box at 10 h | planes from 1 mm against 12 mm, 1 to 20 GHz | 0.000135 | 0.0003 | pass |
+| T8 | MS, box at 10 h | planes from 2 mm against 12 mm, 1 to 20 GHz | 2.98e-05 | 0.0003 | pass |
 | T7 | MS, box at 10 h | largest residual, planes at the gap | 0.0002 |  | report |
-| T7 | MS, box at 10 h | \|B/A\| in dB, planes at the gap | -79.2 |  | report |
-| B-014 | MS, box at 10 h | change of Zc, eps_eff with a record twice as long | 3.41e-07 |  | report |
+| T7 | MS, box at 10 h | \|B/A\| in dB, planes at the gap | -78.8 |  | report |
+| B-014 | MS, box at 10 h | change of Zc, eps_eff with a record twice as long | 1.11e-07 |  | report |
 | T9 | MS, box at 10 h | corrected Zc, G against G/2 | 0.00011 | 0.0005 | pass |
 | T9 | MS, box at 10 h | corrected eps_eff, G against G/2 | 0.000134 | 0.0005 | pass |
 | T10 | MS, box at 10 h | source gap in the box at 15 h, mm | 2 |  | report |
-| T10 | MS, box at 10 h | corrected Zc, box at 10 h against 15 h | 0.000463 | 0.0005 | pass |
-| T10 | MS, box at 10 h | corrected eps_eff, box at 10 h against 15 h | 0.000565 | 0.0005 | FAIL |
+| T10 | MS, box at 10 h | source gap in the box at 20 h, mm | 2 |  | report |
+| T10 | MS, boxes at 15 h and 20 h | corrected Zc, 15 h against 20 h | 0.00018 | 0.0005 | pass |
+| T10 | MS, boxes at 15 h and 20 h | corrected eps_eff, 15 h against 20 h | 0.000145 | 0.0005 | pass |
+| T10 | MS, box at 10 h | corrected Zc, 10 h against 15 h (report, B-016) | 0.000463 |  | report |
+| T10 | MS, box at 10 h | corrected eps_eff, 10 h against 15 h (report, B-016) | 0.000565 |  | report |
 | T10 | MS, box at 10 h | corrected Zc, planes from 1 mm in 10 h, 2 mm in 15 h | 0.000463 |  | report |
 | T10 | MS, box at 10 h | corrected eps_eff, planes from 1 mm in 10 h, 2 mm in 15 h | 0.000565 |  | report |
-| T10 | MS, box at 10 h | corrected Zc, planes from 1 mm in 10 h, 8 mm in 15 h | 0.000399 |  | report |
-| T10 | MS, box at 10 h | corrected eps_eff, planes from 1 mm in 10 h, 8 mm in 15 h | 0.00054 |  | report |
+| T10 | MS, box at 10 h | corrected Zc, planes from 1 mm in 10 h, 12 mm in 15 h | 0.000399 |  | report |
+| T10 | MS, box at 10 h | corrected eps_eff, planes from 1 mm in 10 h, 12 mm in 15 h | 0.00054 |  | report |
 | T10 | MS, box at 10 h | corrected Zc, planes from 2 mm in 10 h, 2 mm in 15 h | 0.000503 |  | report |
 | T10 | MS, box at 10 h | corrected eps_eff, planes from 2 mm in 10 h, 2 mm in 15 h | 0.000514 |  | report |
-| T10 | MS, box at 10 h | corrected Zc, planes from 2 mm in 10 h, 8 mm in 15 h | 0.000402 |  | report |
-| T10 | MS, box at 10 h | corrected eps_eff, planes from 2 mm in 10 h, 8 mm in 15 h | 0.000474 |  | report |
-| T10 | MS, box at 10 h | corrected Zc, planes from 8 mm in 10 h, 2 mm in 15 h | 0.000532 |  | report |
-| T10 | MS, box at 10 h | corrected eps_eff, planes from 8 mm in 10 h, 2 mm in 15 h | 0.000528 |  | report |
-| T10 | MS, box at 10 h | corrected Zc, planes from 8 mm in 10 h, 8 mm in 15 h | 0.000429 |  | report |
-| T10 | MS, box at 10 h | corrected eps_eff, planes from 8 mm in 10 h, 8 mm in 15 h | 0.000479 |  | report |
+| T10 | MS, box at 10 h | corrected Zc, planes from 2 mm in 10 h, 12 mm in 15 h | 0.000402 |  | report |
+| T10 | MS, box at 10 h | corrected eps_eff, planes from 2 mm in 10 h, 12 mm in 15 h | 0.000474 |  | report |
+| T10 | MS, box at 10 h | corrected Zc, planes from 12 mm in 10 h, 2 mm in 15 h | 0.000532 |  | report |
+| T10 | MS, box at 10 h | corrected eps_eff, planes from 12 mm in 10 h, 2 mm in 15 h | 0.000528 |  | report |
+| T10 | MS, box at 10 h | corrected Zc, planes from 12 mm in 10 h, 12 mm in 15 h | 0.000429 |  | report |
+| T10 | MS, box at 10 h | corrected eps_eff, planes from 12 mm in 10 h, 12 mm in 15 h | 0.00048 |  | report |
+| T10 | MS, boxes at 15 h and 20 h | corrected Zc, planes from 2 mm in 15 h, 2 mm in 20 h | 0.00018 |  | report |
+| T10 | MS, boxes at 15 h and 20 h | corrected eps_eff, planes from 2 mm in 15 h, 2 mm in 20 h | 0.000145 |  | report |
+| T10 | MS, boxes at 15 h and 20 h | corrected Zc, planes from 2 mm in 15 h, 12 mm in 20 h | 0.00013 |  | report |
+| T10 | MS, boxes at 15 h and 20 h | corrected eps_eff, planes from 2 mm in 15 h, 12 mm in 20 h | 0.000189 |  | report |
+| T10 | MS, boxes at 15 h and 20 h | corrected Zc, planes from 12 mm in 15 h, 2 mm in 20 h | 0.000255 |  | report |
+| T10 | MS, boxes at 15 h and 20 h | corrected eps_eff, planes from 12 mm in 15 h, 2 mm in 20 h | 0.000204 |  | report |
+| T10 | MS, boxes at 15 h and 20 h | corrected Zc, planes from 12 mm in 15 h, 12 mm in 20 h | 0.000149 |  | report |
+| T10 | MS, boxes at 15 h and 20 h | corrected eps_eff, planes from 12 mm in 15 h, 12 mm in 20 h | 0.000156 |  | report |
 | T11 | MD, box at 5 h | spacing of the planes, mm | 1.9 |  | report |
 | T11 | MD, box at 5 h | beta spacing at 1 GHz (fit_port: >= 0.1) | 0.103 |  | report |
 | T11 | MD, box at 5 h | beta spacing at 20 GHz (fit_port: <= 2.51) | 2.12 |  | report |
-| T8 | MD, box at 5 h | planes from 1 mm against 8 mm | 0.00214 |  | report |
-| T8 | MD, box at 5 h | planes from 2 mm against 8 mm | 0.000756 |  | report |
-| T8 | MD, box at 5 h | planes from 3 mm against 8 mm | 0.000273 |  | report |
-| T8 | MD, box at 5 h | planes from 4 mm against 8 mm | 0.0001 |  | report |
-| T8 | MD, box at 5 h | smallest gap of 1 to 4 mm that meets T8, mm | 3 |  | report |
+| T8 | MD, box at 5 h | planes from 1 mm against 12 mm | 0.00214 |  | report |
+| T8 | MD, box at 5 h | planes from 2 mm against 12 mm | 0.000758 |  | report |
+| T8 | MD, box at 5 h | planes from 3 mm against 12 mm | 0.000274 |  | report |
+| T8 | MD, box at 5 h | planes from 4 mm against 12 mm | 9.96e-05 |  | report |
+| T8 | MD, box at 5 h | planes from 6 mm against 12 mm | 1.32e-05 |  | report |
+| T8 | MD, box at 5 h | planes from 8 mm against 12 mm | 1.84e-06 |  | report |
+| T8 | MD, box at 5 h | smallest gap of 1 to 8 mm that meets T8, mm | 3 |  | report |
 | T11 | MD, box at 5 h | eps_eff_0 (static limit of the run) | 6.71 |  | report |
-| T11 | MD, box at 5 h | eps_eff_0 against eps_eff_G | 9.81e-06 |  | report |
-| T11 | MD, box at 5 h | rise of the formula to 20 GHz (at least the limit) | 0.0436 | 0.02 | pass |
-| T11 | MD, box at 5 h | valid frequencies cover 1 to 15 GHz | True | True | pass |
+| T11 | MD, box at 5 h | eps_eff_0 against eps_eff_G | 9.71e-06 |  | report |
+| T11 | MD, box at 5 h | rise of the formula to 20 GHz (at least the limit) | 0.0436 |  | report |
+| T11 | MD, box at 5 h | valid frequencies cover 1 to 15 GHz | True |  | report |
 | T11 | MD, box at 5 h | valid frequencies, of 77 | 77 |  | report |
-| T11 | MD, box at 5 h | max \|eps_eff / eps_eff_KJ - 1\|, valid | 0.00991 | 0.007 | FAIL |
+| T11 | MD, box at 5 h | max \|eps_eff / eps_eff_KJ - 1\|, valid (report, B-017) | 0.00991 |  | report |
 | T11 | MD, box at 10 h | spacing of the planes, mm | 1.9 |  | report |
 | T11 | MD, box at 10 h | beta spacing at 1 GHz (fit_port: >= 0.1) | 0.104 |  | report |
 | T11 | MD, box at 10 h | beta spacing at 20 GHz (fit_port: <= 2.51) | 2.13 |  | report |
-| T8 | MD, box at 10 h | planes from 1 mm against 8 mm | 0.00249 |  | report |
-| T8 | MD, box at 10 h | planes from 2 mm against 8 mm | 0.00138 |  | report |
-| T8 | MD, box at 10 h | planes from 3 mm against 8 mm | 0.000906 |  | report |
-| T8 | MD, box at 10 h | planes from 4 mm against 8 mm | 0.000711 |  | report |
-| T8 | MD, box at 10 h | smallest gap of 1 to 4 mm that meets T8 | none | a gap | FAIL |
+| T8 | MD, box at 10 h | planes from 1 mm against 12 mm | 0.0025 |  | report |
+| T8 | MD, box at 10 h | planes from 2 mm against 12 mm | 0.0015 |  | report |
+| T8 | MD, box at 10 h | planes from 3 mm against 12 mm | 0.00101 |  | report |
+| T8 | MD, box at 10 h | planes from 4 mm against 12 mm | 0.000691 |  | report |
+| T8 | MD, box at 10 h | planes from 6 mm against 12 mm | 0.000278 |  | report |
+| T8 | MD, box at 10 h | planes from 8 mm against 12 mm | 0.000149 |  | report |
+| T8 | MD, box at 10 h | smallest gap of 1 to 8 mm that meets T8, mm | 6 |  | report |
+| T11 | MD, box at 10 h | eps_eff_0 (static limit of the run) | 6.82 |  | report |
+| T11 | MD, box at 10 h | eps_eff_0 against eps_eff_G | 4.03e-05 |  | report |
+| T11 | MD, box at 10 h | rise of the formula to 20 GHz (at least the limit) | 0.0416 | 0.02 | pass |
+| T11 | MD, box at 10 h | valid frequencies cover 1 to 15 GHz | True | True | pass |
+| T11 | MD, box at 10 h | valid frequencies, of 77 | 77 |  | report |
+| T11 | MD, box at 10 h | max \|eps_eff / eps_eff_KJ - 1\|, valid | 0.00514 | 0.007 | pass |
+| T11 | MD | corrected eps_eff, 5 h against 10 h (report, not within 2e-3) | 0.00668 |  | report |
+| T11 | MD | raw eps_eff, 5 h against 10 h (report) | 0.017 |  | report |
 | T12 | PR, pair on L3 | \|Zc / Z_even - 1\| | 8.06e-08 | 0.0001 | pass |
 | T12 | PR, pair on L3 | \|eps_eff_corr / eps_eff_G - 1\|, even | 1.68e-07 | 0.0001 | pass |
 | T12 | PR, pair on L3 | Z_even of Laplace on the same grid, ohm | 80.1 |  | report |
@@ -90,13 +113,14 @@ Written by `analysis/phase3_validation.py`.
 | T6 SL lossy | float64 | 21x18x166 | 69806 | 18000 | 102.0 | 12 |
 | T9 SL G/2 | float64 | 27x26x166 | 126252 | 20000 | 145.7 | 17 |
 | all runs, with setup and fits (wall time) |  |  |  |  | 597 |  |
-| T7 T8 MS | float64 | 16x21x236 | 88638 | 24000 | 21.7 | 98 |
-| T9 MS G/2 | float64 | 22x29x166 | 115230 | 16000 | 24.6 | 75 |
-| T10 MS 15 h | float64 | 18x23x236 | 108072 | 40000 | 48.2 | 90 |
-| all runs, with setup and fits (wall time) |  |  |  |  | 97 |  |
-| T11 MD 5 h | float64 | 26x29x196 | 159570 | 52000 | 98.1 | 85 |
-| T11 MD 10 h | float64 | 34x37x196 | 262010 | 108000 | 341.0 | 83 |
-| all runs, with setup and fits (wall time) |  |  |  |  | 449 |  |
+| T7 T8 MS | float64 | 16x21x276 | 103598 | 28000 | 121.2 | 24 |
+| T9 MS G/2 | float64 | 22x29x166 | 115230 | 16000 | 54.1 | 34 |
+| T10 MS 15 h | float64 | 18x23x276 | 126312 | 48000 | 212.7 | 29 |
+| T10 MS 20 h | float64 | 20x25x276 | 151242 | 98000 | 473.7 | 31 |
+| all runs, with setup and fits (wall time) |  |  |  |  | 871 |  |
+| T11 MD 5 h | float64 | 26x29x236 | 191970 | 62000 | 434.2 | 27 |
+| T11 MD 10 h | float64 | 34x37x236 | 315210 | 110000 | 801.5 | 43 |
+| all runs, with setup and fits (wall time) |  |  |  |  | 1258 |  |
 | T12 PR even | float64 | 63x38x166 | 416832 | 18000 | 81.6 | 92 |
 | T12 PR odd | float64 | 63x38x166 | 416832 | 18000 | 82.2 | 91 |
 | T12 PR differential | float64 | 126x38x166 | 827151 | 18000 | 153.4 | 97 |

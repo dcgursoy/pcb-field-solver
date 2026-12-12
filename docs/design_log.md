@@ -685,6 +685,9 @@ with weights="field", whose T8 difference must be above 3e-3 and largest at 1 GH
 `source_gap` on the boxes at 10, 15 and 20 heights and a stripline, and the decay rates of its table against
 the boxes they were measured in.
 
+Changed by D-025: the gaps of the rule now go up to 8 mm, judged against planes at 12 mm, and a box at
+20 heights was measured.
+
 ### D-018: a device is a material or a conductor over a range of z, between ports referred to its faces (2026-12-12)
 
 A device under test needs no new mechanism. It is `FdtdModel.add_dielectric` or `add_conductor` over a range
@@ -938,8 +941,11 @@ the grid and the box, which is what T9 and T10 measure.
   T10's margin is smaller than that spread: whether it passes depends on the planes, so picking the planes
   that pass would not be a fix.
 - **Found by:** `analysis/phase3_validation.py ms`.
-- **Fix:** open, for the lead to decide on a principle, for example the far planes in both boxes or a larger
-  pair of boxes (which needs a measured source gap, D-017); the limit stays 5e-4.
+- **Fix:** the user chose on 2026-12-12 to compare the boxes at 15 h and 20 h instead (D-025), with the gap
+  of the box at 20 h measured first; the limit stays 5e-4. T10 now measures 1.8e-4 in Zc and 1.45e-4 in
+  eps_eff, and 1.3e-4 to 2.55e-4 over the four pairs of planes from 2 and 12 mm in the two boxes, so the
+  result no longer depends on the choice of planes. The box at 10 h against 15 h is still reported: 4.63e-4
+  and 5.65e-4, the same as in the first run. Closed.
 
 ### B-017: T11 could not be completed: the box at 5 h is too small, and at 10 h the gap rule finds no gap (2026-12-12)
 
@@ -954,7 +960,11 @@ the grid and the box, which is what T9 and T10 measure.
   reaches past 4 mm. The box at 5 h is close enough to the trace to change both the static eps_eff and the
   rise with frequency.
 - **Found by:** `analysis/phase3_validation.py md`.
-- **Fix:** open, for the lead to decide; the limits of T8 and T11 stay.
+- **Fix:** the user chose on 2026-12-12 to extend the rule of the gap to 6 and 8 mm, judged against planes
+  at 12 mm, and to judge T11 in the box at 10 h alone, with the box at 5 h reported (D-025); the limits of T8
+  and T11 stay. In the box at 10 h the rule now gives 6 mm (2.78e-4), and eps_eff differs from Kirschning
+  and Jansen by up to 0.514 %, within the 0.7 %. In the box at 5 h it gives 3 mm again (2.74e-4), with
+  0.991 %, now a report row. Closed.
 
 ### V-008: the validation of Phase 3 at full size, first run (2026-12-12)
 
@@ -974,21 +984,79 @@ and PR with a third of its copper, both with the growth of D-024.
 | T5; T5b | S against the chain; against ideal junctions | 3.75e-8; 2.53e-4 | 1e-4; 2e-3 |
 | T5c | \|S12 - S21\|; \|\|S11\|^2 + \|S21\|^2 - 1\| | 5.43e-10; 2.78e-8 | 1e-4 |
 | T6 | gamma; Zc, record cut at a tenth of the limit (B-015) | 5.41e-10; 5.31e-10 | 1e-8 |
-| T7 | MS at f = 0 against Laplace, Zc; eps_eff | 1.87e-6; 3.53e-6 | 2e-4 |
-| T8 | MS, planes from 1 mm; from 2 mm, against 8 mm | 1.35e-4; 2.98e-5 | 3e-4 |
+| T7 | MS at f = 0 against Laplace, Zc; eps_eff | 1.90e-6; 3.60e-6 | 2e-4 |
+| T8 | MS, planes from 1 mm; from 2 mm, against 12 mm (D-025) | 1.35e-4; 2.98e-5 | 3e-4 |
 | T9 | SL, G against G/2, Zc; eps_eff | 1.24e-9; 3.61e-8 | 5e-4 |
 | T9 | MS, G against G/2, Zc; eps_eff | 1.1e-4; 1.34e-4 | 5e-4 |
-| T10 | MS, 10 h against 15 h, Zc; eps_eff | 4.63e-4; **5.65e-4 (B-016)** | 5e-4 |
-| T11 | MD at 5 h against Kirschning and Jansen; at 10 h | **0.991 %; no gap (B-017)** | 0.7 % |
+| T10 | MS, 15 h against 20 h, Zc; eps_eff (D-025) | 1.8e-4; 1.45e-4 | 5e-4 |
+| T11 | MD at 10 h, gap 6 mm, against Kirschning and Jansen (D-025) | 0.514 % | 0.7 % |
 | T12 | PR, Zc against Z_even and Z_odd; eps_eff | 8.06e-8; 1.68e-7 in both modes | 1e-4 |
 | T12 | Zdiff against 2 Zc of the odd half model | 1.34e-14 | 1e-6 |
 
-T10 and T11 are open (B-016, B-017). T6 missed at first (2.37e-8 and 2.88e-8) and passes since the fix of B-015. The other tests pass. The measures that are only reported: the
-microstrip's largest residual 2.0e-4 and \|B/A\| -79.2 dB, and the change of Zc and eps_eff when the run is
-continued to twice its length, 6.31e-8 on SL and 3.41e-7 on MS. The section of T5 reflects up to \|S11\| = 0.312.
+All tests pass. Three missed in the first run: T6 (2.37e-8 and 2.88e-8), which passes since the fix of
+B-015; T10 between the boxes at 10 h and 15 h (5.65e-4 in eps_eff, B-016); and T11, whose rule found no gap
+in the box at 10 h (B-017). T10 and T11 pass since the user's changes of D-025, with the limits unchanged;
+MS and MD were run again for them. The measures that are only reported: the microstrip's largest residual
+2.0e-4 and \|B/A\| -78.8 dB, and the change of Zc and eps_eff when the run is continued to twice its length,
+6.31e-8 on SL and 1.11e-7 on MS; the box at 10 h against 15 h, 4.63e-4 in Zc and 5.65e-4 in eps_eff; MD in
+the box at 5 h, gap 3 mm, 0.991 % from Kirschning and Jansen; and the corrected eps_eff of MD at 5 h against
+10 h, 6.68e-3. The section of T5 reflects up to \|S11\| = 0.312.
 
 **Run time.** The groups wrote their wall times with setup and fits to `results/phase3/validation_*_runs.csv`:
 MS 97 s, MD 449 s and PR 319 s, at 75 to 98 Mcell/s in double precision. SL was run again for B-015 while
 the laptop ran on battery, which slows its processor: 597 s, at 12 to 40 Mcell/s, against 162 s and 80 to
 110 Mcell/s (142 in single precision) in the first run. The results do not depend on the speed: T6 came out
-the same in two runs at different speeds. The times are only a record; Phase 5 measures speed.
+the same in two runs at different speeds. MS and MD were run again for D-025 on battery as well: MS 871 s
+and MD 1258 s, at 24 to 43 Mcell/s, with longer lines and a box at 20 h. The times are only a record; Phase
+5 measures speed.
+
+### D-025: the source gap is judged against planes at 12 mm, T10 compares boxes at 15 h and 20 h, and T11 is judged at 10 h (2026-12-12)
+
+The user chose these changes on 2026-12-12, after seeing the first run of the validation (V-008, B-016,
+B-017). The limits of T8, T10 and T11 are unchanged.
+
+- **The rule of the gap, for every box.** The candidate gaps are 1, 2, 3, 4, 6 and 8 mm
+  (`line_cases.CANDIDATE_GAPS`). Each is judged by T8, at most 3e-4 at every frequency from 1 to 20 GHz,
+  against planes that start 12 mm from the source instead of 8 mm (`line_cases.REFERENCE_GAP`). The gap
+  is the smallest that passes (`line_cases.rule_gap`). The reference is 12 mm everywhere: in
+  `analysis/phase3_source_weights.py` and in the cases MS and MD of the validation. `uniform_line_model`
+  makes a line long enough for its farthest port, so the planes at 12 mm and the planes of the fit fit in.
+- **The gaps of D-017, measured again against 12 mm,** with weights="current" on the microstrip of D-017
+  (`results/phase3/source_weights.csv`, largest difference over 1 to 20 GHz):
+
+| Gap | box at 10 h | box at 15 h | box at 20 h |
+|---|---|---|---|
+| 1 mm | 1.4e-4 | 3.02e-4 | 3.97e-4 |
+| 2 mm | 3.12e-5 | 1.11e-4 | 1.91e-4 |
+| 3 mm | 7.01e-6 | 4.15e-5 | 9.42e-5 |
+| 4 mm | 1.58e-6 | 1.56e-5 | 4.69e-5 |
+| 6 mm | 8e-8 | 2.27e-6 | 1.18e-5 |
+| 8 mm | 4.09e-9 | 4.31e-7 | 3.15e-6 |
+
+- **The gaps do not change:** 1 mm at 10 h and 2 mm at 15 h. The box at 20 h, measured for T10, also gets
+  2 mm, and is the third row of `MEASURED_SOURCE_GAPS`: its box modes decay at 688.2 /m, a fall of 1.99
+  times per mm, and T8 falls 2.08 times from 1 to 2 mm. weights="current" stays the choice: planes from
+  2 mm differ by 3.12e-5, against 1.28e-3 with "field". On the grid of the validation the box at 10 h gives
+  1.38e-4 at 1 mm.
+- **Steps.** "current" needs as many steps as "field" in the box at 10 h, where the weights are chosen, but
+  3.2 times as many at 15 h (32000 against 10000) and 4.43 times at 20 h (62000 against 14000). The rule's
+  limit of 3 applies to the box where the weights are chosen; the larger boxes are reported. Continuing the
+  run at 20 h to twice its length changes Zc and eps_eff by up to 3.92e-6. The script printed 1030 s for its eight
+  runs, on battery, which slows the laptop.
+- **T10 compares the boxes at 15 h and 20 h,** with planes from the gap of each, 2 mm in both: 1.8e-4 in Zc
+  and 1.45e-4 in eps_eff. The box at 10 h against 15 h stays in the record as report rows: it shows what the
+  box at 10 h does to the dispersion (B-016). The comparisons with the other planes of each box are reported
+  too.
+- **The board's microstrips are run in a box of at least 15 h** (`phase3_board.py`, commit 15): in the box
+  at 10 h the corrected eps_eff moves by 5.65e-4 against 15 h, more than T10 allows.
+- **T11 is judged in the box at 10 h** with the gap of the extended rule. Against planes at 12 mm, MD at 10 h
+  gives 2.5e-3 from 1 mm, 1.5e-3, 1.01e-3, 6.91e-4, 2.78e-4 from 6 mm and 1.49e-4 from 8 mm, so the gap is
+  6 mm (`results/phase3/validation_md.csv`). eps_eff then differs from Kirschning and Jansen by up to
+  0.514 %, within 0.7 %. The formula rises 4.16 % to 20 GHz, all 77 frequencies are valid, and the static
+  limit of the run is 6.82, within 4.03e-5 of Laplace on the same grid.
+- **The box at 5 h is a report row:** it changes eps_eff itself (B-017). Its gap by the same rule is 3 mm,
+  and it differs from the formula by 0.991 %. The two boxes differ by 6.68e-3 in corrected eps_eff, which
+  the plan would have called "inconclusive"; with the box at 5 h reported, that comparison is reported too.
+- **The reference is not free of the near field either.** At 10 h the planes from 8 mm still differ from
+  those from 12 mm by 1.49e-4 on MD. The rule only compares planes with the reference, so this part is not
+  measured; T8 allows 3e-4.

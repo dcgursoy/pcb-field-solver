@@ -20,7 +20,7 @@ FREQUENCIES = np.arange(1, 20.001, 0.25) * 1e9  # the band of Phase 3
 STRIPLINE = stripline(0.2 * MM, 0.6 * MM, 0.035 * MM, 4.2, margin=3)  # case SL of the design
 # Case MS of the design, with the width of analysis/phase3_source_weights.py
 MICROSTRIP = microstrip(0.15 * MM, 0.092 * MM, 0.070 * MM, 4.2, margin=10, walls="ground")
-FAR = 8 * MM  # gap from the source to planes that the near field of the source no longer reaches
+FAR = line_cases.REFERENCE_GAP  # 12 mm: planes the near field of the source no longer reaches
 FINEST = 0.04 * MM  # half the cells of the validation, which uses 0.02 mm
 CAP = 30000  # steps, well above the stop of the run below
 
@@ -85,7 +85,7 @@ def test_uniform_microstrip_static_limit_and_plane_position(cuda_module):
 
     T7: at low frequencies the line tends to the static one, so a + b f^2 fitted from 1 to 4 GHz
     must give at f = 0 the Zc and eps_eff of Laplace on the same grid. T8: planes that start the
-    default gap after the source must give the Zc and corrected eps_eff of planes 8 mm after it, at
+    default gap after the source must give the Zc and corrected eps_eff of planes 12 mm after it, at
     every frequency of the band, 1 GHz included. A small residual alone would not show this (D-013).
 
     Measured: T7 2.0e-6 (Zc) and 3.8e-6 (eps_eff); the limit 1e-5 is 20 times tighter than T7's.
@@ -116,7 +116,7 @@ def test_uniform_microstrip_static_limit_and_plane_position(cuda_module):
 def test_field_weights_leave_a_near_field_on_a_microstrip(cuda_module):
     """With w = E of the static field with the dielectric, 1 mm from the source is too close.
 
-    The reason the default is weights="current" (design log, D-017). The difference to planes 8 mm
+    The reason the default is weights="current" (design log, D-017). The difference to planes 12 mm
     away is largest at the bottom of the band, 6.4e-3 at 1 GHz, 20 times T8's limit. This also
     shows that the T8 measure sees a near field that the residuals of the fit (below 1e-3) do not.
     """
@@ -128,6 +128,23 @@ def test_field_weights_leave_a_near_field_on_a_microstrip(cuda_module):
     assert np.max(difference) > 3e-3
     assert np.argmax(difference) == 0
     assert all(fit.valid.all() for fit in run.fits)
+
+
+def test_rule_gap_takes_the_smallest_gap_that_meets_the_limit():
+    """The rule of D-025: the first gap, in increasing order, at or below T8's limit."""
+    gaps = line_cases.CANDIDATE_GAPS
+    assert gaps == (1 * MM, 2 * MM, 3 * MM, 4 * MM, 6 * MM, 8 * MM)
+    assert line_cases.REFERENCE_GAP == 12 * MM > max(gaps)
+    limit = line_cases.T8_LIMIT
+    assert line_cases.rule_gap(gaps, [9e-4, 5e-4, 3e-4, 1e-4, 5e-5, 1e-5]) == 3 * MM
+    assert line_cases.rule_gap(gaps, [9e-4, 5e-4, 4e-4, 3.1e-4, 2e-4, 1e-4]) == 6 * MM
+    # a later gap that dips below the limit does not stop the search at an earlier one
+    assert line_cases.rule_gap(gaps, [9e-4, 2e-4, 4e-4, 1e-4, 1e-4, 1e-4]) == 2 * MM
+    assert line_cases.rule_gap(gaps, [limit * 1.01] * 6) is None
+    with pytest.raises(ValueError, match="increasing"):
+        line_cases.rule_gap(gaps[::-1], [1e-5] * 6)
+    with pytest.raises(ValueError, match="one largest difference per gap"):
+        line_cases.rule_gap(gaps, [1e-5] * 5)
 
 
 def test_plane_position_error_is_the_larger_of_zc_and_eps_eff():
@@ -263,12 +280,12 @@ def test_a_given_plane_spacing_replaces_the_chosen_one():
 def test_measured_source_gaps_belong_to_the_boxes_of_d017():
     """The decay rates of MEASURED_SOURCE_GAPS are those of the boxes they were measured in.
 
-    The microstrip of analysis/phase3_source_weights.py at 10 and 15 heights, rounded down to
-    0.1 /m, so that each box gets its own gap. The gaps are the smallest that met T8 there
-    (results/phase3/source_weights.csv): 1 mm and 2 mm.
+    The microstrip of analysis/phase3_source_weights.py at 10, 15 and 20 heights, rounded down to
+    0.1 /m, so that each box gets its own gap. The gaps are those of the rule there, against planes
+    at 12 mm (results/phase3/source_weights.csv, D-025): 1, 2 and 2 mm.
     """
     for (rate, gap), margin, expected in zip(
-        line_cases.MEASURED_SOURCE_GAPS, (10, 15), (1 * MM, 2 * MM), strict=True
+        line_cases.MEASURED_SOURCE_GAPS, (10, 15, 20), (1 * MM, 2 * MM, 2 * MM), strict=True
     ):
         decay = line_cases.box_mode_decay(short_model(measured_microstrip(margin)))
         assert rate <= decay < rate + 0.1
@@ -276,7 +293,7 @@ def test_measured_source_gaps_belong_to_the_boxes_of_d017():
 
 
 def test_source_gap_uses_only_measured_gaps():
-    """1 mm on a homogeneous line and in the box of D-017, 2 mm at 15 heights, none at 20.
+    """1 mm on a homogeneous line and in the box of D-017, 2 mm at 15 and 20 heights, none at 25.
 
     A model in the 15 h box (test T10) must not get the 1 mm of the 10 h box: there 1 mm leaves
     3.02e-4, above T8's limit. Without gaps, uniform_line_model uses source_gap.
@@ -284,8 +301,18 @@ def test_source_gap_uses_only_measured_gaps():
     assert line_cases.source_gap(short_model(STRIPLINE)) == line_cases.SOURCE_TO_PLANES
     assert line_cases.source_gap(short_model(measured_microstrip(10))) == 1 * MM
     assert line_cases.source_gap(short_model(measured_microstrip(15))) == 2 * MM
+    assert line_cases.source_gap(short_model(measured_microstrip(20))) == 2 * MM
+    # 25 heights needs a slower growth of the cells than make_grid's 1.2 to be accepted
+    box_25 = line3d.extrude(
+        measured_microstrip(25),
+        21,
+        finest=FINEST,
+        f_max=FREQUENCIES[-1],
+        symmetry="even",
+        growth=1.08,
+    )
     with pytest.raises(ValueError, match="no measured source gap"):
-        line_cases.source_gap(short_model(measured_microstrip(20)))
+        line_cases.source_gap(box_25)
 
     _, (port,) = line_cases.uniform_line_model(measured_microstrip(15), FREQUENCIES, finest=FINEST)
     source = line_cases.PML_CELLS + line_cases.GAP_CELLS
