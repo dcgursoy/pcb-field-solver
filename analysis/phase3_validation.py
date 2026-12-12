@@ -274,7 +274,15 @@ def stripline_group():
     group.per_frequency("t5_chain_s21", abs(chain[:, 1, 0]))
 
     lossy = line_cases.uniform_line(
-        group.solver("T6 SL lossy"), SL, FREQUENCIES, finest=G, cap=CAP, conductivity=SIGMA
+        group.solver("T6 SL lossy"),
+        SL,
+        FREQUENCIES,
+        finest=G,
+        cap=CAP,
+        conductivity=SIGMA,
+        # The record is cut when every probe is below `quiet` of its peak. The default of 1e-6 is
+        # ten times below the other limits; T6's 1e-8 needs a tenth of its own (B-015).
+        quiet=LIMITS["T6"] / 10,
     )
     gamma, zc = line_cases.lossy_line_reference(lossy.line_model, FREQUENCIES)
     (lossy_fit,) = lossy.fits
@@ -282,6 +290,7 @@ def stripline_group():
         "T6", case, "|gamma / gamma_ref - 1|", largest(lossy_fit.gamma / gamma - 1), LIMITS["T6"]
     )
     group.check("T6", case, "|Zc / Zc_ref - 1|", largest(lossy_fit.zc / zc - 1), LIMITS["T6"])
+    group.check("T6", case, "steps of the run, quiet at a tenth of the limit", lossy.steps)
 
     fine = line_cases.uniform_line(
         group.solver("T9 SL G/2"), SL, FREQUENCIES, finest=G / 2, cap=CAP

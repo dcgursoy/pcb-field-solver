@@ -18,8 +18,9 @@ Written by `analysis/phase3_validation.py`.
 | T5c | SL | \|\|S11\|^2 + \|S21\|^2 - 1\| | 2.78e-08 | 0.0001 | pass |
 | T5 | SL | largest \|S11\| (the section reflects) | 0.312 |  | report |
 | T5 | SL | largest residual of the four fits | 4.95e-08 |  | report |
-| T6 | SL | \|gamma / gamma_ref - 1\| | 2.37e-08 | 1e-08 | FAIL |
-| T6 | SL | \|Zc / Zc_ref - 1\| | 2.88e-08 | 1e-08 | FAIL |
+| T6 | SL | \|gamma / gamma_ref - 1\| | 5.41e-10 | 1e-08 | pass |
+| T6 | SL | \|Zc / Zc_ref - 1\| | 5.31e-10 | 1e-08 | pass |
+| T6 | SL | steps of the run, quiet at a tenth of the limit | 1.8e+04 |  | report |
 | T9 | SL | corrected Zc, G against G/2 | 1.24e-09 | 0.0005 | pass |
 | T9 | SL | corrected eps_eff, G against G/2 | 3.61e-08 | 0.0005 | pass |
 | T9 | SL | Z_G against Z_G/2 of Laplace (report) | 0.00786 |  | report |
@@ -81,14 +82,14 @@ Written by `analysis/phase3_validation.py`.
 
 | Run | Precision | Cells | Points | Steps | Solver time (s) | Mcell/s |
 |---|---|---|---|---|---|---|
-| T1 SL | float64 | 21x18x166 | 69806 | 20000 | 13.4 | 104 |
-| T2 SL | float32 | 21x18x166 | 69806 | 10000 | 4.9 | 142 |
-| T4 SL short | float64 | 21x18x171 | 71896 | 16000 | 13.5 | 85 |
-| T5 SL section | float64 | 21x18x402 | 168454 | 22000 | 41.9 | 89 |
-| T5 SL section | float64 | 21x18x402 | 168454 | 22000 | 44.6 | 83 |
-| T6 SL lossy | float64 | 21x18x166 | 69806 | 14000 | 8.9 | 110 |
-| T9 SL G/2 | float64 | 27x26x166 | 126252 | 20000 | 31.8 | 80 |
-| all runs, with setup and fits (wall time) |  |  |  |  | 162 |  |
+| T1 SL | float64 | 21x18x166 | 69806 | 20000 | 48.0 | 29 |
+| T2 SL | float32 | 21x18x166 | 69806 | 10000 | 28.7 | 24 |
+| T4 SL short | float64 | 21x18x171 | 71896 | 16000 | 39.2 | 29 |
+| T5 SL section | float64 | 21x18x402 | 168454 | 22000 | 91.7 | 40 |
+| T5 SL section | float64 | 21x18x402 | 168454 | 22000 | 137.3 | 27 |
+| T6 SL lossy | float64 | 21x18x166 | 69806 | 18000 | 102.0 | 12 |
+| T9 SL G/2 | float64 | 27x26x166 | 126252 | 20000 | 145.7 | 17 |
+| all runs, with setup and fits (wall time) |  |  |  |  | 597 |  |
 | T7 T8 MS | float64 | 16x21x236 | 88638 | 24000 | 21.7 | 98 |
 | T9 MS G/2 | float64 | 22x29x166 | 115230 | 16000 | 24.6 | 75 |
 | T10 MS 15 h | float64 | 18x23x236 | 108072 | 40000 | 48.2 | 90 |

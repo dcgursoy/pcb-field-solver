@@ -227,6 +227,7 @@ def uniform_line(
     conductivity=0.0,
     growth=1.2,
     spacing=None,
+    quiet=1e-6,
 ):
     """Waves on a uniform line with a single trace, from a source at one end.
 
@@ -234,7 +235,8 @@ def uniform_line(
     There is one port per gap, its planes starting that gap after the source, or without gaps one
     port at source_gap (uniform_line_model). With a conductivity the line is lossy; its exact
     gamma and Zc are those of lossy_line_reference.
-    The run stops when the probes are quiet, after at most `cap` steps (line3d.run_until_quiet).
+    The run stops when the probes are quiet, after at most `cap` steps (line3d.run_until_quiet);
+    a test whose limit is near `quiet` must pass a smaller one (design log, B-015).
     """
     line_model, ports = uniform_line_model(
         section,
@@ -248,7 +250,7 @@ def uniform_line(
         spacing=spacing,
     )
     solver = make_solver(line_model.model)
-    steps = line3d.run_until_quiet(solver, line_model, cap=cap)
+    steps = line3d.run_until_quiet(solver, line_model, cap=cap, quiet=quiet)
     fits = tuple(fit_line(solver, line_model, port, frequencies) for port in ports)
     return LineRun(line_model, ports, solver, fits, steps)
 

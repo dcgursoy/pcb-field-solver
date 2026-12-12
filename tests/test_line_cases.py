@@ -298,6 +298,24 @@ def test_a_run_that_is_not_quiet_at_the_cap_raises(cuda_module):
         line_cases.uniform_line(cpu_float64, STRIPLINE, FREQUENCIES, finest=FINEST, cap=2000)
 
 
+def test_uniform_line_passes_quiet_to_the_run(monkeypatch):
+    """A test with a tight limit cuts its record at a smaller `quiet` (design log, B-015)."""
+    seen = {}
+
+    def stop_at_once(solver, line_model, *, cap, quiet):
+        seen["quiet"] = quiet
+        return 0
+
+    monkeypatch.setattr(line3d, "run_until_quiet", stop_at_once)
+    monkeypatch.setattr(line_cases, "fit_line", lambda *args: None)
+    line_cases.uniform_line(lambda model: None, STRIPLINE, FREQUENCIES, finest=FINEST, cap=CAP)
+    assert seen["quiet"] == 1e-6
+    line_cases.uniform_line(
+        lambda model: None, STRIPLINE, FREQUENCIES, finest=FINEST, cap=CAP, quiet=1e-9
+    )
+    assert seen["quiet"] == 1e-9
+
+
 def test_uniform_line_needs_a_single_trace():
     pair = stripline(0.15 * MM, 0.771 * MM, 0.035 * MM, 4.2, spacing=0.2 * MM, margin=2)
     with pytest.raises(ValueError, match="single trace"):

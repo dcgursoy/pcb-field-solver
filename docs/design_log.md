@@ -917,9 +917,11 @@ the grid and the box, which is what T9 and T10 measure.
   same effect below its limit: continuing it changes Zc and eps_eff by 6.31e-8
   (`results/phase3/validation_sl.csv`).
 - **Found by:** `analysis/phase3_validation.py sl`.
-- **Fix:** open, for the lead to decide; the limit stays 1e-8. The fix acts on the threshold or the length
-  of the record, for example a smaller `quiet` for the tests at 1e-8, or always continuing to twice the
-  length as `twice_as_long` does. A chunk of fixed length in time would not help.
+- **Fix:** the record is cut at a `quiet` at least ten times below the limit of the test. The default of
+  1e-6 meets this for every other limit (the smallest, T1's residual, is 1e-5); T6 now passes
+  `quiet` = 1e-9, a tenth of its 1e-8, through `uniform_line` (`tests/test_line_cases.py` checks that it is
+  passed on). The limit stays 1e-8. The run of T6 then stops after 18000 steps instead of 14000, and T6
+  measures 5.41e-10 in gamma and 5.31e-10 in Zc (`results/phase3/validation_sl.csv`). Closed.
 
 ### B-016: T10 missed its limit in eps_eff: the box at 10 h changes the dispersion of the microstrip (2026-12-12)
 
@@ -971,7 +973,7 @@ and PR with a third of its copper, both with the growth of D-024.
 | T4 | \|\|Gamma\| - 1\|; angle from 180 degrees | 2.8e-9; 2.51e-7 degrees | 1e-3; 0.1 degrees |
 | T5; T5b | S against the chain; against ideal junctions | 3.75e-8; 2.53e-4 | 1e-4; 2e-3 |
 | T5c | \|S12 - S21\|; \|\|S11\|^2 + \|S21\|^2 - 1\| | 5.43e-10; 2.78e-8 | 1e-4 |
-| T6 | gamma; Zc | **2.37e-8; 2.88e-8 (B-015)** | 1e-8 |
+| T6 | gamma; Zc, record cut at a tenth of the limit (B-015) | 5.41e-10; 5.31e-10 | 1e-8 |
 | T7 | MS at f = 0 against Laplace, Zc; eps_eff | 1.87e-6; 3.53e-6 | 2e-4 |
 | T8 | MS, planes from 1 mm; from 2 mm, against 8 mm | 1.35e-4; 2.98e-5 | 3e-4 |
 | T9 | SL, G against G/2, Zc; eps_eff | 1.24e-9; 3.61e-8 | 5e-4 |
@@ -981,9 +983,12 @@ and PR with a third of its copper, both with the growth of D-024.
 | T12 | PR, Zc against Z_even and Z_odd; eps_eff | 8.06e-8; 1.68e-7 in both modes | 1e-4 |
 | T12 | Zdiff against 2 Zc of the odd half model | 1.34e-14 | 1e-6 |
 
-T6, T10 and T11 are open (B-015 to B-017). The other tests pass. The measures that are only reported: the
+T10 and T11 are open (B-016, B-017). T6 missed at first (2.37e-8 and 2.88e-8) and passes since the fix of B-015. The other tests pass. The measures that are only reported: the
 microstrip's largest residual 2.0e-4 and \|B/A\| -79.2 dB, and the change of Zc and eps_eff when the run is
 continued to twice its length, 6.31e-8 on SL and 3.41e-7 on MS. The section of T5 reflects up to \|S11\| = 0.312.
 
-**Run time.** The 15 runs took 1027 s of wall time with setup and fits: SL 162 s, MS 97 s, MD 449 s and PR
-319 s. The solver ran at 75 to 110 Mcell/s in double precision and at 142 Mcell/s in single precision.
+**Run time.** The groups wrote their wall times with setup and fits to `results/phase3/validation_*_runs.csv`:
+MS 97 s, MD 449 s and PR 319 s, at 75 to 98 Mcell/s in double precision. SL was run again for B-015 while
+the laptop ran on battery, which slows its processor: 597 s, at 12 to 40 Mcell/s, against 162 s and 80 to
+110 Mcell/s (142 in single precision) in the first run. The results do not depend on the speed: T6 came out
+the same in two runs at different speeds. The times are only a record; Phase 5 measures speed.

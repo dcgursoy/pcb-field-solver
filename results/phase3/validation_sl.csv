@@ -15,8 +15,9 @@ T5c,SL,|S12 - S21|,5.43e-10,0.0001,pass
 T5c,SL,||S11|^2 + |S21|^2 - 1|,2.78e-08,0.0001,pass
 T5,SL,largest |S11| (the section reflects),0.312,,report
 T5,SL,largest residual of the four fits,4.95e-08,,report
-T6,SL,|gamma / gamma_ref - 1|,2.37e-08,1e-08,FAIL
-T6,SL,|Zc / Zc_ref - 1|,2.88e-08,1e-08,FAIL
+T6,SL,|gamma / gamma_ref - 1|,5.41e-10,1e-08,pass
+T6,SL,|Zc / Zc_ref - 1|,5.31e-10,1e-08,pass
+T6,SL,"steps of the run, quiet at a tenth of the limit",1.8e+04,,report
 T9,SL,"corrected Zc, G against G/2",1.24e-09,0.0005,pass
 T9,SL,"corrected eps_eff, G against G/2",3.61e-08,0.0005,pass
 T9,SL,Z_G against Z_G/2 of Laplace (report),0.00786,,report
