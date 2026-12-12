@@ -8,9 +8,11 @@ microstrip or to the distance b between the ground planes of a stripline.
 
 from math import cosh, exp, log, pi, sqrt, tanh
 
+import numpy as np
 from scipy.special import ellipk, ellipkm1
 
 ETA0 = 376.730313412  # wave impedance of free space in ohm (CODATA 2022)
+C0 = 299792458.0  # speed of light in m/s
 
 
 # C / eps of a square conductor centered in a square shield of twice its side length. Exact
@@ -112,3 +114,29 @@ def coupled_microstrip_kirschning_jansen(w, s, eps_r):
     z_even = z_air / sqrt(eps_even) / (1 - z_air / ETA0 * q4)
     z_odd = z_air / sqrt(eps_odd) / (1 - z_air / ETA0 * q10)
     return (z_even, eps_even), (z_odd, eps_odd)
+
+
+def microstrip_dispersion_kirschning_jansen(w, eps_r, eps_eff_0, f_h):
+    """eps_eff of a microstrip of zero thickness at a frequency (Kirschning and Jansen 1982).
+
+    eps_eff_0 is the value at low frequency, which the formula takes as given. f_h is the frequency
+    times the height of the dielectric, in Hz m; it may be an array. The authors' fit is in f h in
+    GHz cm; this is the form in GHz mm of the Qucs documentation. Outside the range quoted for it
+    there (D-019), 0.1 <= w <= 100, 1 <= eps_r <= 20 and h / lambda_0 <= 0.13, it raises ValueError.
+    """
+    f_h = np.asarray(f_h, dtype=float)
+    if not 0.1 <= w <= 100 or not 1 <= eps_r <= 20:
+        raise ValueError(f"w = {w} or eps_r = {eps_r} is outside the range of the formula")
+    if not 1 <= eps_eff_0 <= eps_r:
+        raise ValueError(f"eps_eff_0 = {eps_eff_0} is not between 1 and eps_r = {eps_r}")
+    # f h / c is h / lambda_0. The allowed range is tested, so that a NaN, which fails every
+    # comparison, raises too.
+    if not np.all((f_h >= 0) & (f_h / C0 <= 0.13)):
+        raise ValueError("h / lambda_0 is outside 0 to 0.13, the range of the formula")
+    u, fn = w, f_h * 1e-6  # fn in GHz mm
+    p1 = 0.27488 + (0.6315 + 0.525 / (1 + 0.0157 * fn) ** 20) * u - 0.065683 * np.exp(-8.7513 * u)
+    p2 = 0.33622 * (1 - np.exp(-0.03442 * eps_r))
+    p3 = 0.0363 * np.exp(-4.6 * u) * (1 - np.exp(-((fn / 38.7) ** 4.97)))
+    p4 = 1 + 2.751 * (1 - np.exp(-((eps_r / 15.916) ** 8)))
+    p = p1 * p2 * ((0.1844 + p3 * p4) * fn) ** 1.5763
+    return eps_r - (eps_r - eps_eff_0) / (1 + p)

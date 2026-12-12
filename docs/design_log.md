@@ -155,6 +155,7 @@ Three ways to get more out of the same three grids were compared on eight lines
 | the same, thickness correction | thick microstrip | none found | |
 | Kirschning and Jansen 1984, low-frequency part | thin microstrip pair | 0.6 % for Z0 | [Qucs documentation](https://qucs.sourceforge.net/tech/node77.html) |
 | | | 0.7 % for eps_even, 0.5 % for eps_odd | [wcalc source code](https://github.com/dmcmahill/wcalc/blob/master/libwcalc/coupled_microstrip.c) |
+| Kirschning and Jansen 1982 (Phase 3, D-019) | eps_eff of a thin microstrip against frequency | 0.6 % | [Qucs documentation](https://qucs.sourceforge.net/tech/node75.html) |
 
 For Z0 of a microstrip with a dielectric, the limit is 0.13 %. It follows from Z0 = Z_air / sqrt(eps_eff):
 0.03 % for Z_air plus half of 0.2 % for eps_eff.
@@ -746,3 +747,36 @@ layers lossless the run is quiet after 12000 steps (15 s with the setup), and ga
 and 5.0e-9. The step from a lossy to a lossless dielectric at the front of each layer reflects (|B/A| up to
 -27 dB); the fit of the port removes that wave, and T6 does not limit it. Without the cos(omega dt / 2) of
 `lossy_permittivity` the same run is off by 2.3e-8, so T6 is held to 1e-8 rather than the validation's 1e-4.
+
+### D-019: the dispersion of a microstrip from Kirschning and Jansen 1982, read in three sources (2026-12-12)
+
+T11 compares eps_eff(f) of a microstrip from the FDTD with the formula of M. Kirschning and R. H. Jansen,
+"Accurate model for effective dielectric constant of microstrip with validity up to millimetre-wave
+frequencies", Electronics Letters 18 (6), pp. 272-273, 1982
+(`formulas.microstrip_dispersion_kirschning_jansen`). The paper itself was not read. As in D-008, the formula
+was read in secondary sources:
+
+- the [Qucs documentation](https://qucs.sourceforge.net/tech/node75.html), equations 11.26 to 11.32, with f h
+  in GHz mm. This is the form in the code, and the only source of the range and the error below;
+- the [wcalc source code](https://github.com/dmcmahill/wcalc/blob/master/libwcalc/microstrip.c), which cites
+  the paper and keeps its f h in GHz cm. The three constants that multiply or divide f h are therefore
+  0.157, 3.87 and 10 instead of 0.0157, 38.7 and 1, and the result is written as
+  (eps_eff_0 + eps_r P) / (1 + P), which is the same;
+- the [scikit-rf source code](https://github.com/scikit-rf/scikit-rf/blob/master/skrf/media/mline.py)
+  (`kirsching_er`), in GHz mm. It refers to the unit of Qucs, so it may not be independent of it; Qucs and
+  wcalc are.
+
+All coefficients agree between the three sources once the unit is converted, and with the transcription in the
+plan of Phase 3. The code was written from Qucs. The values in `tests/test_formulas.py` come from two further
+transcriptions, one from wcalc and one from scikit-rf, made apart from the code; they agree with each other to
+2.2e-16 and with the code to 1e-12 at seven points. These include w / h = 0.1 and 100, eps_r = 20,
+h / lambda_0 = 0.12 and f h = 36 GHz mm, where the frequency terms of P1 and P3 matter.
+
+- **Range and error.** Qucs quotes an error below 0.6 % for 0.1 <= w / h <= 100, 1 <= eps_r <= 20 and
+  h / lambda_0 <= 0.13. The function raises ValueError outside that range, and if eps_eff_0 is not between 1
+  and eps_r.
+- **eps_eff_0 is an input.** T11 gives it the static value of the FDTD on its own line, fitted as in T7
+  (a + b f^2 over 1 to 4 GHz), so the comparison tests only the rise with frequency, not the static solution.
+- **T11 has something to measure.** For its case, eps_r 10.2, h 0.254 mm and w = h, the formula rises by
+  4.1 % from eps_eff_0 = 6.83 (Hammerstad and Jensen) to 20 GHz, above the 2 % that T11 requires
+  (`test_the_dispersion_of_the_md_case_is_large_enough_for_t11`). 20 GHz is h / lambda_0 = 0.017.
