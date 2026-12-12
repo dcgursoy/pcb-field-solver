@@ -22,9 +22,14 @@ static pattern everywhere, and the chain of fdtd_theory.discrete_line is its exa
 - dielectric_section: a section of another dielectric between two ports, which gives S;
 - uniform_line with a conductivity: a lossy line.
 
+A wider piece of the trace (wide_trace_model) has no exact reference; it gives the FDTD here and
+openEMS the same discontinuity for the cross-check (design log, D-026).
+
 A model with two ports is laid out as follows, in cells of dz, and runs once with each source:
 
     layer | gap | source 1 | g | port 1 | 5 | DUT | 5 | port 2 | g | source 2 | gap | layer
+
+wide_trace_model may put the planes further from the device than these 5 cells.
 
 A symmetric pair of traces is measured one mode at a time (pair_mode): the even and the odd mode
 in half models, and the differential impedance in the full model, laid out like uniform_line.
@@ -351,6 +356,23 @@ def shorted_line(make_solver, section, frequencies, *, finest, cap, symmetry="ev
     return LineRun(line_model, (port,), solver, (fit,), steps)
 
 
+def _two_port_layout(spacing, gap, device_cells, device_gap):
+    """Planes k of a two-port model along z: (sources, before, faces, behind, cells_z).
+
+    before and behind are the planes of port 0 and port 1, and faces the planes where the device
+    starts and ends. gap is the distance from a source to the nearest plane of its port and
+    device_gap from the device to the nearest planes, both in m.
+    """
+    gap, device_gap = _cells(gap), _cells(device_gap)
+    first_source = PML_CELLS + GAP_CELLS
+    before = first_source + gap + spacing * np.arange(PLANES)
+    start = before[-1] + device_gap
+    faces = (start, start + device_cells)
+    behind = faces[1] + device_gap + spacing * np.arange(PLANES)
+    sources = (first_source, behind[-1] + gap)
+    return sources, before, faces, behind, sources[1] + GAP_CELLS + PML_CELLS
+
+
 def dielectric_section_model(
     section, frequencies, *, eps_r, length, finest, excite, symmetry="even"
 ):
@@ -361,15 +383,10 @@ def dielectric_section_model(
     over `length`, rounded to whole cells. The line must be filled with one dielectric.
     """
     short, spacing = _short_model(section, frequencies, finest, symmetry)
-    gap = _cells(source_gap(short))
-    first_source = PML_CELLS + GAP_CELLS
-    before = first_source + gap + spacing * np.arange(PLANES)
-    start = before[-1] + DEVICE_GAP_CELLS
-    faces = (start, start + _cells(length))
-    behind = faces[1] + DEVICE_GAP_CELLS + spacing * np.arange(PLANES)
-    sources = (first_source, behind[-1] + gap)
-
-    line_model = _extrude(short, sources[1] + GAP_CELLS + PML_CELLS, finest)
+    sources, before, faces, behind, cells_z = _two_port_layout(
+        spacing, source_gap(short), _cells(length), DEVICE_GAP_CELLS * line3d.DZ
+    )
+    line_model = _extrude(short, cells_z, finest)
     one_dielectric(line_model)
     z = line_model.model.lines[2]
     fill(line_model, (z[faces[0]], z[faces[1]]), eps_r)
@@ -384,6 +401,27 @@ def dielectric_section_model(
 DIRECTIONS = (1, -1)
 
 
+def two_port(make_solver, build, frequencies, *, cap, quiet=1e-6):
+    """S of a device between two ports, from one run per port (transmission.s_from_runs).
+
+    build(excite) returns (line_model, ports, faces) with the source of port `excite`. The
+    reference planes are the faces of the device, so S belongs to the device alone. It is
+    referred to the Zc of the ports.
+    """
+    runs = []
+    for excite in (0, 1):
+        line_model, ports, faces = build(excite)
+        solver = make_solver(line_model.model)
+        steps = line3d.run_until_quiet(solver, line_model, cap=cap, quiet=quiet)
+        z = line_model.model.lines[2]
+        fits = tuple(
+            fit_line(solver, line_model, port, frequencies, reference_z=z[face], direction=d)
+            for port, face, d in zip(ports, faces, DIRECTIONS, strict=True)
+        )
+        runs.append(LineRun(line_model, ports, solver, fits, steps))
+    return TwoPortRun(tuple(runs), faces, s_from_runs([run.fits for run in runs]))
+
+
 def dielectric_section(
     make_solver, section, frequencies, *, eps_r, length, finest, cap, symmetry="even"
 ):
@@ -392,9 +430,9 @@ def dielectric_section(
     The reference planes are the faces of the section, so S belongs to the section alone. It is
     referred to the Zc of the ports, which is that of the line on both sides.
     """
-    runs = []
-    for excite in (0, 1):
-        line_model, ports, faces = dielectric_section_model(
+
+    def build(excite):
+        return dielectric_section_model(
             section,
             frequencies,
             eps_r=eps_r,
@@ -403,15 +441,62 @@ def dielectric_section(
             excite=excite,
             symmetry=symmetry,
         )
-        solver = make_solver(line_model.model)
-        steps = line3d.run_until_quiet(solver, line_model, cap=cap)
-        z = line_model.model.lines[2]
-        fits = tuple(
-            fit_line(solver, line_model, port, frequencies, reference_z=z[face], direction=d)
-            for port, face, d in zip(ports, faces, DIRECTIONS, strict=True)
-        )
-        runs.append(LineRun(line_model, ports, solver, fits, steps))
-    return TwoPortRun(tuple(runs), faces, s_from_runs([run.fits for run in runs]))
+
+    return two_port(make_solver, build, frequencies, cap=cap)
+
+
+def wide_trace_model(
+    section,
+    frequencies,
+    *,
+    half_width,
+    length,
+    finest,
+    excite,
+    gap=None,
+    device_gap=DEVICE_GAP_CELLS * line3d.DZ,
+    symmetry="even",
+    growth=1.2,
+):
+    """A wider piece of the trace between two ports, with the source of port `excite`.
+
+    The device of the cross-check with openEMS (design log, D-026): over `length`, rounded to whole
+    cells, the trace reaches from -half_width to +half_width, as thick as before. Both edges must
+    lie on grid lines of the model, so that the conductor covers whole cells; take half_width
+    from the grid (wide_trace_half_width). gap is the distance from each source to its planes,
+    source_gap unless given, and device_gap that from the device to the planes, both in m.
+
+    Returns (line_model, ports, faces) like dielectric_section_model. Unlike the devices above it
+    has no exact reference: its use is to give two solvers the same discontinuity.
+    """
+    short, spacing = _short_model(section, frequencies, finest, symmetry, growth=growth)
+    if gap is None:
+        gap = source_gap(short)
+    sources, before, faces, behind, cells_z = _two_port_layout(
+        spacing, gap, _cells(length), device_gap
+    )
+    line_model = _extrude(short, cells_z, finest)
+    x = line_model.full_grid.x
+    if not np.any(np.isclose(x, half_width, rtol=0, atol=1e-6 * finest)):
+        raise ValueError("the edges of the wider trace must lie on grid lines")
+    (trace,) = section.signals
+    if half_width <= trace.x1:
+        raise ValueError("the wider trace must be wider than the trace")
+    z = line_model.model.lines[2]
+    line_model.model.add_conductor(
+        (-half_width, half_width), (trace.y0, trace.y1), (z[faces[0]], z[faces[1]])
+    )
+    line3d.add_mode_source(line_model, sources[excite])
+    ports = tuple(
+        line3d.add_port(line_model, f"port{n}", p) for n, p in enumerate((before, behind))
+    )
+    return line_model, ports, faces
+
+
+def wide_trace_half_width(line_model, half_width):
+    """The grid line of the full grid nearest to half_width, for wide_trace_model."""
+    x = line_model.full_grid.x
+    return float(x[np.argmin(abs(x - half_width))])
 
 
 def edge_permittivity(line_model):

@@ -1060,3 +1060,128 @@ B-017). The limits of T8, T10 and T11 are unchanged.
 - **The reference is not free of the near field either.** At 10 h the planes from 8 mm still differ from
   those from 12 mm by 1.49e-4 on MD. The rule only compares planes with the reference, so this part is not
   measured; T8 allows 3e-4.
+
+### D-026: the cross-check with openEMS: the same mesh, openEMS's own port, and two evaluations of its records (2026-12-12)
+
+Two cases of the example board are run on the same mesh by the C++ solver of this project and by openEMS
+v0.37.0 (D-012), an independent FDTD solver (`analysis/phase3_openems.py`):
+
+- **SL**, a 50 ohm stripline on L3, uniform. The board has only a pair on L3, so a single trace is designed as
+  the board's lines are (D-022): 0.302 mm. Its box is ground 1 b to the left and right of the trace instead of
+  Phase 1's 5 b (see below).
+- **MS**, the board's 50 ohm microstrip on L1 in the box at 15 h (D-025), with a wider piece of the trace as
+  the device: 0.283 mm wide (the grid line nearest to twice the width, `line_cases.wide_trace_half_width`) and
+  5 mm long, between two ports, one run per port (`line_cases.wide_trace_model`, `line_cases.two_port`).
+
+Our solver runs the half model in double precision with its mode source (D-016). openEMS runs the full width,
+in single precision (its default), excited by its own port.
+
+**The case** (`openems_export.case`, written as JSON). The mesh is the full mirrored grid across the line and
+the lines along z, used as they are, not smoothed. openEMS puts E on the edges of this grid and H on the grid
+through the cell centres, as our solvers do. The walls are those of `line3d.extrude`, with openEMS's
+absorbing layer `PML_10` at both ends of z; the layers, the trace and the device are boxes, the first two
+through the whole length. The probes are ours: V from the bottom of the trace to y = 0 up its middle at z_k,
+and I on a box at z_(k + 1/2) whose corners are cell centres half a cell outside the trace. openEMS snaps a
+voltage probe to the grid lines and a current probe to the cell centres and sums h around that box with our
+signs (`ProcessCurrent::CalcIntegral` in its source), so the paths are those of `line3d.add_voltage_probe`
+and `add_current_probe` over the full width (`tests/test_openems_export.py` checks the corners against the
+points of our probes). openEMS writes each sample with its time, n dt for V and (n + 1/2) dt for I, and the
+spectra are taken at these times. The probes record every step.
+
+**The runner** (`crosscheck/openems_line.py`) runs with the Python of openEMS's environment and imports only
+json, numpy and openEMS's packages (CSXCAD, openEMS). It writes the records, openEMS's own port results and
+the run's time step, steps and time.
+
+**Two evaluations of the same runs:**
+- **strict (T13):** `transmission.fit_port` on openEMS's records (`openems_export.fit_records`), with openEMS's
+  own time step for the corrected eps_eff;
+- **native (T14):** openEMS's `MSLPort.CalcPort`: its line impedance, its beta, and its waves at the faces
+  of the device (its `ref_plane_shift`), from which S_ij is the wave away from the device at port i over the
+  wave toward it at port j, in the run that excites port j (`openems_export.native_s_parameters`). eps_eff is
+  (c beta / omega)^2 with openEMS's beta, which keeps the dispersion of its grid; it is compared with our
+  corrected eps_eff.
+
+**Where this differs from the plan, and why:**
+- **openEMS's MSLPort for both cases.** `AddStripLinePort` needs a strip without thickness and drives the
+  field above and below it, which would put its source on the copper of a thick trace. The MSLPort drives Ey
+  under the trace, between the trace and the lower plane, and its voltage path from the trace to the lower
+  plane is the voltage of a stripline as well.
+- **Its current loop is replaced** by the loop around the whole trace, at the same z, before the run; the
+  rest of the port is openEMS's. Its own loop is one cell high around the plane of its metal sheet, made for a
+  trace without thickness, and around these traces it cuts through the copper and misses the current on the
+  sides of the trace. With openEMS's own loop, the stripline of the small test gave a native Zc far outside
+  the limit of T14 (a scratch change to the runner, not kept in the repo).
+- **The pulse** is our differentiated Gaussian (`openems_export.pulse`), given to openEMS as a custom
+  excitation, with a bandwidth of 20 GHz instead of the 30 GHz of our source. openEMS's own Gaussian has a DC
+  part, and in a scratch run its records did not become quiet. With 30 GHz, the port also excited a mode of
+  the box near its cutoff, above the band, which does not travel and kept ringing long after the pulse had
+  passed (also a scratch run on the stripline of the small test, not kept). Our mode source excites no box
+  mode on a uniform line (D-015).
+- **The end criterion** is 1e-8 of openEMS's estimate of the energy instead of the plan's 1e-6, so that the
+  records end near the noise of single precision. That they do is checked, not assumed: as part of T13p,
+  every record must end with its last 2000 steps at most 5e-5 of its peak, a tenth of the smallest limit of
+  the cross-check (B-015). They ended at 3.3e-7 to 3.2e-6 (V-009).
+- **The mesh read back (T13p)** is read from openEMS's structure after the run. `openEMS.Run` sets up its
+  engine from that structure in memory, not from a file. An XML file of the case does not give the mesh back
+  exactly: CSXCAD writes the lines with 15 significant digits, so they differ in the last digits (reported).
+- **The planes are 12 mm from the source and from the device** (`line_cases.REFERENCE_GAP`) in both solvers.
+  openEMS's port does not launch the line's mode, and the gaps of D-017 and D-025 hold only for our source.
+- **The stripline's box is ground 1 b to the side of the trace.** With Phase 1's 5 b, `line3d.box_cutoff`
+  puts modes of the box inside the band (from 9.13 GHz), and openEMS's port excites them; at 1 b its estimate is 39.7 GHz,
+  so 20 GHz is below 0.8 of it, as D-015 requires. Our source excites no box mode on this line, so the rule of D-015
+  exempts it; openEMS's port does not.
+- **openEMS writes its records to a Linux file system** (`~/.cache/pcbfield-openems` by default). On the
+  Windows drive of WSL, a scratch run spent most of its time writing them, with the processor mostly idle.
+
+The device needs `line_cases.two_port`, which now runs any two-port model once per port; the section of
+D-018 uses it too, and its tests pass unchanged (`tests/test_line_cases.py`).
+
+On an identical mesh openEMS shares our error across the line, so the cross-check confirms the
+implementation, not the convergence of the grid (T9 measures that).
+
+Tests: `tests/test_openems_export.py` checks without openEMS the mesh, walls, boxes, probe paths, ports and
+pulse of a case, the transform of a record at its own instants, and the order of native S. With
+PCBFIELD_REQUIRE_OPENEMS=1 it also runs openEMS on the stripline with cells of 0.04 mm and requires T13,
+T13p and T14 (18 s to 33 s in three runs on this laptop on AC power; the time varies); without it that test is skipped, so CI does not need openEMS.
+
+### V-009: openEMS against our solver (2026-12-12)
+
+`analysis/phase3_openems.py`, on AC power from 16:23 to 16:57, 1997 s with setup and fits. The rows and
+runs are in `results/phase3/openems.md`, the measures per frequency in `results/phase3/openems_frequencies.csv`.
+openEMS 0.37.0.post1.dev1+g305df56aa, CSXCAD 0.7.0.post1.dev1+gc46e3206f, single precision; our C++ CPU
+solver in double precision. All limits are those of the plan.
+
+| Test | Measure | Measured | Limit |
+|---|---|---|---|
+| T13 | SL, strict, Zc; corrected eps_eff against ours | 2.79e-6; 5.11e-6 | 1e-3; 5e-4 |
+| T13 | MS, strict, Zc; corrected eps_eff, four port fits | 2.01e-6; 4.04e-6 | 2e-3; 1e-3 |
+| T13 | MS with the device, strict, max \|S - S ours\| | 1.72e-6 | 0.005 |
+| T13p | mesh openEMS was set up with, three runs | equal | exact |
+| T13p | SL, strict, \|Im Zc / Re Zc\| | 2.79e-6 | 1e-3 |
+| T13p | last 2000 steps of the records / peak, largest of a run | 3.21e-6 (SL), 3.40e-7 (MS) | 5e-5 |
+| T14 | SL, native, Zc; eps_eff against ours | 5.62e-5; 3.80e-4 | 1e-2; 5e-3 |
+| T14 | MS, native, Zc; eps_eff against ours | 1.75e-4; 9.51e-4 | 1e-2; 5e-3 |
+| T14 | MS with the device, native, max \|S - S ours\|; angle of S21 and S12 | 5.33e-3; 0.314 degrees | 0.02; 2 degrees |
+
+All pass. The device reflects up to \|S11\| = 0.357, so the comparison of S is not that of a plain line. The
+strict evaluation agrees to a few parts in a million: on the same grid both solvers solve the same discrete
+equations, and openEMS's single precision is of that order (our float32 run of T2 differed from float64 by
+8.5e-7 in Zc and 9.4e-7 in eps_eff, V-008). The native evaluation is less close, as expected of its finite differences over three planes 0.1 mm
+apart: its eps_eff keeps the dispersion of openEMS's grid. The XML file gives the mesh back within 2.39e-15
+of the largest coordinate of each axis.
+
+| Run | Solver | Cells | Steps | dt | Time |
+|---|---|---|---|---|---|
+| SL | ours, half model | 26 x 26 x 276 | 12000 | 3.99e-14 s | 93 s |
+| SL | openEMS, full width | 52 x 26 x 276 | 51453 | 8.40e-14 s | 142 s |
+| MS, port 0 | ours | 18 x 23 x 802 | 136000 | 4.01e-14 s | 805 s |
+| MS, port 1 | ours | 18 x 23 x 802 | 136000 | 4.01e-14 s | 649 s |
+| MS, port 0 | openEMS | 36 x 23 x 802 | 52769 | 4.21e-14 s | 145 s |
+| MS, port 1 | openEMS | 36 x 23 x 802 | 53206 | 4.21e-14 s | 145 s |
+
+openEMS chooses its own time step, larger than ours on these grids, and runs until its energy criterion,
+which on SL took about four times as many steps as our probes needed to be quiet. Our MS runs are long because the
+mode source with the weights of D-017 needs many steps in a box at 15 h (D-025); the device adds to that.
+The times are a record only; Phase 5 measures speed. openEMS picks its number of threads at the start of a run
+and stopped after a slightly different number of steps in each run of this script, so the last digits of its
+rows change from run to run; the rows above are those of the last run.

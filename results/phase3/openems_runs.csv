@@ -1,0 +1,8 @@
+run,solver,precision,cells,steps,dt_s,solver_s
+SL,pcbfield C++ CPU,float64,26x26x276,12000,3.9879e-14,92.9
+SL,openEMS 0.37.0.post1.dev1+g305df56aa,float32,52x26x276,51453,8.39938e-14,141.8
+MS0,pcbfield C++ CPU,float64,18x23x802,136000,4.01176e-14,804.9
+MS1,pcbfield C++ CPU,float64,18x23x802,136000,4.01176e-14,648.6
+MS0,openEMS 0.37.0.post1.dev1+g305df56aa,float32,36x23x802,52769,4.20821e-14,145.0
+MS1,openEMS 0.37.0.post1.dev1+g305df56aa,float32,36x23x802,53206,4.20821e-14,145.1
+"all, with setup and fits (wall time); power: AC",,,,,,1997

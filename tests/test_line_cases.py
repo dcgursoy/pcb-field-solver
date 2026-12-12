@@ -643,3 +643,53 @@ def test_pair_modes_need_a_pair_in_one_dielectric():
     pair = microstrip(0.15 * MM, 0.092 * MM, 0.070 * MM, 4.2, spacing=0.2 * MM, margin=10)
     with pytest.raises(ValueError, match="one dielectric"):
         line_cases.pair_mode_model(pair, FREQUENCIES, finest=FINEST, mode="odd")
+
+
+def wide_model(excite, half_width=None, gap=2 * MM, device_gap=3 * MM):
+    short = short_model(MICROSTRIP)
+    if half_width is None:
+        half_width = line_cases.wide_trace_half_width(short, 2 * MICROSTRIP.signals[0].x1)
+    model = line_cases.wide_trace_model(
+        MICROSTRIP,
+        FREQUENCIES,
+        half_width=half_width,
+        length=2 * MM,
+        finest=FINEST,
+        excite=excite,
+        gap=gap,
+        device_gap=device_gap,
+    )
+    return model, half_width
+
+
+@pytest.mark.parametrize("excite", [0, 1])
+def test_wide_trace_layout(excite):
+    """Without a run: the wider trace between the faces, the gaps and the source of the run.
+
+    The device of the openEMS cross-check (D-026). Between the faces the bottom of the trace
+    conducts out to half_width, and outside them only as wide as the trace.
+    """
+    (line_model, ports, (start, end)), half_width = wide_model(excite)
+    assert end - start == 20
+    assert start == ports[0].planes[-1] + 30 and ports[1].planes[0] == end + 30
+    source = ports[0].planes[0] - 20 if excite == 0 else ports[1].planes[-1] + 20
+    (planes,) = {int(k) for s in line_model.model.sources for k in s.points.k}
+    assert planes == source
+
+    model = line_model.model
+    x, y = model.lines[:2]
+    (trace,) = MICROSTRIP.signals
+    j = int(np.argmin(abs(y - trace.y0)))
+    outside = (x > trace.x1 + 1e-9) & (x < half_width - 1e-9)  # Ex from these nodes stays inside
+    wide = model.is_pec["Ex"][:, j, :]
+    assert half_width > trace.x1
+    assert wide[outside, start : end + 1].all()
+    assert not wide[outside, :start].any() and not wide[outside, end + 1 :].any()
+
+
+def test_wide_trace_needs_edges_on_grid_lines_and_a_wider_trace():
+    _, half_width = wide_model(0)
+    with pytest.raises(ValueError, match="grid lines"):
+        wide_model(0, half_width=half_width + 1e-6)
+    with pytest.raises(ValueError, match="wider than the trace"):
+        wide_model(0, half_width=MICROSTRIP.signals[0].x1)
