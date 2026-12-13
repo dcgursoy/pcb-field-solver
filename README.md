@@ -5,16 +5,18 @@ implementation that serves as the reference, and a CUDA C++ implementation of th
 The goal is to compute characteristic impedance, S-parameters, crosstalk and via behavior from a real
 PCB stackup, and to validate the results against analytical solutions and an independent solver.
 
-**Status: Phase 2 done.** The 2D solver computes the impedance of microstrips, striplines and
-edge-coupled pairs. The 3D solver is validated in NumPy, and its CUDA version
-agrees with NumPy on a Tesla T4. Ports and S-parameters are next.
+**Status: Phase 3 done.** The 2D solver computes the impedance of microstrips, striplines and
+edge-coupled pairs. The 3D solver is validated in NumPy, and its CUDA version agrees with NumPy on a
+Tesla T4. Lines from a YAML stackup get ports, frequency-dependent impedance and S-parameters, checked
+against exact references and against openEMS; all Phase 3 tests (T1 to T14) pass. Crosstalk and vias
+are next.
 
 | Phase | Content | State |
 |---|---|---|
 | 0 | Repository, build system, CUDA smoke test | done |
 | 1 | 2D quasi-static impedance solver | done |
 | 2 | 3D FDTD core in NumPy and CUDA | done |
-| 3 | Ports, S-parameters, comparison with openEMS | not started |
+| 3 | Ports, S-parameters, comparison with openEMS | done |
 | 4 | Crosstalk and vias | not started |
 | 5 | Performance | not started |
 | 6 | Results and figures | not started |
@@ -65,6 +67,25 @@ other.
   coefficients from one description of the problem. The C++ and CUDA versions compile the same update
   functions ([cuda/fdtd_update.h](cuda/fdtd_update.h)), so the arithmetic of the GPU kernels is tested even on
   a machine without a GPU.
+
+### Lines, ports and S-parameters
+
+A line is its 2D cross-section extruded along z in the 3D solver, inside the same closed box as the 2D
+solve, with absorbing layers only at the two ends. Symmetric lines use a half model with a magnetic or
+electric wall in the middle.
+
+- **Source:** the line's own mode, from the 2D field of the cross-section, added at one plane as a short
+  pulse. On a line filled with one dielectric this is an exact mode of the grid.
+- **Ports:** voltage and current are measured at five planes along a uniform piece of line. A least
+  squares fit separates the wave toward the device from the wave coming back, and gives the propagation
+  constant and the impedance at each frequency. The termination of the line does not enter the result.
+- **S-parameters:** one run per port; S = B A^-1 from the waves of all runs, then converted to the
+  reference impedance (50 ohm, or 100 ohm differential).
+- **Stackup:** a YAML file of layers, materials and lines (`examples/stackups/six_layer.yaml`), read
+  with PyYAML's `safe_load` and checked strictly.
+- **Published values:** the grid across the line gives the 3D solver the same error as the 2D solver on
+  that grid. Published values are therefore the extrapolated 2D value times the 3D solver's change with
+  frequency ([design log](docs/design_log.md), D-023).
 
 ## Validation
 
@@ -145,6 +166,78 @@ T4 (`analysis/phase2_cuda_vs_numpy.py`, [all cases](results/phase2/colab_t4/cuda
 |---|---|---|
 | Single | 1e-4 | 2.2e-5 |
 | Double | 1e-12 | 3.6e-14 |
+
+### Lines, ports and S-parameters
+
+From `analysis/phase3_validation.py` (T1 to T12) and `analysis/phase3_openems.py` (T13, T14), on the C++
+solver in double precision. Every row is a relative difference unless a unit is given. All rows are in
+[results/phase3/validation.md](results/phase3/validation.md) and
+[results/phase3/openems.md](results/phase3/openems.md). The limits were fixed before the runs.
+
+Cases: SL, a stripline in eps_r 4.2; MS, the board's 50 ohm microstrip on L1; MD, a microstrip on
+eps_r 10.2; PR, the board's 100 ohm pair on L3. Band 1 to 20 GHz.
+
+| Test | Case | Reference | Measure | Limit | Largest difference |
+|---|---|---|---|---|---|
+| T1 | SL | Laplace on the same grid | Zc; eps_eff | 1e-4 | 3.02e-8; 6.26e-8 |
+| T2 | SL | double precision | single precision, Zc; eps_eff | 3e-4 | 8.51e-7; 9.4e-7 |
+| T3 | synthetic | known waves | four mistakes in the measurement chain | each > 1e-3 | test |
+| T4 | SL, shorted | reflection -1 | \|\|Gamma\| - 1\|; angle | 1e-3; 0.1 degrees | 2.8e-9; 2.51e-7 degrees |
+| T5 | SL, 10 mm of eps_r 2.2 | exact chain of the grid | S | 1e-4 | 3.75e-8 |
+| T5b | same | ideal junctions | S | 2e-3 | 2.53e-4 |
+| T5c | same | reciprocity; no loss | \|S12 - S21\|; \|S11\|^2 + \|S21\|^2 - 1 | 1e-4 | 5.43e-10; 2.78e-8 |
+| T6 | SL, lossy | exact lossy line of the grid | gamma; Zc | 1e-8 | 5.41e-10; 5.31e-10 |
+| T7 | MS | Laplace on the same grid | Zc; eps_eff at f = 0 | 2e-4 | 1.9e-6; 3.6e-6 |
+| T8 | MS | planes 12 mm from the source | planes 1 mm from it | 3e-4 | 1.35e-4 |
+| T9 | SL; MS | cells halved | corrected Zc and eps_eff | 5e-4 | 3.61e-8; 1.34e-4 |
+| T10 | MS | box at 20 h | box at 15 h, corrected Zc; eps_eff | 5e-4 | 1.8e-4; 1.45e-4 |
+| T11 | MD | Kirschning-Jansen 1982 | eps_eff(f) | 0.7 % | 0.514 % |
+| T12 | PR | Laplace on the same grid | Z_even, Z_odd | 1e-4 | 8.06e-8 |
+| T12 | PR | twice the odd half model | Zdiff of the full model | 1e-6 | 1.34e-14 |
+| T13 | SL; MS | openEMS, same mesh, our fit of its records | Zc | 1e-3; 2e-3 | 2.79e-6; 2.01e-6 |
+| T13 | SL; MS | same | eps_eff | 5e-4; 1e-3 | 5.11e-6; 4.04e-6 |
+| T13 | MS with a wider piece of trace | same | S | 0.005 | 1.72e-6 |
+| T14 | SL; MS | openEMS's own port evaluation | Zc | 1 % | 5.62e-5; 1.75e-4 |
+| T14 | SL; MS | same | eps_eff | 0.5 % | 3.80e-4; 9.51e-4 |
+| T14 | MS with a wider piece of trace | same | S; angle of S21 | 0.02; 2 degrees | 5.33e-3; 0.314 degrees |
+
+T6, T10 and T11 first missed their limits. T6 needed a longer record (B-015); for T10 and T11 the user
+chose larger boxes and longer source gaps. The limits did not change ([design log](docs/design_log.md),
+B-015, B-016, B-017, D-025). openEMS solves the same
+discrete equations on the same mesh, so it confirms the implementation, not the convergence of the grid,
+which T9 measures.
+
+![Phase 3 validation](figures/phase3_validation.png)
+
+Top left: a stripline agrees with the 2D solver on the same grid. Top right: how far from the source the
+planes of a port must be. Bottom left: the rise of eps_eff with frequency against Kirschning and
+Jansen. Bottom right: S of a dielectric section against the exact chain of the grid.
+
+## Results: the example board
+
+Two lines of the six-layer example board (`examples/stackups/six_layer.yaml`, eps_r 4.2, lossless), each
+as 25 mm of line between two ports, from `analysis/phase3_board.py`. All rows are in
+[results/phase3/board.md](results/phase3/board.md), the values per frequency in
+`results/phase3/board_*_frequencies.csv`. "Published" values carry the static correction (D-023);
+"FDTD" values are those of the 3D grid as it is, whose cells across the line are coarser than Phase 1's
+extrapolation.
+
+| Line | Quantity | 1 GHz | 20 GHz | FDTD on its grid, 1 GHz |
+|---|---|---|---|---|
+| L1, microstrip, 0.144 mm | Z0, published | 49.94 ohm | 50.37 ohm | 48.20 ohm |
+| L1, microstrip, 0.144 mm | eps_eff, published | 2.835 | 2.857 | 2.875 |
+| L3, pair, 0.149 mm, spacing 0.200 mm | Zdiff, published | 99.97 ohm | 99.97 ohm | 98.79 ohm |
+| L3, pair, 0.149 mm, spacing 0.200 mm | eps_eff, published | 4.2 | 4.2 | 4.2 |
+
+The largest |S11| of the 25 mm lines is -43.2 dB for L1 in 50 ohm, and the largest |Sdd11| -71.6 dB for
+L3 in 100 ohm differential. As a check, the S-parameters of the two runs agree with those of an ideal line with the
+measured propagation constant and impedance to 2.0e-7 (L1) and 4.8e-9 (L3); the limit was 1e-4.
+
+![The board's lines against frequency](figures/phase3_board.png)
+
+The microstrip's eps_eff rises with frequency, by 0.8 % from 1 to 20 GHz, because more of its field
+moves into the dielectric. Its impedance on the grid rises by 0.43 ohm; the cause of that rise was not
+examined. The stripline pair lies in one dielectric and does not change.
 
 ## Performance
 

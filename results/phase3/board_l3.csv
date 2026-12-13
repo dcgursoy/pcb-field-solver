@@ -1,0 +1,24 @@
+test,case,measure,measured,limit,result
+board,"L3, 100 ohm pair, odd mode","Zdiff of Phase 1, extrapolated, ohm",99.9738,,report
+board,"L3, 100 ohm pair, odd mode","eps_eff of Phase 1, extrapolated",4.2,,report
+board,"L3, 100 ohm pair, odd mode","Zdiff of Laplace on the grid of the run (Z_G), ohm",98.792,,report
+board,"L3, 100 ohm pair, odd mode",eps_eff of Laplace on the grid of the run,4.2,,report
+board,"L3, 100 ohm pair, odd mode","Zdiff, FDTD on its grid, 1 GHz, ohm",98.792,,report
+board,"L3, 100 ohm pair, odd mode","Zdiff, published (corrected), 1 GHz, ohm",99.9738,,report
+board,"L3, 100 ohm pair, odd mode","eps_eff, FDTD on its grid, 1 GHz",4.2,,report
+board,"L3, 100 ohm pair, odd mode","eps_eff, published (corrected), 1 GHz",4.2,,report
+board,"L3, 100 ohm pair, odd mode","eps_eff with the grid's dispersion (raw), 1 GHz",4.20001,,report
+board,"L3, 100 ohm pair, odd mode","Zdiff, FDTD on its grid, 20 GHz, ohm",98.792,,report
+board,"L3, 100 ohm pair, odd mode","Zdiff, published (corrected), 20 GHz, ohm",99.9738,,report
+board,"L3, 100 ohm pair, odd mode","eps_eff, FDTD on its grid, 20 GHz",4.2,,report
+board,"L3, 100 ohm pair, odd mode","eps_eff, published (corrected), 20 GHz",4.2,,report
+board,"L3, 100 ohm pair, odd mode","eps_eff with the grid's dispersion (raw), 20 GHz",4.20258,,report
+board,"L3, 100 ohm pair, odd mode",largest |Im Zc / Re Zc|,6.52458e-10,,report
+board,"L3, 100 ohm pair, odd mode",largest spread of the four port fits,2.88143e-09,,report
+board,"L3, 100 ohm pair, odd mode",largest residual of the four port fits,9.99244e-10,,report
+board,"L3, 100 ohm pair, odd mode","largest |S11| of the runs, referred to Zc",1.49867e-09,,report
+S check,"L3, 100 ohm pair, odd mode","max |S - S of line_abcd|, FDTD in 100 ohm",4.83966e-09,0.0001,pass
+board,"L3, 100 ohm pair, odd mode","largest |S11|, published, in 100 ohm, dB",-71.6354,,report
+board,"L3, 100 ohm pair, odd mode","largest |S11|, FDTD, in 100 ohm, dB",-38.3067,,report
+board,"L3, 100 ohm pair, odd mode","largest ||S11|^2 + |S21|^2 - 1|, FDTD",5.35724e-09,,report
+board,"L3, 100 ohm pair, odd mode","angle of S21 at 20 GHz, published and FDTD, degrees","-150.49, -150.86",,report

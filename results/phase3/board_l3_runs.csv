@@ -1,0 +1,4 @@
+run,precision,cells,points,steps,solver_s,mcell_s
+L3 odd,float64,63x38x552,1380288,44000,633.3,96
+L3 odd,float64,63x38x552,1380288,44000,629.5,96
+"all runs, with setup and fits (wall time)",,,,,1267,

@@ -1185,3 +1185,115 @@ mode source with the weights of D-017 needs many steps in a box at 15 h (D-025);
 The times are a record only; Phase 5 measures speed. openEMS picks its number of threads at the start of a run
 and stopped after a slightly different number of steps in each run of this script, so the last digits of its
 rows change from run to run; the rows above are those of the last run.
+
+### D-027: the board's results: 25 mm of plain line between two ports, with planes 12 mm from the source on L1 (2026-12-12)
+
+`analysis/phase3_board.py` gives Z0(f), eps_eff(f) and S of the two lines of the example board:
+
+- **L1:** the 50 ohm microstrip, half model in the box at 15 h (D-025), cells of 0.02 mm;
+- **L3:** the 100 ohm pair, odd mode in a half model, cells of a third of its copper with the growth of D-024.
+  S in 50 ohm per trace of the odd half model is Sdd in 100 ohm.
+
+Each line is 25 mm of plain line between two ports (`line_cases.line_two_port_model`): the layout of the
+section of D-018, with nothing added between the faces, run once per port (`line_cases.two_port`).
+
+- **gamma, Zc and eps_eff** are the means over the four port fits, two ports in two runs
+  (`line_cases.mean_of_fits`). Their spread is reported.
+- **The check of the plan:** S of the runs, renormalized from the mean Zc to the reference impedance, against
+  `line_abcd` of the mean gamma and Zc over 25 mm: at most 1e-4.
+- **Published values** carry the static correction of D-023 (`line_cases.static_correction`). Phase 1's values
+  are those of `stackup.line_impedance`'s boxes: 300 h for L1, 5 b for the pair.
+- **Published S** is that of a line with the published Z0(f) and eps_eff(f), with gamma = j omega
+  sqrt(eps_eff) / c (`line_cases.line_s_parameters`). The S of the runs refers to the Zc of the grid, 48.2
+  ohm instead of 49.9 ohm on L1. It is written next to it, labelled "FDTD".
+- **The planes on L1 start 12 mm from the source** (`line_cases.REFERENCE_GAP`), not at the 2 mm of the gap
+  rule. The rule allows the ports to differ by up to 3e-4 in Zc and eps_eff, and the fit carries that error
+  from the planes to the face, 0.5 to 12.1 mm away. In a scratch run of the script on a coarse, short model
+  (cells of 0.04 mm, 5 mm of line, not kept), the check gave 2.68e-4 with planes from 2 mm. It grew with
+  frequency, as did the residual of the fits (1.7e-4 at 20 GHz). With planes from 12 mm it gave 2.8e-7. The
+  pair is one dielectric and keeps the 1 mm of D-017.
+- **Report rows:** for L1, Hammerstad and Jensen's static values with the thickness correction, 49.69 ohm
+  and 2.841, against Phase 1's 49.94 ohm and 2.835. Kirschning and Jansen's dispersion is not compared: it is
+  for traces without thickness, and the copper of L1 is 0.76 h thick.
+
+Where this differs from the plan: the plan has both S results come from the two-run machinery. Here the
+published S comes from the published Z0 and eps_eff, because the runs refer to the grid's Zc. The runs give
+the check and the FDTD rows.
+
+### D-028: lumped resistive ports are deferred to Phase 4 (2026-12-12)
+
+Phase 3 terminates its lines in the absorbing layers and separates the waves on the ports (D-013, D-014), so
+no result depends on a termination. A lumped resistor across a port has parasitics and a near field. These
+are the problem of a source close to an absorbing layer (D-011), and nothing in Phase 3 needs them. They
+come with crosstalk and vias in Phase 4, when a structure has to be terminated in its own impedance. They
+change only the coefficients, as all features do (D-009): a conductivity sigma = l / (R A) on the edge
+of the resistor, and a source weight of cb eta0 Vs / (R A), with A the area of the edge's dual face.
+
+### B-018: a two-port run ended before the echo of the far absorbing layer reached the port near the source (2026-12-12)
+
+- **Symptom:** in the first run of `analysis/phase3_board.py`, the pair on L3, a uniform line in one
+  dielectric, had |S11| = 5.16e-5 referred to its Zc. The value was the same at every frequency. The small test
+  of a plain stripline (`tests/test_line_cases.py`) gives 1.7e-8. The check against `line_abcd` gave
+  5.16e-5. That is within its 1e-4, but it is not the line.
+- **Cause:** `line3d.run_until_quiet` stopped after 30000 steps. The pulse had passed both ports, and every
+  probe had been quiet for a chunk. The echo of the far absorbing layer was still on its way: at the slowest
+  speed it reaches the last plane of port 0 after 29393 steps (scratch computation from the model's dt), and
+  its peak comes later. Port 1 had recorded the echo as a wave toward the device. Port 0 had not recorded the
+  part the line passes on to it. S = B A^-1 then reads the missing part as a reflection of the size of the
+  echo. A probe that is quiet between two waves looks the same as one that is done.
+- **Found by:** `analysis/phase3_board.py l3`. The flat |S11| looked wrong for a line in one dielectric,
+  although the check passed.
+- **Fix:** `run_until_quiet` takes `min_steps`, and `line_cases.two_port` runs each model for at least
+  `line_cases.echo_steps`. That is the time a wave takes for twice the length of the model at
+  c / sqrt(largest eps_r), plus the pulse: 43500 steps for the pair, 30649 for L1. Tests: a quiet record runs
+  to min_steps, and both runs of a two-port model get echo_steps, which covers the way from the source to the
+  far layer and back. Reverting each part of the fix fails a test. With the fix the pair runs 44000 steps:
+  |S11| 1.50e-9 and a check of 4.84e-9. L1 was not run again: its runs took 126000 steps, more than its
+  echo_steps, so the fix does not change them.
+- **Earlier results:** T5 agrees with the exact chain to 3.75e-8. The device of T13 agrees with openEMS's
+  records to 1.72e-6, and openEMS stops by its own energy criterion. Neither shows such an error, so they were
+  not run again.
+
+### V-010: the board's lines (2026-12-12)
+
+`analysis/phase3_board.py` on the C++ CPU solver in double precision, on AC power: L1 from 17:50, the pair
+again after the fix of B-018 from 18:29. The rows are in `results/phase3/board.md`, the values per frequency in
+`results/phase3/board_*_frequencies.csv`, and four of them are plotted in `figures/phase3_board.png`.
+
+| Line | Quantity | 1 GHz | 20 GHz | Phase 1 (static) | Laplace on the run's grid |
+|---|---|---|---|---|---|
+| L1 | Z0, published | 49.937 ohm | 50.365 ohm | 49.936 ohm | 48.197 ohm |
+| L1 | eps_eff, published | 2.8346 | 2.8568 | 2.8346 | 2.8747 |
+| L1 | Z0; eps_eff, FDTD on its grid | 48.198 ohm; 2.8748 | 48.611 ohm; 2.8973 | | |
+| L3 | Zdiff, published | 99.974 ohm | 99.974 ohm | 99.974 ohm | 98.792 ohm |
+| L3 | eps_eff, published | 4.2 | 4.2 | 4.2 | 4.2 |
+
+| Line | Measure | Measured | Limit |
+|---|---|---|---|
+| L1 | S of the runs in 50 ohm against `line_abcd` of the mean gamma and Zc | 2.04e-7 | 1e-4 |
+| L3 | Sdd of the runs in 100 ohm against `line_abcd` | 4.84e-9 | 1e-4 |
+| L1; L3 | spread of the four port fits | 2.65e-7; 2.88e-9 | report |
+| L1; L3 | largest residual of the fits | 1.08e-7; 1.0e-9 | report |
+| L1; L3 | largest \|S11\|, published | -43.2 dB; -71.6 dB | report |
+| L1; L3 | largest \|S11\|, FDTD on its grid | -28.7 dB; -38.3 dB | report |
+
+The microstrip's Z0 rises by 0.43 ohm and its eps_eff by 0.8 % from 1 to 20 GHz. The pair is one dielectric
+and does not change with frequency; its raw eps_eff, with the dispersion of the grid along z, is 4.2026 at
+20 GHz. The static correction moves Z0 by 1.74 ohm on L1 and Zdiff by 1.18 ohm on the pair. Those are the
+errors of the grids across the lines, which Phase 1's extrapolation removes. The angle of S21 at 20 GHz is
+65.18 degrees published against 57.80 degrees on L1's grid, from the 1.4 % lower eps_eff. The runs took
+590 to 662 s each on L1 (126000 steps) and 630 s on the pair (44000 steps), 67 to 96 Mcell/s.
+
+### Phase 3: summary (2026-12-12)
+
+Phase 3 extrudes a cross-section from a YAML stackup into a 3D line (D-015, D-021). It excites the line with
+its own mode (D-016, D-017), separates the waves on several planes per port (D-013) and gets S from one run
+per port (D-014). Published values carry Phase 1's static correction (D-023). All tests of the plan pass with
+the limits fixed before the runs: T1 to T12 (V-008), T13 and T14 against openEMS (V-009), and the check of the
+board's results (V-010). Three tests missed in their first run, and none passed by a wider limit. T6 was fixed
+by a longer record (B-015). T10 and T11 passed after the user chose larger boxes and longer gaps (B-016,
+B-017, D-025). Bugs found in committed code: B-014 to B-018.
+
+Still open, by decision: lumped ports (D-028); the box at 5 h for MD, which changes eps_eff (B-017, a report
+row); and the speed of the runs, which Phase 5 measures. The Phase 3 runs used the C++ CPU solver; the CUDA
+solver computes the same update (D-010) but has not run a Phase 3 case.

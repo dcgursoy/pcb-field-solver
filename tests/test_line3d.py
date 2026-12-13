@@ -551,6 +551,16 @@ def test_run_until_quiet_waits_for_the_sources():
     assert steps == 6000
 
 
+def test_run_until_quiet_waits_for_min_steps():
+    """Quiet probes do not end the run before min_steps: a later wave may still come (B-018)."""
+    records = {"fast": np.exp(-np.arange(40000) / 10.0)}
+    line_model = stand_in_model(records)
+    solver = RecordedSolver(records)
+    assert (
+        line3d.run_until_quiet(solver, line_model, cap=40000, chunk=1000, min_steps=9500) == 10000
+    )
+
+
 def test_run_until_quiet_raises_at_the_cap():
     """A probe that has seen nothing is not quiet, and neither is one that decays too slowly."""
     for record in (np.zeros(10000), np.exp(-np.arange(10000) / 2000)):

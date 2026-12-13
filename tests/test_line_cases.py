@@ -14,6 +14,7 @@ from pcbfield.fdtd_compiled import CompiledFdtd
 from pcbfield.fdtd_theory import lossy_permittivity, yee_line_wavenumber
 from pcbfield.formulas import microstrip_dispersion_kirschning_jansen
 from pcbfield.impedance import Pair, line_from_capacitance, mode_capacitances
+from pcbfield.transmission import abcd_to_s, line_abcd, renormalize
 
 MM = 1e-3
 FREQUENCIES = np.arange(1, 20.001, 0.25) * 1e9  # the band of Phase 3
@@ -693,3 +694,178 @@ def test_wide_trace_needs_edges_on_grid_lines_and_a_wider_trace():
         wide_model(0, half_width=half_width + 1e-6)
     with pytest.raises(ValueError, match="wider than the trace"):
         wide_model(0, half_width=MICROSTRIP.signals[0].x1)
+
+
+# ---- plain pieces of line: the board's results (analysis/phase3_board.py) ------------------------
+
+PLAIN_LENGTH = 5 * MM
+
+
+@pytest.mark.parametrize("excite", [0, 1])
+def test_plain_line_layout_of_a_pair(excite):
+    """Without a run: the odd half model of a pair, its ports on the trace at x > 0, no device.
+
+    Between the faces the model is the same line as outside them: the same materials and
+    conductors at every plane from the first plane of port 0 to the last of port 1.
+    """
+    line_model, ports, (start, end) = line_cases.line_two_port_model(
+        PAIR, FREQUENCIES, length=PLAIN_LENGTH, finest=FINEST, excite=excite, symmetry="odd"
+    )
+    model = line_model.model
+    assert line_model.symmetry == "odd"
+    assert end - start == round(PLAIN_LENGTH / line3d.DZ)
+    assert start == ports[0].planes[-1] + line_cases.DEVICE_GAP_CELLS
+    assert ports[1].planes[0] == end + line_cases.DEVICE_GAP_CELLS
+    center = line3d.trace_nodes(line_model, 1).center
+    for port in ports:
+        assert np.all(model.probes[f"{port.name}.V0"].i == center)
+
+    gap = round(line_cases.SOURCE_TO_PLANES / line3d.DZ)
+    expected = ports[0].planes[0] - gap if excite == 0 else ports[1].planes[-1] + gap
+    (source,) = {int(k) for s in line_model.model.sources for k in s.points.k}
+    assert source == expected
+    inside = slice(ports[0].planes[0], ports[1].planes[-1] + 1)
+    assert np.all(model.eps_r[:, :, inside] == model.eps_r[:, :, :1])
+    for name in ("Ex", "Ey", "Ez"):
+        pec = model.is_pec[name][:, :, inside]
+        assert np.all(pec == pec[:, :, :1])
+
+
+def test_plain_line_of_a_single_trace_takes_the_given_gap():
+    line_model, ports, _ = line_cases.line_two_port_model(
+        MICROSTRIP, FREQUENCIES, length=PLAIN_LENGTH, finest=FINEST, excite=1, gap=3 * MM
+    )
+    (source,) = {int(k) for s in line_model.model.sources for k in s.points.k}
+    assert source == ports[1].planes[-1] + 30
+    assert np.all(line_model.model.probes["port0.V0"].i == line3d.trace_nodes(line_model).center)
+
+
+def test_plain_line_of_a_pair_takes_the_growth_of_the_grid():
+    """The board's pair, sides 5 b away, needs a growth below 1.2, also in its first check."""
+    pair = stripline(0.149 * MM, 0.771 * MM, 0.035 * MM, 4.2, spacing=0.2 * MM, margin=5)
+    options = dict(length=PLAIN_LENGTH, finest=FINEST, excite=0, symmetry="odd")
+    with pytest.raises(ValueError, match="wavelengths long"):
+        line_cases.line_two_port_model(pair, FREQUENCIES, **options)
+    line_model, _, _ = line_cases.line_two_port_model(pair, FREQUENCIES, growth=1.08, **options)
+    grid = line3d.mirrored_grid(pair, FINEST, 1.08)
+    np.testing.assert_array_equal(line_model.full_grid.x, grid.x)
+
+
+def test_plain_line_of_a_pair_needs_a_half_model_and_one_dielectric():
+    with pytest.raises(ValueError, match="half model"):
+        line_cases.line_two_port_model(
+            PAIR, FREQUENCIES, length=PLAIN_LENGTH, finest=FINEST, excite=0, symmetry="none"
+        )
+    pair = microstrip(0.15 * MM, 0.092 * MM, 0.070 * MM, 4.2, spacing=0.2 * MM, margin=10)
+    with pytest.raises(ValueError, match="one dielectric"):
+        line_cases.line_two_port_model(
+            pair, FREQUENCIES, length=PLAIN_LENGTH, finest=FINEST, excite=0, symmetry="odd"
+        )
+
+
+def test_plain_line_is_a_matched_line(cuda_module):
+    """5 mm of the stripline SL between two ports, from one run per port.
+
+    The stripline is one dielectric, so its mode is exact on the grid: referred to the Zc of the
+    ports, S11 = S22 = 0 and S21 = S12 = exp(-j beta l), with the grid's beta in eps_r 4.2 over
+    the 5 mm between the faces. Referred to 50 ohm, S must equal that of line_abcd with the mean
+    gamma and Zc of the four fits, the check of the board's results (limit 1e-4 there).
+    Measured: |S11| 1.7e-8, 1.5e-8 against exp(-j beta l), 1.9e-8 against line_abcd, a spread
+    of the four fits of 4e-8, and |S11| up to 0.0079 in 50 ohm. The two runs take about 40 s.
+    """
+    two = line_cases.line_two_port(
+        cpu_float64, STRIPLINE, FREQUENCIES, length=PLAIN_LENGTH, finest=FINEST, cap=CAP
+    )
+    dt = two.runs[0].line_model.model.dt
+    s = two.s
+    through = np.exp(-1j * yee_line_wavenumber(FREQUENCIES, 4.2, line3d.DZ, dt) * PLAIN_LENGTH)
+    assert np.max(abs(s[:, 0, 0])) <= 1e-6 and np.max(abs(s[:, 1, 1])) <= 1e-6
+    np.testing.assert_allclose(s[:, 1, 0], through, rtol=0, atol=1e-6)
+    np.testing.assert_allclose(s[:, 0, 1], through, rtol=0, atol=1e-6)
+
+    fits = [fit for run in two.runs for fit in run.fits]
+    gamma, zc, _, spread = line_cases.mean_of_fits(fits)
+    assert np.max(spread) <= 1e-6
+    measured = renormalize(s, zc, 50.0)
+    expected = abcd_to_s(line_abcd(gamma, zc, PLAIN_LENGTH), 50.0)
+    np.testing.assert_allclose(measured, expected, rtol=0, atol=1e-6)
+    assert np.max(abs(measured[:, 0, 0])) > 1e-3  # Zc is not 50 ohm: the check sees Zc
+
+
+@pytest.mark.parametrize("section", [STRIPLINE, MICROSTRIP], ids=["stripline", "microstrip"])
+def test_two_port_runs_wait_for_the_echo_of_the_far_layer(monkeypatch, section):
+    """Each run of a two-port model lasts at least echo_steps (design log, B-018).
+
+    The port near the source is quiet between the pulse and what the far absorbing layer sends
+    back. echo_steps must cover the way from the source to the far layer and back to the source,
+    which is longer than the way back to any plane, at the slowest speed of the line, plus the
+    pulse. The microstrip is half air, so a speed from the smallest eps_r would fail there.
+    """
+    seen = []
+
+    def stop_at_once(solver, line_model, *, cap, quiet, min_steps):
+        seen.append((line_model, min_steps))
+        return 0
+
+    monkeypatch.setattr(line3d, "run_until_quiet", stop_at_once)
+    monkeypatch.setattr(line_cases, "fit_line", lambda *args, **kwargs: None)
+    monkeypatch.setattr(line_cases, "s_from_runs", lambda runs: None)
+    line_cases.line_two_port(
+        lambda model: None, section, FREQUENCIES, length=PLAIN_LENGTH, finest=FINEST, cap=CAP
+    )
+    assert len(seen) == 2
+    for excite, (line_model, min_steps) in enumerate(seen):
+        model = line_model.model
+        assert min_steps == line_cases.echo_steps(line_model)
+        (source,) = {int(k) for s in model.sources for k in s.points.k}
+        far = model.pml_cells[2] if excite else model.cells[2] - model.pml_cells[2]
+        way = 2 * abs(far - source) * line3d.DZ  # the planes lie between source and far layer
+        pulse = len(model.sources[0].waveform)
+        slowest = 299792458.0 / np.sqrt(4.2)
+        assert (min_steps - pulse) * model.dt * slowest >= way
+        assert (min_steps - pulse) * model.dt * slowest >= 2 * (
+            model.lines[2][-1] - model.lines[2][0]
+        )
+
+
+def test_mean_of_fits_and_its_spread():
+    """Each quantity is the mean of the fits; the spread is the larger of Zc's and eps_eff's."""
+    fits = [
+        SimpleNamespace(gamma=g, zc=z, eps_eff_corrected=e)
+        for g, z, e in (
+            (np.array([1j, 2j]), np.array([50.0, 40.0]), np.array([3.0, 4.0])),
+            (np.array([3j, 2j]), np.array([50.0, 44.0]), np.array([3.3, 4.0])),
+        )
+    ]
+    gamma, zc, eps_eff, spread = line_cases.mean_of_fits(fits)
+    np.testing.assert_allclose(gamma, [2j, 2j])
+    np.testing.assert_allclose(zc, [50.0, 42.0])
+    np.testing.assert_allclose(eps_eff, [3.15, 4.0])
+    np.testing.assert_allclose(spread, [0.15 / 3.15, 2.0 / 42.0])
+
+
+def test_static_correction_scales_by_phase_1_over_the_same_grid():
+    """D-023: Phase 1's static value times the run's ratio to Laplace on its grid."""
+    same_grid = line_from_capacitance(1.0, 0.5)
+    phase1 = SimpleNamespace(z0=same_grid.z0 * 1.01, eps_eff=same_grid.eps_eff * 0.98)
+    zc = same_grid.z0 * np.array([1.0, 1.002])
+    eps_eff = same_grid.eps_eff * np.array([1.0, 1.03])
+    z0, eps = line_cases.static_correction(zc, eps_eff, same_grid, phase1)
+    np.testing.assert_allclose(z0, phase1.z0 * np.array([1.0, 1.002]), rtol=1e-14)
+    np.testing.assert_allclose(eps, phase1.eps_eff * np.array([1.0, 1.03]), rtol=1e-14)
+
+
+def test_line_s_parameters_of_a_matched_and_of_a_quarter_wave_line():
+    """Matched: S11 = 0 and S21 = exp(-j omega sqrt(eps) l / c). A quarter wave long line of Z0
+    turns the reference R into Z0^2 / R, so S11 = (Z0^2 / R - R) / (Z0^2 / R + R)."""
+    eps, length = 2.9, 25 * MM
+    frequencies = np.array([1e9, 10e9])
+    s = line_cases.line_s_parameters(frequencies, 50.0, eps, length, 50.0)
+    phase = 2 * np.pi * frequencies * np.sqrt(eps) * length / 299792458.0
+    np.testing.assert_allclose(s[:, 0, 0], 0, atol=1e-14)
+    np.testing.assert_allclose(s[:, 1, 0], np.exp(-1j * phase), rtol=1e-12)
+
+    quarter = 299792458.0 / (4 * np.sqrt(eps) * length)
+    s = line_cases.line_s_parameters([quarter], 60.0, eps, length, 50.0)
+    z_in = 60.0**2 / 50.0
+    np.testing.assert_allclose(s[0, 0, 0], (z_in - 50) / (z_in + 50), rtol=1e-12)

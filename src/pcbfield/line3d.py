@@ -367,13 +367,15 @@ def add_mode_source(line_model, k, *, voltages=None, weights="current", bandwidt
         model.add_source(name, (i, j, k), pulse, weights=w[i, j])
 
 
-def run_until_quiet(solver, line_model, *, cap, chunk=2000, quiet=1e-6):
+def run_until_quiet(solver, line_model, *, cap, chunk=2000, quiet=1e-6, min_steps=0):
     """Run the solver in chunks until all probes have died out; return the number of steps.
 
     A probe is quiet when its largest magnitude in the last chunk is at most `quiet` times its
-    largest magnitude so far. The run stops after a chunk in which every probe is quiet and the
-    sources have ended. A probe that has recorded only zeros is not quiet: its wave has not
-    arrived yet.
+    largest magnitude so far. The run stops after a chunk in which every probe is quiet, the
+    sources have ended and at least min_steps have run. A probe that has recorded only zeros is not
+    quiet: its wave has not arrived yet. A probe that is quiet between two waves is quiet, so a
+    caller that expects a later wave, such as the echo of an absorbing layer, gives min_steps
+    (design log, B-018).
 
     Raises RuntimeError if that has not happened after `cap` steps. A record cut off early is
     wrong at low frequencies without any sign of it (design log, B-011). Running in chunks keeps
@@ -387,7 +389,7 @@ def run_until_quiet(solver, line_model, *, cap, chunk=2000, quiet=1e-6):
         count = min(chunk, cap - steps)
         solver.run(count)
         steps += count
-        if steps >= source_steps and all(
+        if steps >= max(source_steps, min_steps) and all(
             _is_quiet(solver.probe(name), count, quiet) for name in model.probes
         ):
             return steps

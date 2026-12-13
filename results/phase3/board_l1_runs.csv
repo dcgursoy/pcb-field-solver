@@ -1,0 +1,4 @@
+run,precision,cells,points,steps,solver_s,mcell_s
+L1,float64,18x23x772,352488,126000,662.0,67
+L1,float64,18x23x772,352488,126000,590.5,75
+"all runs, with setup and fits (wall time)",,,,,1261,

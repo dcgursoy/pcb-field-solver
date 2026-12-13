@@ -23,7 +23,8 @@ static pattern everywhere, and the chain of fdtd_theory.discrete_line is its exa
 - uniform_line with a conductivity: a lossy line.
 
 A wider piece of the trace (wide_trace_model) has no exact reference; it gives the FDTD here and
-openEMS the same discontinuity for the cross-check (design log, D-026).
+openEMS the same discontinuity for the cross-check (design log, D-026). A plain piece of the line
+(line_two_port_model) is the device of the board's results.
 
 A model with two ports is laid out as follows, in cells of dz, and runs once with each source:
 
@@ -401,18 +402,36 @@ def dielectric_section_model(
 DIRECTIONS = (1, -1)
 
 
+def echo_steps(line_model):
+    """Time steps for a wave to run twice the length of the model, at its slowest, plus the pulse.
+
+    The waves the far absorbing layer sends back reach the port near the source only after the
+    pulse has passed it and its probes have been quiet for a while. A two-port run must not stop
+    in that pause (design log, B-018). Twice the length of the model at c / sqrt(largest eps_r)
+    is longer than the way from the source to the far layer and back to any plane.
+    """
+    model = line_model.model
+    length = model.lines[2][-1] - model.lines[2][0]
+    speed = C0 / np.sqrt(model.eps_r.max())
+    pulse = max(len(source.waveform) for source in model.sources)
+    return int(np.ceil(2 * length / speed / model.dt)) + pulse
+
+
 def two_port(make_solver, build, frequencies, *, cap, quiet=1e-6):
     """S of a device between two ports, from one run per port (transmission.s_from_runs).
 
     build(excite) returns (line_model, ports, faces) with the source of port `excite`. The
     reference planes are the faces of the device, so S belongs to the device alone. It is
-    referred to the Zc of the ports.
+    referred to the Zc of the ports. Each run lasts at least echo_steps, so that what the far
+    absorbing layer sends back is in the records of both ports.
     """
     runs = []
     for excite in (0, 1):
         line_model, ports, faces = build(excite)
         solver = make_solver(line_model.model)
-        steps = line3d.run_until_quiet(solver, line_model, cap=cap, quiet=quiet)
+        steps = line3d.run_until_quiet(
+            solver, line_model, cap=cap, quiet=quiet, min_steps=echo_steps(line_model)
+        )
         z = line_model.model.lines[2]
         fits = tuple(
             fit_line(solver, line_model, port, frequencies, reference_z=z[face], direction=d)
@@ -731,3 +750,120 @@ def fit_pair(solver, line_model, ports, frequencies):
     voltage, current = line3d.differential_spectra(solver, line_model, ports, frequencies)
     port = ports[0]
     return _fit(frequencies, voltage, current, port, port.voltage_z[0], 1, line_model.model.dt)
+
+
+# ---- plain pieces of line: the board's results ---------------------------------------------------
+
+
+def line_two_port_model(
+    section, frequencies, *, length, finest, excite, symmetry="even", gap=None, growth=1.2
+):
+    """A plain piece of the line between two ports, with the source of port `excite`.
+
+    The S of `length` of the line itself, rounded to whole cells, for the board's results
+    (analysis/phase3_board.py). It is laid out like dielectric_section_model, but nothing is added
+    between the faces: the device is the line. Returns (line_model, ports, faces).
+
+    A single trace, or a pair in a half model, "even" or "odd", with the ports on its trace at
+    x > 0. A pair must lie in one dielectric, as in pair_mode_model. gap is the distance from each
+    source to its planes, in m, source_gap unless given.
+    """
+    if len(section.signals) == 2:
+        if symmetry == "none":
+            raise ValueError("a pair is measured in a half model, even or odd")
+        f_max = np.max(frequencies)
+        one_dielectric(
+            line3d.extrude(section, 2 * PML_CELLS + 1, finest=finest, f_max=f_max, growth=growth)
+        )
+        trace = 1
+    else:
+        trace = 0
+    short, spacing = _short_model(
+        section, frequencies, finest, symmetry, traces=trace + 1, growth=growth
+    )
+    if gap is None:
+        gap = source_gap(short)
+    sources, before, faces, behind, cells_z = _two_port_layout(
+        spacing, gap, _cells(length), DEVICE_GAP_CELLS * line3d.DZ
+    )
+    line_model = _extrude(short, cells_z, finest)
+    line3d.add_mode_source(line_model, sources[excite])
+    ports = tuple(
+        line3d.add_port(line_model, f"port{n}", p, trace=trace)
+        for n, p in enumerate((before, behind))
+    )
+    return line_model, ports, faces
+
+
+def line_two_port(
+    make_solver,
+    section,
+    frequencies,
+    *,
+    length,
+    finest,
+    cap,
+    symmetry="even",
+    gap=None,
+    growth=1.2,
+):
+    """S of `length` of a plain line between two ports, from one run per port (two_port).
+
+    S is referred to the Zc of the ports. On a uniform line S11 and S22 are zero and S21 and S12
+    are exp(-gamma length), up to what the fits of the ports leave.
+    """
+
+    def build(excite):
+        return line_two_port_model(
+            section,
+            frequencies,
+            length=length,
+            finest=finest,
+            excite=excite,
+            symmetry=symmetry,
+            gap=gap,
+            growth=growth,
+        )
+
+    return two_port(make_solver, build, frequencies, cap=cap)
+
+
+def mean_of_fits(fits):
+    """gamma, Zc and corrected eps_eff of one uniform line, averaged over several port fits.
+
+    Returns (gamma, zc, eps_eff_corrected, spread), each per frequency; spread is the larger
+    relative difference of Zc and of eps_eff of any fit from the mean. On a plain line every port
+    sees the same line, so the spread shows how much the ports disagree.
+    """
+    gamma = np.mean([fit.gamma for fit in fits], axis=0)
+    zc = np.mean([fit.zc for fit in fits], axis=0)
+    eps_eff = np.mean([fit.eps_eff_corrected for fit in fits], axis=0)
+    spread = np.max(
+        [
+            np.maximum(abs(fit.zc / zc - 1), abs(fit.eps_eff_corrected / eps_eff - 1))
+            for fit in fits
+        ],
+        axis=0,
+    )
+    return gamma, zc, eps_eff, spread
+
+
+def static_correction(zc, eps_eff, same_grid, phase1):
+    """The published Z0(f) and eps_eff(f) of a run (design log, D-023): (z0, eps_eff).
+
+    Phase 1's extrapolated static values times the run's ratio to Laplace on the grid and in the
+    box of the run. same_grid and phase1 are impedance.Line; zc and eps_eff (corrected) come from
+    the fits of the run.
+    """
+    return phase1.z0 * zc / same_grid.z0, phase1.eps_eff * eps_eff / same_grid.eps_eff
+
+
+def line_s_parameters(frequencies, z0, eps_eff, length, reference):
+    """S, referred to `reference` at both ports, of `length` of a line with Z0(f) and eps_eff(f).
+
+    The line of the continuum: gamma = j omega sqrt(eps_eff) / c, without the dispersion of the
+    grid, which the corrected eps_eff no longer has (fdtd_theory.corrected_eps_eff).
+    """
+    omega = 2 * np.pi * np.asarray(frequencies, dtype=float)
+    gamma = 1j * omega * np.sqrt(eps_eff) / C0
+    return abcd_to_s(line_abcd(gamma, z0, length), reference)
