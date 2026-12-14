@@ -17,6 +17,13 @@ computed on the full grid.
 V and I are measured like on a real line. V is the integral of E from the ground plane up to the
 trace, and I follows from Ampere's law: the integral of H around the trace is the current through
 the loop.
+
+A line can also be one of several in a larger model, such as a microstrip on the top or the bottom
+of a board (Phase 4). Its cross-section then fills a region of the model's rows: from the surface
+of its reference plane up to the far side of its box, or down to it for a line under its plane,
+which the model holds upside down (line_region). The model's plane, a conductor across the whole
+width, separates the region from the rest of the cross-section, so the region's own Laplace
+solution is the static field of the whole cross-section.
 """
 
 from dataclasses import dataclass
@@ -53,7 +60,13 @@ HX, HY = ":hx", ":hy"
 
 @dataclass(frozen=True)
 class LineModel:
-    """A cross-section extruded along z, with the full mirrored grid it was made from."""
+    """A line along z in a model, with the full mirrored grid of its cross-section.
+
+    The section is upright, with its reference plane at the bottom of its box, and full_grid is in
+    its coordinates. Row j of full_grid.y is row plane_row + j of the model for a plane below the
+    trace, and row plane_row - j for a plane above it (model_rows). A model made by extrude is the
+    section alone: plane_row 0 and the plane below.
+    """
 
     section: CrossSection  # both halves, symmetric about x = 0
     model: FdtdModel
@@ -61,12 +74,20 @@ class LineModel:
     symmetry: str  # "none" for the full section, "even" or "odd" for the half at x >= 0
     first_column: int  # index in full_grid.x of the model's first grid line
     f_max: float  # Hz, highest frequency the model is meant for
-    growth: float  # of make_grid, so that a longer model of the section gets the same grid
+    growth: float | None  # of make_grid, so that a longer model of the section gets the same grid
+    plane_row: int = 0  # the model's row of the surface of the reference plane
+    # The plane lies "below" the trace, or "above" it: then the model holds the section upside down.
+    plane: str = "below"
 
     @property
     def grid(self):
-        """The grid across the line of the model, a part of full_grid for a half model."""
+        """The grid of the model across z, a part of full_grid for a half model made by extrude."""
         return Grid(self.model.lines[0], self.model.lines[1])
+
+    def model_rows(self):
+        """The model's row of each line of full_grid.y."""
+        step = 1 if self.plane == "below" else -1
+        return self.plane_row + step * np.arange(len(self.full_grid.y))
 
 
 @dataclass(frozen=True)
@@ -147,6 +168,63 @@ def extrude(section, cells_z, *, finest, f_max, symmetry="none", dz=DZ, pml_cell
     return line_model
 
 
+PLANE_SIDES = ("below", "above")
+
+
+def line_region(section, model, *, plane_row, plane="below", symmetry="even", f_max):
+    """The line of `section` in a model built elsewhere, such as one line of a board (Phase 4).
+
+    The section is given upright, with its reference plane at the bottom of its box, in its own
+    coordinates. In the model it fills the rows from plane_row, the surface of the plane, up to the
+    far side of the box (plane "below"), or down to it (plane "above": the model holds the section
+    upside down, like a microstrip on the bottom of a board). The caller builds the model: its
+    conductors and dielectrics in these rows must be those of the section, and the plane must be
+    a conductor across the whole width, so that nothing outside the region reaches the line. Its
+    rows must have the heights of the section's grid lines, and a model row must lie on the far
+    side of the box.
+
+    The full grid of the section is made from the model's lines: x mirrored for a half model,
+    whose wall at x = 0 must be that of the symmetry, and y the heights of the region's rows above
+    or below the plane, counted from the bottom of the box. So Laplace is solved on the model's
+    own lines.
+    """
+    if plane not in PLANE_SIDES:
+        raise ValueError(f"plane must be among {PLANE_SIDES}")
+    if symmetry not in SYMMETRY_WALLS:
+        raise ValueError(f"symmetry must be among {tuple(SYMMETRY_WALLS)}")
+    if section.bottom != "ground":
+        raise ValueError("give the section upright, with its ground plane at the bottom of the box")
+    _check_symmetric(section)
+    x, y = model.lines[:2]
+    # A negative row would count from the top of the model in the slices below.
+    if not 0 <= plane_row < len(y):
+        raise ValueError(f"plane_row must be a row of the model, 0 to {len(y) - 1}")
+    tolerance = 1e-6 * min(model.widths[0].min(), model.widths[1].min())
+
+    if symmetry == "none":
+        full_x, first_column = x, 0
+    else:
+        if x[0] != 0.0 or model.boundaries[0][0] != SYMMETRY_WALLS[symmetry]:
+            raise ValueError(
+                f"the {symmetry} half model needs a {SYMMETRY_WALLS[symmetry]} at x = 0"
+            )
+        full_x, first_column = np.concatenate([-x[:0:-1], x]), len(x) - 1
+    box = section.box
+    if abs(full_x[0] - box.x0) > tolerance or abs(full_x[-1] - box.x1) > tolerance:
+        raise ValueError("the section's box must span the model's width")
+
+    # Heights above (or below) the plane of the model's rows, out to the far side of the box.
+    beyond = y[plane_row:] if plane == "below" else y[plane_row::-1]
+    heights = abs(beyond - y[plane_row])
+    count = np.count_nonzero(heights <= box.y1 - box.y0 + tolerance)
+    if abs(heights[count - 1] - (box.y1 - box.y0)) > tolerance:
+        raise ValueError("no row of the model lies on the far side of the section's box")
+    full_grid = Grid(full_x, box.y0 + heights[:count])
+    return LineModel(
+        section, model, full_grid, symmetry, first_column, f_max, None, plane_row, plane
+    )
+
+
 def _check_symmetric(section):
     box = section.box
     tolerance = 1e-9 * (box.x1 - box.x0)
@@ -219,10 +297,12 @@ def _check_cell_size(line_model):
 def trace_nodes(line_model, trace=0):
     """The grid lines of the model on which trace number `trace` of the section lies.
 
-    Raises ValueError for a trace that a half model holds only as a mirror image.
+    Raises ValueError for a trace that a half model holds only as a mirror image. The rows are
+    found in the section's own grid and then turned into the model's rows, so j0 < j1 also for a
+    line upside down.
     """
     signal = line_model.section.signals[trace]
-    x, y = line_model.model.lines[:2]
+    x, y = line_model.model.lines[0], line_model.full_grid.y
     # The same tolerance as laplace._label_conductors, for edges that make_grid merged.
     tolerance = 1e-4 * min(np.diff(x).min(), np.diff(y).min())
     across = np.flatnonzero((x >= signal.x0 - tolerance) & (x <= signal.x1 + tolerance))
@@ -235,17 +315,26 @@ def trace_nodes(line_model, trace=0):
     if abs(x[center] - (signal.x0 + signal.x1) / 2) > tolerance:
         raise ValueError(f"no grid line runs through the middle of trace {trace}")
     mirrored = signal.x0 < x[0] - tolerance
-    return TraceNodes(across[0], across[-1], up[0], up[-1], center, mirrored)
+    rows = line_model.model_rows()[up]
+    return TraceNodes(across[0], across[-1], rows.min(), rows.max(), center, mirrored)
 
 
 def add_voltage_probe(line_model, name, k, trace=0):
-    """Probe of V of a trace at the plane z_k: minus the integral of Ey from y = 0 to the trace.
+    """Probe of V of a trace at the plane z_k: the trace's potential minus that of its plane.
 
-    The path runs up the middle of the trace. Its record is V at the times (n + 1) dt.
+    The path runs along the middle of the trace, from the plane to the trace. Its record is V at
+    the times (n + 1) dt. V = -(integral of E along the path): for a plane below, the path runs
+    toward +y and the weights are -dy; for a plane above it runs toward -y, from the plane down to
+    the top of the trace, and the weights are +dy.
     """
     nodes = trace_nodes(line_model, trace)
-    dy = line_model.model.widths[1][: nodes.j0]
-    line_model.model.add_probe(name, "Ey", (nodes.center, slice(0, nodes.j0), k), weights=-dy)
+    dy = line_model.model.widths[1]
+    plane = line_model.plane_row
+    if line_model.plane == "below":
+        edges, weights = slice(plane, nodes.j0), -dy[plane : nodes.j0]
+    else:
+        edges, weights = slice(nodes.j1, plane), dy[nodes.j1 : plane]
+    line_model.model.add_probe(name, "Ey", (nodes.center, edges, k), weights=weights)
 
 
 def add_current_probe(line_model, name, k, trace=0):
@@ -290,16 +379,24 @@ def current_record(solver, name):
 def static_field(line_model, voltages, dielectric=False):
     """Ex and Ey across the line, from the Laplace potential with these voltages on the traces.
 
-    The potential is solved on the full grid; a half model takes its part at x >= 0. The arrays are
-    indexed [i, j] like the solver's: ex[i, j] lies at (i + 1/2, j), ey[i, j] at (i, j + 1/2), and
-    the last entry along the field is zero.
+    The potential is solved on the full grid; a half model takes its part at x >= 0. It is put into
+    the model's rows of the line (model_rows), upside down for a plane above, and the differences
+    are taken there. So for a plane above, Ey is the upright section's, mirrored and negated.
+    Outside the line's rows the field is zero. The arrays are indexed [i, j] like the solver's
+    across z: ex[i, j] lies at (i + 1/2, j), ey[i, j] at (i, j + 1/2), and the last entry along the
+    field is zero.
     """
     solver = LaplaceSolver(line_model.section, line_model.full_grid, dielectric)
-    phi = solver.potential(voltages)[line_model.first_column :]
-    x, y = line_model.model.lines[:2]
+    model = line_model.model
+    rows = line_model.model_rows()
+    low, high = rows.min(), rows.max()
+    phi = np.zeros(model.shape[:2])
+    phi[:, rows] = solver.potential(voltages)[line_model.first_column :]
+    x, y = model.lines[:2]
     ex, ey = np.zeros(phi.shape), np.zeros(phi.shape)
-    ex[:-1, :] = -np.diff(phi, axis=0) / np.diff(x)[:, None]
-    ey[:, :-1] = -np.diff(phi, axis=1) / np.diff(y)[None, :]
+    region = slice(low, high + 1)
+    ex[:-1, region] = -np.diff(phi[:, region], axis=0) / np.diff(x)[:, None]
+    ey[:, low:high] = -np.diff(phi[:, region], axis=1) / np.diff(y)[None, low:high]
     return ex, ey
 
 

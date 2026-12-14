@@ -646,3 +646,218 @@ def test_differential_spectra_take_the_odd_part_of_a_pair():
     other = line3d.add_port(line_model, "t2", [10, 12], trace=1)
     with pytest.raises(ValueError, match="same planes"):
         line3d.differential_spectra(RecordedSolver(records), line_model, [ports[0], other], [1e9])
+
+
+# ---- a line in a region of a larger model (Phase 4) ---------------------------------------------
+
+SLAB = 0.3 * MM  # height of the part of an embedding model beyond the line's plane
+PLANES = ("below", "above")
+
+
+def shifted(section, offset):
+    """The section moved up by offset."""
+
+    def move(rect):
+        return Rect(rect.x0, rect.x1, rect.y0 + offset, rect.y1 + offset)
+
+    layers = tuple(
+        Layer(layer.y0 + offset, layer.y1 + offset, layer.eps_r) for layer in section.layers
+    )
+    signals = tuple(move(signal) for signal in section.signals)
+    return CrossSection(
+        move(section.box), signals, layers, section.bottom, section.top, section.sides
+    )
+
+
+def embed(line_model, plane):
+    """The line of an extruded model as a region of a larger model, with its plane inside it.
+
+    Beyond the plane lies a slab SLAB thick, in 4 rows, with eps_r 2.5 and a conductor of its own.
+    The plane, a conductor across the whole model, separates the slab from the line. For a plane
+    "below" the slab is at the bottom and the line's rows lie above it, at heights shifted by SLAB,
+    and the section is given in these coordinates. For "above" the line's rows are upside down at
+    the bottom, the plane lies above them and the slab on top; the section is given upright, as it
+    is. Returns the region's LineModel.
+    """
+    section, model = line_model.section, line_model.model
+    y = line_model.full_grid.y  # from 0, the plane, for every case here
+    height = y[-1]
+    slab = np.linspace(0.0, SLAB, 5)
+    far_side = line3d.SIDE_WALLS[section.top]
+    if plane == "below":
+        lines = np.concatenate([slab, SLAB + y[1:]])
+        plane_row, walls, given = 4, ("pec", far_side), shifted(section, SLAB)
+
+        def place(y0, y1):
+            return (y0 + SLAB, y1 + SLAB)
+
+        slab_bottom = 0.0
+    else:
+        lines = np.concatenate([height - y[::-1], height + slab[1:]])
+        plane_row, walls, given = len(y) - 1, (far_side, "pec"), section
+
+        def place(y0, y1):
+            return (height - y1, height - y0)
+
+        slab_bottom = height
+
+    x, z = model.lines[0], model.lines[2]
+    embedded = FdtdModel(
+        x,
+        lines,
+        z,
+        boundaries=(model.boundaries[0], walls, ("cpml", "cpml")),
+        pml_cells=model.pml_cells[2],
+        cpml_alpha=line3d.LINE_CPML_ALPHA,
+    )
+    everywhere = (-np.inf, np.inf)
+    for layer in section.layers:
+        embedded.add_dielectric(everywhere, place(layer.y0, layer.y1), everywhere, layer.eps_r)
+    for signal in section.signals:
+        if line_model.symmetry == "none" or signal.x1 > 0:
+            embedded.add_conductor((signal.x0, signal.x1), place(signal.y0, signal.y1), everywhere)
+    embedded.add_conductor(everywhere, place(0.0, 0.0), everywhere)  # the plane
+    embedded.add_dielectric(everywhere, (slab_bottom, slab_bottom + SLAB), everywhere, 2.5)
+    in_slab = (slab_bottom + SLAB / 4, slab_bottom + SLAB / 2)
+    embedded.add_conductor((x[1], x[3]), in_slab, everywhere)
+    return line3d.line_region(
+        given, embedded, plane_row=plane_row, plane=plane, symmetry=line_model.symmetry, f_max=F_MAX
+    )
+
+
+@pytest.mark.parametrize("plane", PLANES)
+@pytest.mark.parametrize(("name", "symmetry"), MODELS)
+def test_region_has_the_grid_and_the_traces_of_the_section(name, symmetry, plane):
+    """line_region rebuilds the section's grid from the model's lines and finds its traces there.
+
+    x is the same mirrored grid; y the heights of the rows from the plane, which differ from the
+    section's own lines only by the rounding of the shift. The traces lie on the model's rows of
+    the section's rows, which for a plane above run downward, so their order turns around.
+    """
+    alone = build(name, symmetry)
+    region = embed(alone, plane)
+    section, finest = CASES[name]
+    np.testing.assert_array_equal(region.full_grid.x, alone.full_grid.x)
+    assert region.first_column == alone.first_column
+    offset = SLAB if plane == "below" else 0.0
+    np.testing.assert_allclose(
+        region.full_grid.y, alone.full_grid.y + offset, rtol=0, atol=1e-9 * finest
+    )
+    rows = region.model_rows()
+    y = region.model.lines[1]
+    heights = abs(y[rows] - y[region.plane_row])
+    np.testing.assert_allclose(heights, alone.full_grid.y, rtol=0, atol=1e-9 * finest)
+    if plane == "above":
+        assert np.all(np.diff(rows) == -1) and rows[0] == region.plane_row
+
+    for trace in traces_in(alone):
+        nodes, expected = line3d.trace_nodes(region, trace), line3d.trace_nodes(alone, trace)
+        ends = sorted(rows[[expected.j0, expected.j1]])
+        assert (nodes.i0, nodes.i1, nodes.center, nodes.mirrored) == (
+            expected.i0,
+            expected.i1,
+            expected.center,
+            expected.mirrored,
+        )
+        assert (nodes.j0, nodes.j1) == tuple(ends)
+
+
+@pytest.mark.parametrize("plane", PLANES)
+@pytest.mark.parametrize(("name", "symmetry"), MODELS)
+@pytest.mark.parametrize("dielectric", [False, True])
+def test_region_static_field_is_that_of_the_section(name, symmetry, plane, dielectric):
+    """The static field of a region is the section's, in its rows; zero elsewhere; V of a trace.
+
+    For a plane below, Ex and Ey are those of the section alone, shifted. For a plane above they
+    are mirrored, and Ey changes sign: the potential is the same at mirrored points, but up and
+    down are exchanged. Outside the line's rows, in the plane and the slab with its conductor,
+    there is no field. The voltage probe then reads the trace's voltage, also on a line under its
+    plane, where its path runs down from the plane.
+    """
+    alone = build(name, symmetry)
+    region = embed(alone, plane)
+    trace_voltages = voltages(alone)
+    ex_alone, ey_alone = line3d.static_field(alone, trace_voltages, dielectric)
+    ex, ey = line3d.static_field(region, trace_voltages, dielectric)
+    rows = region.model_rows()
+    edges = np.minimum(rows[:-1], rows[1:])  # the model's Ey between two rows of the region
+    sign = 1.0 if plane == "below" else -1.0
+    scale = max(np.max(abs(ex_alone)), np.max(abs(ey_alone)))
+    np.testing.assert_allclose(ex[:, rows], ex_alone, rtol=0, atol=1e-11 * scale)
+    np.testing.assert_allclose(ey[:, edges], sign * ey_alone[:, :-1], rtol=0, atol=1e-11 * scale)
+    outside_ex, outside_ey = np.ones(ex.shape, bool), np.ones(ey.shape, bool)
+    outside_ex[:, rows], outside_ey[:, edges] = False, False
+    assert np.all(ex[outside_ex] == 0) and np.all(ey[outside_ey] == 0)
+
+    fields = {"Ey": np.repeat(ey[:, :, None], CELLS_Z + 1, axis=2)}
+    for trace in traces_in(alone):
+        line3d.add_voltage_probe(region, f"V{trace}", K, trace)
+        assert abs(probe_value(region.model, f"V{trace}", fields) - trace_voltages[trace]) < 1e-12
+        points = region.model.probes[f"V{trace}"]
+        nodes = line3d.trace_nodes(region, trace)
+        if plane == "below":
+            assert points.j.min() == region.plane_row and points.j.max() == nodes.j0 - 1
+        else:
+            assert points.j.min() == nodes.j1 and points.j.max() == region.plane_row - 1
+
+
+@pytest.mark.parametrize("plane", PLANES)
+@pytest.mark.parametrize(("name", "symmetry"), [("microstrip", "even"), ("pair", "odd")])
+def test_region_runs_like_the_section_alone(name, symmetry, plane):
+    """A run of the region, with its mode source and a port, records what the section alone does.
+
+    The plane separates the region from the rest of the model, so the fields in the region are
+    those of the section alone, mirrored for a plane above, up to rounding. This checks the source
+    from the embedded static field, and V and I of a port, together. Upside down, V is still the
+    trace minus the plane, and I still flows toward +z: the loop of the current probe is the same.
+    The run lasts as long as the source pulse, past its peak.
+    """
+    records = []
+    for line_model in (build(name, symmetry), embed(build(name, symmetry), plane)):
+        line3d.add_mode_source(line_model, K)
+        line3d.add_port(line_model, "p", [K - 1, K + 1], trace=traces_in(line_model)[-1])
+        solver = NumpyFdtd(line_model.model)
+        solver.run(len(line_model.model.sources[0].waveform))
+        records.append(
+            [solver.probe(f"p.V{p}") for p in (0, 1)]
+            + [line3d.current_record(solver, f"p.I{p}") for p in (0, 1)]
+        )
+    for alone, region in zip(*records, strict=True):
+        assert np.max(abs(alone)) > 0
+        np.testing.assert_allclose(region, alone, rtol=0, atol=1e-10 * np.max(abs(alone)))
+
+
+def test_invalid_regions_are_rejected():
+    """The section must be upright, fill whole rows, span the model, and match the wall at x = 0."""
+    alone = build("microstrip", "even")
+    region = embed(alone, "below")
+    section, model = region.section, region.model
+    kwargs = {"plane_row": region.plane_row, "f_max": F_MAX}
+    line3d.line_region(section, model, **kwargs)
+    with pytest.raises(ValueError, match="plane must be"):
+        line3d.line_region(section, model, plane="beside", **kwargs)
+    with pytest.raises(ValueError, match="symmetry must be"):
+        line3d.line_region(section, model, symmetry="half", **kwargs)
+    with pytest.raises(ValueError, match="pec at x = 0"):
+        line3d.line_region(section, model, symmetry="odd", **kwargs)
+    upside_down = CrossSection(section.box, section.signals, section.layers, bottom="open")
+    with pytest.raises(ValueError, match="upright"):
+        line3d.line_region(upside_down, model, **kwargs)
+    box = section.box
+    narrower = CrossSection(
+        Rect(box.x0 / 2, box.x1 / 2, box.y0, box.y1), section.signals, section.layers
+    )
+    with pytest.raises(ValueError, match="width"):
+        line3d.line_region(narrower, model, **kwargs)
+    y = model.lines[1]
+    between_rows = (y[-1] + y[-2]) / 2
+    lower = CrossSection(
+        Rect(box.x0, box.x1, box.y0, between_rows), section.signals, section.layers
+    )
+    with pytest.raises(ValueError, match="far side"):
+        line3d.line_region(lower, model, **kwargs)
+    with pytest.raises(ValueError, match="far side"):
+        line3d.line_region(section, model, plane_row=region.plane_row + 1, f_max=F_MAX)
+    for plane_row in (-1, len(y)):
+        with pytest.raises(ValueError, match="plane_row must be"):
+            line3d.line_region(section, model, plane_row=plane_row, f_max=F_MAX)
