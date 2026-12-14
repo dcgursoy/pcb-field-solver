@@ -1348,3 +1348,63 @@ sum. Each costs more of the error budget than the cut at 20 GHz. Without the wei
 step is 7.5e-5 off, and with the edge at 4 sigma 3.0e-5: such an edge has risen by (1/2) erfc(4 / sqrt(2)) =
 3.2e-5 before the record starts, which the sum leaves out; at 5 sigma it is 2.9e-7. Both are inside T16's
 limits, so the delay test, whose limit is the truncation bound, catches them.
+
+### D-030: crosstalk of a pair is composed from its even and odd mode, at any length by formula (2026-12-14)
+
+`coupled_lines.py` gives the four-port of a uniform coupled section of length l, every port terminated in the same
+resistor R. The ports are numbered 1 aggressor near end, 2 aggressor far end, 3 victim near end and 4 victim far
+end, so NEXT = S31 and FEXT = S41 (complex, not magnitudes). The reference planes are the end faces of the
+section.
+
+- **Why per mode, and not a port on each trace.** A port fits one gamma to V and I of one trace (D-013). On a
+  coupled microstrip each trace carries the even and the odd mode, whose gamma differ, so V along z is a sum of
+  four waves and a fit with one gamma is wrong. The residual would show this only in part: a second wave with a
+  similar beta is fitted away (D-013).
+- **Why the modes do not mix.** The pair, its terminations and the four ports are symmetric about x = 0, and so
+  is the grid: the full model gives twice Zc of the odd half model to 1.34e-14 (T12, V-008). Each mode is
+  therefore measured on its own, in the half model with a magnetic wall at x = 0 (even) or an electric wall (odd)
+  (D-020).
+- **Each mode is a two-port in R.** A half-model port measures V and I of one trace, and a resistor R at each
+  trace gives V = -R I in both modes. So Se and So are the 2 x 2 S of one trace's line with that mode's Z0 and
+  eps_eff, referred to R (`line_cases.line_s_parameters`). This is the identity Phase 3 used: the odd half model
+  in 50 ohm is Sdd in 100 ohm.
+- **The composition** (`four_port_from_modes`). With the waves a_e = (a1 + a3) / 2 and a_o = (a1 - a3) / 2 and
+  the ports in the order 1, 2, 3, 4, S = 1/2 [[Se + So, Se - So], [Se - So, Se + So]]. Hence
+  NEXT = S31 = (Se11 - So11) / 2, FEXT = S41 = (Se21 - So21) / 2 and the through S21 = (Se21 + So21) / 2. This is
+  exact for a uniform symmetric pair between ideal terminations.
+- **Lengths by formula, not by runs** (`coupled_line_s`). One run per mode and spacing gives Z_m(f) and
+  eps_m(f); the four-port at any length then follows from these four quantities. That the S of a uniform line in
+  the FDTD equals `line_abcd` of its fitted gamma and Zc was measured in Phase 3: 2.04e-7 on L1 and 4.84e-9 on
+  the L3 pair (V-010). What the FDTD adds is the dispersion and the difference of eps_e and eps_o on the
+  microstrip, which drive FEXT.
+- **At DC** gamma = 0, every mode's S is [[0, 1], [1, 0]], and the pair is two separate wires: S21 = S43 = 1 and
+  every other entry 0, as `time_domain.step_response` needs (D-029).
+- **NEXT plateau** (`next_plateau`). For Z0 that do not change with frequency, NEXT of a step between the end of
+  its edge and the return of the faster mode from the far end is (rho_e - rho_o) / 2, rho_m = (Z_m - R) /
+  (Z_m + R): each mode's reflection at the near end before the far end can answer. At R = sqrt(Ze Zo) this is
+  Pozar's C / (1 + sqrt(1 - C^2)) with C = (Ze - Zo) / (Ze + Zo).
+
+**Tests** (`tests/test_coupled_lines.py`). The measured values are the largest over the cases of each test,
+printed by a scratch run of the same cases (not kept):
+
+| Test | Case | Reference | Measured | Limit |
+|---|---|---|---|---|
+| T15a | synthetic lossy, dispersive modes with complex Z0 and gamma_e != gamma_o (near 62 and 41 ohm, eps 3.05 and 2.62), 0.05 to 20 GHz, l = 1, 10 and 100 mm, R = 30, 50 and 75 ohm | chain matrix expm(-[[0, Z'], [Y', 0]] l) of the coupled telegrapher's equations, with Zs +- Zm = gamma_m Z_m and Ys +- Ym = gamma_m / Z_m, terminations solved as a 4 x 4 system | max \|dS\| of the four-port 1.52e-14 | 1e-12 |
+| T15b | Ze 62 ohm, Zo 41 ohm, both eps 2.9, R = sqrt(Ze Zo), same lengths | Pozar's coupler (Microwave Engineering, 7.6) | \|S41\| 2.0e-16; S31 2.9e-15; S21 1.43e-14 | 1e-14; 1e-12; 1e-12 |
+| plateau | the dispersionless modes of T16a, 50 mm, R = 30 ohm, 50 ohm and sqrt(Ze Zo), NEXT from 4 sigma after the edge to 4 sigma before 2 T_o | (rho_e - rho_o) / 2 | 3.1e-6 of the step | 1e-4 |
+
+The chain matrix shares no code with the composition or with the ABCD formulas of `transmission`. Its currents
+are scaled by R, so that both blocks of the matrix are about gamma in size and `scipy.linalg.expm` stays
+accurate at 100 mm. In T15a NEXT reaches 0.30 and FEXT 0.93 (100 mm of lossy line, where the two modes drift
+apart by more than pi in phase at 20 GHz), so a wrong composition cannot hide. Further tests: the pair at DC is
+two wires, exactly; the composition is reciprocal and the victim sees what the aggressor sees, exactly; the
+plateau at sqrt(Ze Zo) equals C / (1 + sqrt(1 - C^2)) to 1e-14.
+
+Broken on purpose (scratch runs, not kept), the composition fails T15a in every case: the sign of Se - So
+flipped, the two blocks swapped, the odd mode referred to 2R (the 50 / 100 ohm confusion of a differential
+port), the near and far end of Se - So swapped (S31 for S41), and Se taken for (Se + So) / 2. The plateau's sign
+flipped fails both plateau tests, and Pozar's S31 without its j fails T15b.
+
+Where this differs from the plan: the modes are passed as two `Mode`s (Z0 and eps_eff, as the published values
+of D-023 come) instead of one `modes` argument, and `pozar_coupler` returns S21 and S31 only, since S11 and S41
+of the ideal coupler are zero.
