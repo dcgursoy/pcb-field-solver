@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from pcbfield.cross_section import microstrip
-from pcbfield.grid import make_grid
+from pcbfield.grid import graded_lines, make_grid
 
 FINEST, GROWTH = 0.01, 1.3
 
@@ -51,3 +51,16 @@ def test_refined_grid_halves_every_cell(grid):
     refined = grid.refined()
     np.testing.assert_allclose(np.diff(refined.x)[::2], np.diff(grid.x) / 2)
     np.testing.assert_allclose(refined.y[::2], grid.y)
+
+
+def test_graded_lines_grow_up_to_the_largest_cell():
+    """With `largest`, the cells stop growing at that size; the edges and the ends stay lines."""
+    edges, start, end = (0.3, 0.37, 1.9), 0.0, 5.0
+    lines = graded_lines(edges, start, end, FINEST, GROWTH, largest=0.2)
+    cells = np.diff(lines)
+    assert cells.max() <= 0.2 * (1 + 1e-12) and cells.min() <= FINEST
+    assert np.diff(graded_lines(edges, start, end, FINEST, GROWTH)).max() > 0.4  # without it
+    for edge in (start, *edges, end):
+        assert np.abs(lines - edge).min() < 1e-9 * FINEST
+    with pytest.raises(ValueError, match="largest"):
+        graded_lines(edges, start, end, FINEST, GROWTH, largest=FINEST / 2)

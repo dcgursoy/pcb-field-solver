@@ -1592,3 +1592,98 @@ largest slope, so that Kf and the first-order FEXT are comparable with the erf e
 The peaks are signed (the value of largest magnitude). To keep the files small, the spectra and waveforms are
 written at 10, 50 and 100 mm only (the waveforms to 1.6 ns, every second sample); the tables in `crosstalk.md` give
 all seven lengths of the plan, and any other length is one call of `coupled_lines.coupled_line_s`.
+
+### D-032: the via model: a square via from L1 to L6 between infinite plane pairs, with and without two return vias (2026-12-14)
+
+`via3d.via_model` builds the model of a through via from the 50 ohm microstrip on L1 (`se50_L1`,
+w = 0.144 mm) to the same trace on L6, from the stackup file. The geometry is all that this entry covers; the runs
+and the ports are D-033.
+
+- **Copper.** The sizes are assumptions, accepted by the user; a board maker's may differ.
+  - The L1 trace runs along z from the -z absorbing layer to the via axis at z = 0, the L6 trace from the axis to
+    the +z layer.
+  - The signal via is a square barrel of 0.25 mm from the bottom of L6 to the top of L1, with square pads of
+    0.50 mm on L1 and L6 only. L2, L4 and L5 have square antipads of 0.80 mm around it. L3 has no copper.
+  - With return vias: two more vias like the signal via, barrel and pads, at x = +-1.0 mm and z = 0. They pass
+    through L2, L4 and L5 without an antipad, so they join the planes.
+- **Boundaries.**
+  - x: the half model x >= 0, with a magnetic wall at x = 0. The via, its traces and the return vias are
+    symmetric about it. From x = 2.5 mm an absorbing layer of 10 equal cells, alpha 0, which the planes run
+    through.
+  - z: absorbing layers at both ends, alpha 0 (B-014); planes, dielectrics and traces run through them (D-015).
+  - y: magnetic walls 10 h = 0.92 mm above the L1 copper and below the L6 copper.
+
+  With the far x and both z ends absorbing, the plane pairs L2-L4 and L4-L5 are infinite: the wave that the via
+  launches between them leaves the model. Closed magnetic sides would make each plane pair a line along z, whose
+  impedance in the return path is set by the arbitrary width; electric sides would short the planes like distant
+  return vias. Between a plane and a magnetic wall no wave travels below a cutoff far above the band, so the line
+  regions have no box modes near the band to ring slowly, as the closed boxes of Phase 3 did.
+- **Grid.**
+  - x and z have a line on every edge of the trace, barrels, pads and antipads, with the finest cells next to
+    them and a growth of 1.2 (`grid.graded_lines`, formerly `_grid_lines`).
+  - Across the board the cells grow to at most 0.15 mm (`LARGEST_CELL`), well under the 0.37 mm that
+    `CELLS_PER_WAVELENGTH` allows in FR-4 at 20 GHz. The absorbing cells on x are 0.15 mm, so the layer's cells
+    are equal, as `FdtdModel` asks.
+  - z is graded within 1 mm of the via axis, mirrored about it, and has cells of `line3d.DZ` = 0.1 mm beyond,
+    where the ports lie (D-033).
+  - y has a line on every surface of a layer. Every inner copper layer is one cell, 35 µm, on every grid: the
+    planes, with FR-4 in their antipads, and L3. The refinement of T28 therefore does not refine through the
+    copper.
+  - The y lines from the bottom of L2 up to the top wall are mirrored to the bottom of the model, so the regions
+    of the L1 and the L6 line are mirror images to the last bit (T22). The builder checks that the three outer
+    layers on the bottom mirror those on the top.
+  - Both cases, with and without return vias, have the same grid: the lines of the return vias are there also
+    without them, so the two cases differ only in copper.
+- **The lines.** Each trace is a `line3d.LineModel` in its region of the model (`line_region`), for its mode
+  source and its ports: the L1 line above L2, the L6 line upside down below L5. Both use the L1 section of
+  `stackup.line_section`, with its top 10 h above the copper, magnetic, and widened to the model's width.
+- **Run size.** `run_size` gives the cells, the time step and `echo_steps` of a model before any run, so that
+  the rule of the plan's section 6 can project the run time on one grid from a measured run on another.
+
+The grids of the plan (scratch run of `via_model`, not kept); the cells along z depend on the layout of D-033:
+
+| Finest cell | Cells across (x by y) | Cells in the graded 2 mm of z | Smallest cell x, y, z | dt |
+|---|---|---|---|---|
+| 80 µm | 39 x 46 | 26 | 26.5, 35.0, 62.5 µm | 6.609e-14 s |
+| 56.6 µm | 53 x 48 | 38 | 26.5, 35.0, 28.4 µm | 5.598e-14 s |
+| 40 µm | 56 x 60 | 42 | 26.5, 20.9, 28.4 µm | 4.693e-14 s |
+| 28.3 µm | 71 x 74 | 56 | 17.2, 15.9, 17.2 µm | 3.187e-14 s |
+| 20 µm | 81 x 86 | 62 | 12.0, 12.6, 14.0 µm | 2.443e-14 s |
+
+The smallest x cells of the three coarser grids are half the 53 µm between the trace's edge and the barrel's.
+
+**T22** (`tests/test_via3d.py`): the five grids, both cases, 15 cells of line beyond the graded part of z, no run.
+
+| Measure | Measured | Limit |
+|---|---|---|
+| perfectly conducting edges against the geometry, written out from the plan and the file in the test: an edge is copper if its middle is | equal | exact |
+| y lines from the bottom of L2 up against those from the top of L5 down, negated; the two lines' full grids | equal | exact |
+| inner copper layers one cell; no cell across the board above 0.15 mm; dielectrics | as specified | exact |
+| z lines against themselves negated and reversed | equal | exact |
+| largest z cell within 1 mm of the axis | under 0.1 mm | 0.1 mm |
+| y walls against 0.78 mm + 10 h (h = 0.092 mm); start of the x absorbing layer against 2.5 mm | 0 | 1e-12 m |
+| absorbing cells (10 on x and z, none on y) and their alpha (0, B-014) | as specified | exact |
+| absorbing cells against 0.15 mm (x) and 0.1 mm (z) | 2.7e-15 relative | 1e-12 |
+| V of the embedded static field, the L1 and the L6 line | 1.1e-16 | 1e-12 |
+
+The test also checks by name that the barrel runs from L6 to L1, that the antipads are open, that L2, L4 and L5
+are copper where a return via stands and that L3 holds only the barrels. `run_size` equals the model's cells and
+time step, and `line_cases.echo_steps` once a mode source is in. Broken on purpose (scratch runs, not kept), the
+tests fail: a plane without its antipad, the antipad half its size, a return via that stops at L4, the barrel
+starting at L5, copper in L3, no pad on L6, the L6 trace on the wrong side of the axis, the return vias at
+1.1 mm, the y lines not mirrored, the planes two cells thick, the absorbing cells on x or z unequal, the cells
+across not limited to 0.15 mm, the L6 line's plane taken at the top of L5, air in the antipads, `run_size`
+without the pulse, the default alpha of the absorbing layer, 8 absorbing cells, the z core without the 0.1 mm
+limit, the -z half graded on its own (growth 1.25), the walls at 5 h and the x absorbing layer from 2.0 mm.
+Taking the -z half straight from `graded_lines` instead of mirroring it changes nothing on these grids:
+`graded_lines` already gives lines mirrored to the last bit for mirrored edges.
+
+Where this differs from the plan:
+- The plan makes the planes one cell; here every inner copper layer is, L3 too. L3 holds no copper and is
+  filled with FR-4 like its neighbours, and its two cells of 17.5 µm were the smallest of the coarser grids: with
+  them dt was 4.696e-14 s at 80 µm and 4.289e-14 s at 56.6 and 40 µm (scratch run, not kept).
+- The mirrored region starts at the bottom of L2, so it includes the plane's cell; z is mirrored about the via
+  axis too. The plan names neither.
+- The plan gives no largest cell; 0.15 mm is the value of its planning script.
+- The length of line beyond the graded part of z is a parameter, `line_cells`; the layout along z, and with it
+  the cells of a production model, come with the ports in D-033.

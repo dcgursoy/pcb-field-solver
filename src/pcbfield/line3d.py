@@ -405,6 +405,15 @@ def static_field(line_model, voltages, dielectric=False):
 SOURCE_BANDWIDTH = 30e9  # Hz, of the pulse of a mode source (signals.gaussian_pulse)
 
 
+def pulse_steps(dt, bandwidth=SOURCE_BANDWIDTH):
+    """Time steps of the pulse of add_mode_source: 9 widths of gaussian_pulse, plus one.
+
+    The pulse peaks 4.5 widths after its start, so it ends as small as it starts.
+    """
+    width = 0.58 / bandwidth  # that of gaussian_pulse
+    return int(np.ceil(9 * width / dt)) + 1
+
+
 def mode_voltages(line_model):
     """Voltages of the traces in the mode that a model holds.
 
@@ -454,8 +463,7 @@ def add_mode_source(line_model, k, *, voltages=None, weights="current", bandwidt
     else:
         raise ValueError('weights must be "current" or "field"')
 
-    width = 0.58 / bandwidth  # that of gaussian_pulse, which peaks 4.5 widths after its start
-    pulse = gaussian_pulse(model.dt, int(np.ceil(9 * width / model.dt)) + 1, bandwidth)
+    pulse = gaussian_pulse(model.dt, pulse_steps(model.dt, bandwidth), bandwidth)
     coefficients = model.e_coefficients()
     for name, field in zip(("Ex", "Ey"), fields, strict=True):
         cb = coefficients[name][1][:, :, k]

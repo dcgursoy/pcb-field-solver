@@ -20,27 +20,35 @@ def _halve_cells(lines):
     return np.sort(np.concatenate([lines, middles]))
 
 
-def _offsets(length, finest, growth):
-    """Distances 0 ... length, in steps that start at `finest` and grow by the factor `growth`."""
+def _offsets(length, finest, growth, largest=np.inf):
+    """Distances 0 ... length, in steps from `finest` that grow by `growth` up to `largest`."""
     sizes = [finest]
     while sum(sizes) < length:
-        sizes.append(sizes[-1] * growth)
+        sizes.append(min(sizes[-1] * growth, largest))
     offsets = np.concatenate([[0.0], np.cumsum(sizes)])
     return offsets * (length / offsets[-1])  # shrunk a little, to end exactly at length
 
 
-def _grid_lines(edges, start, end, finest, growth):
-    """Grid lines from start to end, through all edges, with the finest cells next to the edges."""
+def graded_lines(edges, start, end, finest, growth, largest=np.inf):
+    """Grid lines from start to end, through all edges, with the finest cells next to the edges.
+
+    Away from the edges the cells grow by the factor `growth` up to `largest`. A model whose
+    absorbing layer needs equal cells can then append cells of `largest` (via3d).
+    """
+    if largest < finest:
+        raise ValueError("the largest cell must not be smaller than the finest")
     edges = sorted(edge for edge in edges if start < edge < end)
     if not edges:
         raise ValueError("there is no edge inside the box to refine the grid around")
 
-    pieces = [edges[0] - _offsets(edges[0] - start, finest, growth)[::-1]]
+    def offsets(length):
+        return _offsets(length, finest, growth, largest)
+
+    pieces = [edges[0] - offsets(edges[0] - start)[::-1]]
     for left, right in zip(edges[:-1], edges[1:], strict=True):
         half = (right - left) / 2  # fine at both ends, coarsest in the middle
-        offsets = _offsets(half, finest, growth)
-        pieces += [left + offsets, right - offsets[::-1]]
-    pieces.append(edges[-1] + _offsets(end - edges[-1], finest, growth))
+        pieces += [left + offsets(half), right - offsets(half)[::-1]]
+    pieces.append(edges[-1] + offsets(end - edges[-1]))
 
     lines = np.concatenate(pieces)
     distinct = np.diff(lines, prepend=-np.inf) > 1e-6 * finest  # neighboring pieces share a line
@@ -61,8 +69,8 @@ def make_grid(section, finest=None, growth=1.2):
     if finest is None:
         finest = min(*_gaps(x_edges | {box.x0, box.x1}), *_gaps(y_edges | {box.y0, box.y1})) / 10
     return Grid(
-        _grid_lines(x_edges, box.x0, box.x1, finest, growth),
-        _grid_lines(y_edges, box.y0, box.y1, finest, growth),
+        graded_lines(x_edges, box.x0, box.x1, finest, growth),
+        graded_lines(y_edges, box.y0, box.y1, finest, growth),
     )
 
 
