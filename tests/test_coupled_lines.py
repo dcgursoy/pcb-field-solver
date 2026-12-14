@@ -7,9 +7,11 @@ from scipy.linalg import expm
 from pcbfield.coupled_lines import (
     Mode,
     coupled_line_s,
+    crosstalk_steps,
     four_port_from_modes,
     next_plateau,
     pozar_coupler,
+    weak_coupling,
 )
 from pcbfield.fdtd_model import C0
 from pcbfield.time_domain import EDGE_SIGMA, step_response
@@ -148,3 +150,70 @@ def test_next_plateau_in_sqrt_ze_zo_is_pozars_backward_coupling():
     coupling = (z_e - z_o) / (z_e + z_o)
     expected = coupling / (1 + np.sqrt(1 - coupling**2))
     assert next_plateau(z_e, z_o, np.sqrt(z_e * z_o)) == pytest.approx(expected, rel=1e-14)
+
+
+def test_crosstalk_steps_add_the_exact_dc_value():
+    """crosstalk_steps from 0.05 GHz equals the step response of S with the DC value written out.
+
+    At DC the pair is two wires (S21 = S43 = 1, the rest 0) whatever its modes. These are
+    dispersive, so the values that stand in for DC differ from all others.
+    """
+    dc = np.zeros((1, 4, 4))
+    dc[0, 1, 0] = dc[0, 0, 1] = dc[0, 3, 2] = dc[0, 2, 3] = 1
+    s = np.concatenate([dc, coupled_line_s(FREQUENCIES, EVEN, ODD, 10 * MM, 50.0)])
+    t_expected, expected = step_response(np.concatenate([[0.0], FREQUENCIES]), s[:, 2:, 0])
+    t, near_end, far_end = crosstalk_steps(FREQUENCIES, EVEN, ODD, 10 * MM, 50.0)
+    np.testing.assert_array_equal(t, t_expected)
+    assert np.max(abs(expected[:, 0])) > 0.05  # NEXT
+    assert np.max(abs(expected[:, 1])) > 1e-3  # FEXT
+    assert np.max(abs(near_end - expected[:, 0].real)) <= 1e-15
+    assert np.max(abs(far_end - expected[:, 1].real)) <= 1e-15
+    assert np.max(abs(expected.imag)) <= 1e-12  # a real step has a real response
+
+
+def test_crosstalk_steps_of_constant_modes_reach_the_next_plateau():
+    """Modes given as constants: NEXT lies on (rho_e - rho_o) / 2 until the echo, 1e-4."""
+    t, near_end, _ = crosstalk_steps(FREQUENCIES, STEADY_EVEN, STEADY_ODD, 50 * MM, 50.0)
+    round_trip = 2 * 50 * MM * np.sqrt(STEADY_ODD.eps_eff) / C0
+    plateau = (t >= 4 * EDGE_SIGMA) & (t <= round_trip - 4 * EDGE_SIGMA)
+    expected = next_plateau(STEADY_EVEN.z0, STEADY_ODD.z0, 50.0)
+    assert np.max(abs(near_end[plateau] - expected)) <= 1e-4
+
+
+# Inductance and capacitance matrices per metre of a pair, with the coupling of a microstrip:
+# Lm / L = 0.2 > Cm / C = 0.125 (the capacitances in Maxwell's form, C12 = -Cm). The matrices are
+# chosen so that neither mode has the delay sqrt(L C): (L +- Lm)(C -+ Cm) != L C.
+L_MATRIX = np.array([[400e-9, 80e-9], [80e-9, 400e-9]])
+C_MATRIX = np.array([[120e-12, -15e-12], [-15e-12, 120e-12]])
+
+
+def modes_of_matrices(inductance, capacitance):
+    """Z0 and eps_eff of the even and odd mode: the matrices seen by V = (1, 1) and (1, -1)."""
+    modes = []
+    for vector in (np.array([1.0, 1.0]), np.array([1.0, -1.0])):
+        l_mode = vector @ inductance @ vector / 2
+        c_mode = vector @ capacitance @ vector / 2
+        modes.append(Mode(z0=np.sqrt(l_mode / c_mode), eps_eff=C0**2 * l_mode * c_mode))
+    return modes
+
+
+def test_weak_coupling_recovers_the_matrices():
+    """Lm / L, Cm / C and sqrt(L C) from the modes equal those of the matrices, to rounding."""
+    even, odd = modes_of_matrices(L_MATRIX, C_MATRIX)
+    inductive, capacitive, delay = weak_coupling(even, odd)
+    assert inductive == pytest.approx(0.2, rel=1e-13)
+    assert capacitive == pytest.approx(0.125, rel=1e-13)
+    assert delay == pytest.approx(np.sqrt(400e-9 * 120e-12), rel=1e-13)
+
+
+def test_weak_coupling_in_one_dielectric_is_pozars_coupling():
+    """With eps_e = eps_o both ratios are C = (Ze - Zo) / (Ze + Zo), so the far end gets nothing.
+
+    Then L C = eps / c^2 + Lm Cm (the product of the matrices is eps / c^2 times the identity), so
+    sqrt(L C) = sqrt(eps) / (c sqrt(1 - C^2)).
+    """
+    inductive, capacitive, delay = weak_coupling(COUPLER_EVEN, COUPLER_ODD)
+    coupling = (COUPLER_EVEN.z0 - COUPLER_ODD.z0) / (COUPLER_EVEN.z0 + COUPLER_ODD.z0)
+    assert inductive == pytest.approx(coupling, rel=1e-14)
+    assert capacitive == pytest.approx(coupling, rel=1e-14)
+    assert delay == pytest.approx(np.sqrt(2.9) / C0 / np.sqrt(1 - coupling**2), rel=1e-14)

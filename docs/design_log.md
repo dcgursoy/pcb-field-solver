@@ -1460,10 +1460,10 @@ from the larger eps_eff.
 Where this differs from the plan: `smallest_plane_spacing` is added here, since the small T18 needs the rule
 before commit 4; the plan names no place for it.
 
-### V-011: crosstalk of the board's pairs, part 1: the modes (2026-12-14)
+### V-011: crosstalk of the board's pairs: the modes, then the crosstalk (2026-12-14)
 
-`analysis/phase4_crosstalk.py --modes` on the C++ CPU solver in double precision, on AC power. The rows are in
-`results/phase4/crosstalk_modes.md`, the published values per frequency in
+**Part 1: the modes.** `analysis/phase4_crosstalk.py --modes` on the C++ CPU solver in double precision, on AC
+power. The rows are in `results/phase4/crosstalk_modes.md`, the published values per frequency in
 `results/phase4/crosstalk_modes_frequencies.csv`, and the runs in `results/phase4/crosstalk_modes_runs.csv`.
 
 - **L1 pairs** (D-031): the 50 ohm trace on L1 (w = 0.144 mm) as a pair at s = w, 2 w and 3 w, one run per
@@ -1524,3 +1524,71 @@ makes this cheap. Besides `crosstalk_modes.{csv,md}` the script writes the publi
 `crosstalk_modes_frequencies.csv` and `crosstalk_modes_runs.csv`, as the scripts of Phase 3 do. T18 is judged
 at the planes at 12 mm, from which the values are published; the planes at the gap of the rule are reported
 (at most 9.23e-6). `line_cases.static_fit` is new: `static_limit` is its value at f = 0.
+
+**Part 2: the crosstalk.** `analysis/phase4_crosstalk.py --crosstalk` runs no solver: it reads the published modes
+of part 1 and composes the four-port of every pair at every length (D-030), with the same ideal resistor at the
+four ports: 50 ohm, and sqrt(Ze Zo) at 1 GHz for comparison. NEXT = S31 and FEXT = S41 from 0.05 to 20 GHz, and
+the victim's near and far end for a step with the edge of 80 ps (D-029), as fractions of the incident step (half
+the source voltage). The rows are in `results/phase4/crosstalk.md`, the peaks at every mm of length from 1 to
+100 mm in `crosstalk_lengths.csv`, \|S31\| and \|S41\| in dB in `crosstalk_frequencies.csv` and the waveforms in
+`crosstalk_waveforms.csv`; the figure is `figures/phase4_crosstalk.png`. Two functions are new in
+`coupled_lines.py`: `crosstalk_steps` (NEXT(t) and FEXT(t) from modes given from 0.05 GHz, with the exact DC value
+added: at DC the pair is two wires whatever its modes) and `weak_coupling` (Lm / L, Cm / C and sqrt(L C) from the
+modes, for the report rows).
+
+| Test | Case | Measure | Measured | Limit |
+|---|---|---|---|---|
+| T21a | L3 pairs, Phase 1's values, 50 mm, 50 ohm | largest \|NEXT(t) - (rho_e - rho_o) / 2\| from 4 sigma after the middle of the edge to 4 sigma before the round trip | 1.91e-6, 5.47e-7 and 1.60e-7 at s = w, 2 w, 3 w (plateaus 0.0625, 0.0179, 0.00522) | 1e-4 |
+| T21b | L1 pair, published values, s = w, R = sqrt(Ze Zo) at 1 GHz = 48.73 ohm | peak FEXT at 10 mm over that at 5 mm; its sign | 1.9897 (-0.04362 over -0.02193), both negative | 2 +- 0.1, negative |
+
+Both pass in the first run. Broken on purpose (scratch runs of the script's functions, not kept), T21 fails: the
+two modes swapped in S (T21a 0.125 off at s = w, FEXT positive), the odd mode referred to 2 R (T21a 0.162 off, FEXT
+positive, ratio 1.74), S31 and S41 swapped in the composition (T21a 0.0625 off, FEXT positive, ratio 1.47), eps_e
+and eps_o swapped (FEXT positive), and half of NEXT added to FEXT, a step-like FEXT (ratio -4.0). T21b in 50 ohm
+instead of sqrt(Ze Zo) still passes, as it should. `tests/test_coupled_lines.py` checks the new functions:
+`crosstalk_steps` equals the step response of S with the DC value written out (1e-15) and reaches the NEXT plateau
+of constant modes (1e-4); `weak_coupling` recovers Lm / L, Cm / C and sqrt(L C) of given matrices (1e-13), and in
+one dielectric gives Lm / L = Cm / C = (Ze - Zo) / (Ze + Zo). They fail with NEXT and FEXT swapped, S21 taken for
+FEXT, no DC value or a shifted one, the sign of Cm flipped, L_m or C_m without their sqrt(eps_m), and sqrt(L / C)
+for the delay.
+
+Peak crosstalk of the step in 50 ohm, in % of the incident step, with its sign (all lengths in `crosstalk.md`):
+
+| Pair | NEXT, 10 mm | NEXT, 100 mm | FEXT, 10 mm | FEXT, 100 mm |
+|---|---|---|---|---|
+| L1, s = w | 6.684 | 7.276 | -4.27 | -36.08 |
+| L1, s = 2 w | 2.937 | 3.17 | -2.462 | -23.19 |
+| L1, s = 3 w | 1.649 | 1.775 | -1.516 | -14.81 |
+| L3, s = w | 6.075 | 6.254 | 0.08636 | 0.08889 |
+| L3, s = 2 w | 1.738 | 1.789 | 0.001833 | 0.001887 |
+| L3, s = 3 w | 0.5067 | 0.5216 | -9.518e-06 | -9.799e-06 |
+
+NEXT reaches its plateau (rho_e - rho_o) / 2 once the coupled length's round trip is longer than the whole
+erf edge (several sigma wide), not just its 10-90 % rise; on L1 at s = w that is by about 20 mm (7.271 % at 20 mm,
+7.276 % at 50 mm in `crosstalk.md`, against 6.684 % at 10 mm). FEXT on the microstrip is
+negative and grows with length, to a third of the step at s = w and 100 mm. There the two modes arrive 68.6 ps
+apart (report row, eps_eff at 1 GHz), more than the edge's sigma of 31.2 ps, so the growth bends over. In the
+frequency domain the same pair reaches \|S41\| = -7.29 dB at 20 GHz at 10 mm and -0.26 dB at 100 mm. On the
+stripline FEXT in 50 ohm is the mismatch of the modes alone, (rho_o^2 - rho_e^2) / 2 (8.89e-4 at s = w), and in
+sqrt(Ze Zo) it is zero to rounding (below 1e-16).
+
+**Report rows.**
+- **Weak coupling from Phase 1's modes.** Kb = (Lm / L + Cm / C) / 4 against the peak NEXT at 100 mm in
+  sqrt(Ze Zo): 0.0721 against 0.0728, 0.03164 against 0.03171 and 0.01773 against 0.01775 on L1; 0.06230 against
+  0.06254 at s = w on L3. On L1, Lm / L is 2.4 to 3.9 times Cm / C (0.2047 and 0.0838 at s = w), the reason
+  FEXT is negative. Kf = (Cm / C - Lm / L) / 2 T_d / t_r at 10 mm, with T_d = l sqrt(L C) and 1 / t_r the edge's
+  largest slope 1 / (sigma sqrt(2 pi)): -0.04335, -0.02458 and -0.01507, against peaks of -0.04362, -0.02472 and
+  -0.01519 in sqrt(Ze Zo). On L3 Kf is 2.4e-14 or less.
+- **First-order FEXT** at 10 mm, -l (sqrt(eps_e) - sqrt(eps_o)) / (2 c) / (sigma sqrt(2 pi)) with the published
+  eps_eff at 1 GHz: -0.04381, -0.02464 and -0.01508 on L1.
+- **Phase 1's static modes against the published ones** (L1, 50 ohm). The peak FEXT at 100 mm is -0.3610 against
+  -0.3608 at s = w, -0.2312 against -0.2319 at 2 w and -0.1472 against -0.1481 at 3 w; FEXT(t) differs by at
+  most 1.52e-4 at 10 mm and 1.90e-3 at 100 mm. The dispersion that the FDTD adds changes the FEXT of these
+  pairs by less than 0.2 % of the step. The difference of eps_eff between the modes changes little with
+  frequency: from 0.684 at 1 GHz to 0.715 at 20 GHz at s = w (part 1).
+
+Where this differs from the plan: T21a is checked at all three spacings, not one. 1 / t_r in Kf is the edge's
+largest slope, so that Kf and the first-order FEXT are comparable with the erf edge; the plan leaves t_r open.
+The peaks are signed (the value of largest magnitude). To keep the files small, the spectra and waveforms are
+written at 10, 50 and 100 mm only (the waveforms to 1.6 ns, every second sample); the tables in `crosstalk.md` give
+all seven lengths of the plan, and any other length is one call of `coupled_lines.coupled_line_s`.

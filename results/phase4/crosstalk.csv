@@ -1,0 +1,70 @@
+test,case,measure,measured,limit,result
+T21,"L3 stripline, s = 1 w, 50 mm, 50 ohm","(rho_e - rho_o) / 2, the plateau of NEXT",0.0625384,,report
+T21,"L3 stripline, s = 1 w, 50 mm, 50 ohm","largest |NEXT(t) - (rho_e - rho_o) / 2|, 4 sigma after the edge to 4 sigma before 2 T",1.90804e-06,0.0001,pass
+T21,"L3 stripline, s = 2 w, 50 mm, 50 ohm","(rho_e - rho_o) / 2, the plateau of NEXT",0.0178878,,report
+T21,"L3 stripline, s = 2 w, 50 mm, 50 ohm","largest |NEXT(t) - (rho_e - rho_o) / 2|, 4 sigma after the edge to 4 sigma before 2 T",5.4725e-07,0.0001,pass
+T21,"L3 stripline, s = 3 w, 50 mm, 50 ohm","(rho_e - rho_o) / 2, the plateau of NEXT",0.00521634,,report
+T21,"L3 stripline, s = 3 w, 50 mm, 50 ohm","largest |NEXT(t) - (rho_e - rho_o) / 2|, 4 sigma after the edge to 4 sigma before 2 T",1.5962e-07,0.0001,pass
+T21,"L1 microstrip, s = 1 w, R = sqrt(Ze Zo) at 1 GHz = 48.7315 ohm",peak FEXT at 5 mm; at 10 mm,-0.0219254; -0.0436244,both < 0,pass
+T21,"L1 microstrip, s = 1 w, R = sqrt(Ze Zo) at 1 GHz = 48.7315 ohm",peak FEXT at 10 mm / at 5 mm,1.98967,,report
+T21,"L1 microstrip, s = 1 w, R = sqrt(Ze Zo) at 1 GHz = 48.7315 ohm",|peak FEXT at 10 mm / at 5 mm - 2|,0.0103277,0.1,pass
+report,"L1 microstrip, s = 1 w","Lm / L; Cm / C, Phase 1",0.204699; 0.0837647,,report
+report,"L1 microstrip, s = 1 w","Kb = (Lm / L + Cm / C) / 4, Phase 1",0.072116,,report
+report,"L1 microstrip, s = 1 w","peak NEXT at 100 mm, sqrt(Ze Zo)",0.0727698,,report
+report,"L1 microstrip, s = 1 w","peak NEXT at 100 mm, 50 ohm",0.0727578,,report
+report,"L1 microstrip, s = 1 w","Kf = (Cm / C - Lm / L) / 2 T_d / t_r at 10 mm, Phase 1, T_d = l sqrt(L C), 1 / t_r the edge's largest slope",-0.0433487,,report
+report,"L1 microstrip, s = 1 w","peak FEXT at 10 mm, sqrt(Ze Zo)",-0.0436244,,report
+report,"L1 microstrip, s = 1 w","first-order FEXT at 10 mm, -l (sqrt(eps_e) - sqrt(eps_o)) / (2 c) / (sigma sqrt(2 pi)), eps_eff at 1 GHz",-0.0438145,,report
+report,"L1 microstrip, s = 1 w","delay of the even mode minus the odd mode, 100 mm, eps_eff at 1 GHz, ps",68.5585,,report
+report,"L1 microstrip, s = 1 w","peak FEXT at 10 mm, 50 ohm, published; Phase 1's static modes",-0.0426978; -0.0425538,,report
+report,"L1 microstrip, s = 1 w","largest |FEXT(t), published - Phase 1's static modes|, 10 mm, 50 ohm",0.000152271,,report
+report,"L1 microstrip, s = 1 w","peak FEXT at 100 mm, 50 ohm, published; Phase 1's static modes",-0.360847; -0.360961,,report
+report,"L1 microstrip, s = 1 w","largest |FEXT(t), published - Phase 1's static modes|, 100 mm, 50 ohm",0.00184616,,report
+report,"L1 microstrip, s = 2 w","Lm / L; Cm / C, Phase 1",0.0975448; 0.0289989,,report
+report,"L1 microstrip, s = 2 w","Kb = (Lm / L + Cm / C) / 4, Phase 1",0.0316359,,report
+report,"L1 microstrip, s = 2 w","peak NEXT at 100 mm, sqrt(Ze Zo)",0.0317052,,report
+report,"L1 microstrip, s = 2 w","peak NEXT at 100 mm, 50 ohm",0.0317049,,report
+report,"L1 microstrip, s = 2 w","Kf = (Cm / C - Lm / L) / 2 T_d / t_r at 10 mm, Phase 1, T_d = l sqrt(L C), 1 / t_r the edge's largest slope",-0.0245834,,report
+report,"L1 microstrip, s = 2 w","peak FEXT at 10 mm, sqrt(Ze Zo)",-0.0247154,,report
+report,"L1 microstrip, s = 2 w","first-order FEXT at 10 mm, -l (sqrt(eps_e) - sqrt(eps_o)) / (2 c) / (sigma sqrt(2 pi)), eps_eff at 1 GHz",-0.0246389,,report
+report,"L1 microstrip, s = 2 w","delay of the even mode minus the odd mode, 100 mm, eps_eff at 1 GHz, ps",38.5535,,report
+report,"L1 microstrip, s = 2 w","peak FEXT at 10 mm, 50 ohm, published; Phase 1's static modes",-0.0246209; -0.0244846,,report
+report,"L1 microstrip, s = 2 w","largest |FEXT(t), published - Phase 1's static modes|, 10 mm, 50 ohm",0.000140631,,report
+report,"L1 microstrip, s = 2 w","peak FEXT at 100 mm, 50 ohm, published; Phase 1's static modes",-0.231907; -0.231174,,report
+report,"L1 microstrip, s = 2 w","largest |FEXT(t), published - Phase 1's static modes|, 100 mm, 50 ohm",0.00189925,,report
+report,"L1 microstrip, s = 3 w","Lm / L; Cm / C, Phase 1",0.0564678; 0.0144709,,report
+report,"L1 microstrip, s = 3 w","Kb = (Lm / L + Cm / C) / 4, Phase 1",0.0177347,,report
+report,"L1 microstrip, s = 3 w","peak NEXT at 100 mm, sqrt(Ze Zo)",0.0177483,,report
+report,"L1 microstrip, s = 3 w","peak NEXT at 100 mm, 50 ohm",0.0177483,,report
+report,"L1 microstrip, s = 3 w","Kf = (Cm / C - Lm / L) / 2 T_d / t_r at 10 mm, Phase 1, T_d = l sqrt(L C), 1 / t_r the edge's largest slope",-0.0150687,,report
+report,"L1 microstrip, s = 3 w","peak FEXT at 10 mm, sqrt(Ze Zo)",-0.0151876,,report
+report,"L1 microstrip, s = 3 w","first-order FEXT at 10 mm, -l (sqrt(eps_e) - sqrt(eps_o)) / (2 c) / (sigma sqrt(2 pi)), eps_eff at 1 GHz",-0.0150841,,report
+report,"L1 microstrip, s = 3 w","delay of the even mode minus the odd mode, 100 mm, eps_eff at 1 GHz, ps",23.6028,,report
+report,"L1 microstrip, s = 3 w","peak FEXT at 10 mm, 50 ohm, published; Phase 1's static modes",-0.0151635; -0.0150361,,report
+report,"L1 microstrip, s = 3 w","largest |FEXT(t), published - Phase 1's static modes|, 10 mm, 50 ohm",0.00012956,,report
+report,"L1 microstrip, s = 3 w","peak FEXT at 100 mm, 50 ohm, published; Phase 1's static modes",-0.148124; -0.147162,,report
+report,"L1 microstrip, s = 3 w","largest |FEXT(t), published - Phase 1's static modes|, 100 mm, 50 ohm",0.00167456,,report
+report,"L3 stripline, s = 1 w","Lm / L; Cm / C, Phase 1",0.124596; 0.124596,,report
+report,"L3 stripline, s = 1 w","Kb = (Lm / L + Cm / C) / 4, Phase 1",0.0622979,,report
+report,"L3 stripline, s = 1 w","peak NEXT at 100 mm, sqrt(Ze Zo)",0.0625415,,report
+report,"L3 stripline, s = 1 w","peak NEXT at 100 mm, 50 ohm",0.0625383,,report
+report,"L3 stripline, s = 1 w","Kf = (Cm / C - Lm / L) / 2 T_d / t_r at 10 mm, Phase 1, T_d = l sqrt(L C), 1 / t_r the edge's largest slope",-2.35133e-14,,report
+report,"L3 stripline, s = 1 w","peak FEXT at 10 mm, sqrt(Ze Zo)",7.74649e-18,,report
+report,"L3 stripline, s = 1 w","(rho_o^2 - rho_e^2) / 2, FEXT in 50 ohm, first arrival",0.000888938,,report
+report,"L3 stripline, s = 1 w","peak FEXT at 100 mm, 50 ohm",0.000888943,,report
+report,"L3 stripline, s = 2 w","Lm / L; Cm / C, Phase 1",0.0357642; 0.0357642,,report
+report,"L3 stripline, s = 2 w","Kb = (Lm / L + Cm / C) / 4, Phase 1",0.0178821,,report
+report,"L3 stripline, s = 2 w","peak NEXT at 100 mm, sqrt(Ze Zo)",0.0178878,,report
+report,"L3 stripline, s = 2 w","peak NEXT at 100 mm, 50 ohm",0.0178878,,report
+report,"L3 stripline, s = 2 w","Kf = (Cm / C - Lm / L) / 2 T_d / t_r at 10 mm, Phase 1, T_d = l sqrt(L C), 1 / t_r the edge's largest slope",-2.16887e-15,,report
+report,"L3 stripline, s = 2 w","peak FEXT at 10 mm, sqrt(Ze Zo)",-6.65084e-18,,report
+report,"L3 stripline, s = 2 w","(rho_o^2 - rho_e^2) / 2, FEXT in 50 ohm, first arrival",1.88689e-05,,report
+report,"L3 stripline, s = 2 w","peak FEXT at 100 mm, 50 ohm",1.8869e-05,,report
+report,"L3 stripline, s = 3 w","Lm / L; Cm / C, Phase 1",0.0104324; 0.0104324,,report
+report,"L3 stripline, s = 3 w","Kb = (Lm / L + Cm / C) / 4, Phase 1",0.0052162,,report
+report,"L3 stripline, s = 3 w","peak NEXT at 100 mm, sqrt(Ze Zo)",0.00521633,,report
+report,"L3 stripline, s = 3 w","peak NEXT at 100 mm, 50 ohm",0.00521633,,report
+report,"L3 stripline, s = 3 w","Kf = (Cm / C - Lm / L) / 2 T_d / t_r at 10 mm, Phase 1, T_d = l sqrt(L C), 1 / t_r the edge's largest slope",2.26841e-15,,report
+report,"L3 stripline, s = 3 w","peak FEXT at 10 mm, sqrt(Ze Zo)",-1.64902e-17,,report
+report,"L3 stripline, s = 3 w","(rho_o^2 - rho_e^2) / 2, FEXT in 50 ohm, first arrival",-9.79858e-08,,report
+report,"L3 stripline, s = 3 w","peak FEXT at 100 mm, 50 ohm",-9.79863e-08,,report

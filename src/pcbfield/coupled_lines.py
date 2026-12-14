@@ -24,7 +24,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from pcbfield.fdtd_model import C0
 from pcbfield.line_cases import line_s_parameters
+from pcbfield.time_domain import step_response
 
 
 @dataclass(frozen=True)
@@ -87,3 +89,49 @@ def next_plateau(z_even, z_odd, reference):
     rho_even = (z_even - reference) / (z_even + reference)
     rho_odd = (z_odd - reference) / (z_odd + reference)
     return (rho_even - rho_odd) / 2
+
+
+def crosstalk_steps(frequencies, even, odd, length, reference):
+    """NEXT and FEXT of a unit step into port 1: the victim's near and far end in time (D-029).
+
+    frequencies are df, 2 df, ... without DC, and the Modes are given there (or are constant). At DC
+    the pair is two separate wires whatever its Z0 and eps_eff, so S there is exact; the Modes'
+    values at the first frequency stand in for DC. With all ports in R, the voltage at port k over
+    the incident step of the source is the step response of Sk1. Returns (t, next, fext), with t
+    the time after the middle of the edge (time_domain.step_response).
+    """
+    frequencies = np.asarray(frequencies, dtype=float)
+    with_dc = np.concatenate([[0.0], frequencies])
+
+    def from_dc(values):
+        values = np.broadcast_to(values, frequencies.shape)
+        return np.concatenate([values[:1], values])
+
+    even = Mode(from_dc(even.z0), from_dc(even.eps_eff))
+    odd = Mode(from_dc(odd.z0), from_dc(odd.eps_eff))
+    s = coupled_line_s(with_dc, even, odd, length, reference)
+    t, response = step_response(with_dc, s[:, 2:, 0])  # S31 and S41
+    return t, response[:, 0].real, response[:, 1].real
+
+
+def weak_coupling(even, odd):
+    """Lm / L, Cm / C and sqrt(L C) of a pair, from Z0 and eps_eff of its two modes.
+
+    Per length the pair has the inductances [[L, Lm], [Lm, L]] and the capacitances
+    [[C, -Cm], [-Cm, C]], Cm > 0. The even mode sees L + Lm and C - Cm, the odd mode L - Lm and
+    C + Cm. A mode with Z_m = sqrt(L_m / C_m) and sqrt(eps_m) / c = sqrt(L_m C_m) has
+    L_m = Z_m sqrt(eps_m) / c and C_m = sqrt(eps_m) / (c Z_m). sqrt(L C) is the delay per length of
+    one trace with the coupling terms left out.
+
+    The ratios give the textbook weak-coupling crosstalk of a matched line:
+    NEXT (Lm / L + Cm / C) / 4, and FEXT (Cm / C - Lm / L) / 2 times delay times the edge's slope.
+    """
+    l_even, l_odd = (m.z0 * np.sqrt(m.eps_eff) / C0 for m in (even, odd))
+    c_even, c_odd = (np.sqrt(m.eps_eff) / (C0 * m.z0) for m in (even, odd))
+    inductance, mutual_inductance = (l_even + l_odd) / 2, (l_even - l_odd) / 2
+    capacitance, mutual_capacitance = (c_even + c_odd) / 2, (c_odd - c_even) / 2
+    return (
+        mutual_inductance / inductance,
+        mutual_capacitance / capacitance,
+        np.sqrt(inductance * capacitance),
+    )
