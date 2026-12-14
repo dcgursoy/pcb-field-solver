@@ -28,13 +28,23 @@ the grid, exactly.
 
 Each trace is a line3d.LineModel in its region of the model (line_region), for its mode source and
 its ports: the top one above its plane, the bottom one upside down below its plane.
+
+A run of the via (via_case, design log D-033) has a source on one line and two sets of planes on
+each, laid out along z from the via axis outward as
+
+    via axis | near | set N | ... | set F, shift further out | gap | source | 10 | absorbing layer
+
+The sets of planes overlap, so the second costs only probes. Both are referred to the via axis,
+z = 0, so S belongs to the via and its first millimetres of line. S comes from two runs, one per
+source (line_cases.two_port). The board's lines without the via (board_lines) give the gap
+from the source to the planes and check the line regions (test T23).
 """
 
 from dataclasses import dataclass, replace
 
 import numpy as np
 
-from pcbfield import line3d
+from pcbfield import line3d, line_cases
 from pcbfield.cross_section import Rect
 from pcbfield.fdtd_model import C0, FdtdModel
 from pcbfield.grid import graded_lines
@@ -52,11 +62,23 @@ AIR_HEIGHTS = 10  # magnetic walls this many h beyond the outer copper
 X_CORE = 2.5 * MM  # x from the wall at x = 0 to the absorbing layer
 Z_CORE = 1.0 * MM  # z within which the cells are graded around the via axis
 PML_CELLS = 10
+PLANES = line_cases.PLANES  # of a port
+GAP_CELLS = line_cases.GAP_CELLS  # between an absorbing layer and a source
 # Cells grow up to this across the board: a fifth of the 0.75 mm that the check of the cell size
 # allows in air at 20 GHz, and less than half of the 0.37 mm in eps_r 4.2.
 LARGEST_CELL = 0.15 * MM
 F_MAX = 20e9  # Hz
 CELLS_PER_WAVELENGTH = line3d.CELLS_PER_WAVELENGTH
+# The ports of a run (design log, D-033): distances along z from the via axis.
+NEAR = 3.0 * MM  # to the plane of set N nearest to the via
+SHIFT = 1.5 * MM  # set F lies this much further from the via than set N
+PORT_SETS = ("F", "N")  # S of the via comes from set F, further from its near field
+# fit_port's lower bound of beta times the plane spacing, so that one set of planes reaches down
+# to 0.25 GHz (design log, D-029).
+MIN_BETA_SPACING = 0.02
+# A run stops when its probes are quiet to this, ten times below the 1e-3 of tests T24 to T26
+# (design log, B-015).
+QUIET = 1e-4
 
 
 @dataclass(frozen=True)
@@ -76,6 +98,29 @@ class ViaModel:
     layers: tuple[BoardLayer, ...]  # top to bottom
     return_vias: bool
     axis: int  # k of the via axis, z = 0
+
+
+@dataclass(frozen=True)
+class BoardLines:
+    """The two lines of a via model without the via (board_lines_model)."""
+
+    model: FdtdModel
+    top: line3d.LineModel
+    bottom: line3d.LineModel
+    layers: tuple[BoardLayer, ...]
+
+
+@dataclass(frozen=True)
+class ViaLayout:
+    """Where a via run puts its planes and its source, in cells of DZ beyond the graded part of z.
+
+    The cells are counted outward from z = +-Z_CORE on each line, the same on both.
+    """
+
+    spacing: int  # between the planes of a port
+    planes: dict[str, tuple[int, ...]]  # of each set of PORT_SETS, from the via outward
+    source: int
+    line_cells: int  # of via_model: to the end of the absorbing layer
 
 
 @dataclass(frozen=True)
@@ -115,19 +160,68 @@ def via_model(
     Raises ValueError if the outer layers do not mirror each other, the line is not on the top
     layer, or a cell is longer than 1 / CELLS_PER_WAVELENGTH of a wavelength at f_max.
     """
+    if line_cells <= PML_CELLS:
+        raise ValueError(f"line_cells must be more than the {PML_CELLS} absorbing cells")
+    z = _z_lines(finest, growth, line_cells)
+
+    def copper(model, layers, trace_width):
+        _add_copper(model, layers, trace_width, return_vias)
+
+    model, top, bottom, layers = _board(
+        stackup, line_name, z, copper, finest, growth, air_heights, x_core, f_max
+    )
+    return ViaModel(model, top, bottom, layers, return_vias, _row(z, 0.0))
+
+
+def board_lines_model(
+    stackup,
+    line_name,
+    *,
+    finest,
+    cells_z,
+    growth=1.2,
+    air_heights=AIR_HEIGHTS,
+    x_core=X_CORE,
+    f_max=F_MAX,
+):
+    """The two lines of via_model without the via: each a uniform line in its region (test T23).
+
+    The grid across the board, the layers and the boundaries are those of via_model, but both
+    traces and every plane run the whole length of z, cells_z cells of DZ, and there is no via.
+    Each line is then closed off from the other by its plane.
+    """
+    z = line3d.DZ * np.arange(cells_z + 1)
+
+    def copper(model, layers, trace_width):
+        for outer in (layers[0], layers[-1]):
+            model.add_conductor(
+                (-trace_width / 2, trace_width / 2), (outer.y0, outer.y1), EVERYWHERE
+            )
+        for board_layer in layers:
+            if _is_copper(board_layer.layer, "plane"):
+                model.add_conductor(EVERYWHERE, (board_layer.y0, board_layer.y1), EVERYWHERE)
+
+    model, top, bottom, layers = _board(
+        stackup, line_name, z, copper, finest, growth, air_heights, x_core, f_max
+    )
+    return BoardLines(model, top, bottom, layers)
+
+
+def _board(stackup, line_name, z, add_copper, finest, growth, air_heights, x_core, f_max):
+    """The model of the board on the z lines given, with its copper from add_copper.
+
+    Returns (model, top, bottom, layers): top and bottom are the line models of the two traces.
+    """
     layers = board_layers(stackup)
     _check_outer_layers(layers)
     line = stackup.line(line_name)
     if line.layer != layers[0].layer.name or line.spacing is not None:
         raise ValueError(f"{line_name} must be a single trace on the top layer")
-    if line_cells <= PML_CELLS:
-        raise ValueError(f"line_cells must be more than the {PML_CELLS} absorbing cells")
     height = layers[1].layer.thickness  # of the dielectric under the trace
     top_wall = layers[0].y1 + air_heights * height
 
     x = _x_lines(line.width, x_core, finest, growth)
     y = _y_lines(layers, top_wall, finest, growth)
-    z = _z_lines(finest, growth, line_cells)
     model = FdtdModel(
         x,
         y,
@@ -140,7 +234,7 @@ def via_model(
         eps_r = _permittivity(layers, index)
         if eps_r != 1.0:
             model.add_dielectric(EVERYWHERE, (board_layer.y0, board_layer.y1), EVERYWHERE, eps_r)
-    _add_copper(model, layers, line.width, return_vias)
+    add_copper(model, layers, line.width)
     _check_cell_size(model, f_max)
 
     # The section of the top trace, upright, across the whole width of the model.
@@ -154,7 +248,7 @@ def via_model(
     bottom = line3d.line_region(
         section, model, plane_row=_row(y, -plane.y1), plane="above", symmetry="even", f_max=f_max
     )
-    return ViaModel(model, top, bottom, layers, return_vias, _row(z, 0.0))
+    return model, top, bottom, layers
 
 
 def run_size(via):
@@ -169,6 +263,247 @@ def run_size(via):
     speed = C0 / np.sqrt(model.eps_r.max())
     echo = int(np.ceil(2 * length / speed / model.dt)) + line3d.pulse_steps(model.dt)
     return RunSize(int(np.prod(model.cells)), model.dt, echo)
+
+
+# ---- runs (design log, D-033) --------------------------------------------------------------------
+
+
+def port_spacing(stackup, line_name, frequencies, *, finest, min_beta_spacing, **options):
+    """Spacing of the planes of a port on the top line of the via model, in cells of DZ.
+
+    line_cases.plane_spacing_cells on a short via model: beta at the top of the band is bounded by
+    the grid's beta in FR-4 at the model's time step, beta at the bottom by the line's static
+    eps_eff. options are those of via_model (growth, air_heights, x_core, f_max).
+    """
+    short = via_model(
+        stackup, line_name, finest=finest, return_vias=False, line_cells=PML_CELLS + 1, **options
+    )
+    return line_cases.plane_spacing_cells(short.top, frequencies, min_beta_spacing)
+
+
+def via_layout(spacing, gap, near=NEAR, shift=SHIFT):
+    """The planes and the source of a via run (ViaLayout), from lengths in m.
+
+    near is the distance from the via axis to the nearest plane of set N, shift that from set N to
+    set F, and gap that from the outermost plane of set F to the source. spacing is in cells. Each
+    length must be a whole number of cells, and the planes must lie beyond the graded part of z,
+    where the cells are DZ long: a port needs equal cells (transmission.fit_port).
+    """
+    first = _whole_cells(near - Z_CORE, "near - Z_CORE")
+    if first < 1:
+        raise ValueError("the planes must lie beyond the graded part of z, more than Z_CORE out")
+    starts = {"N": first, "F": first + _whole_cells(shift, "shift")}
+    planes = {
+        name: tuple(int(starts[name] + spacing * p) for p in range(PLANES)) for name in PORT_SETS
+    }
+    source = planes["F"][-1] + _whole_cells(gap, "gap")
+    return ViaLayout(spacing, planes, source, source + GAP_CELLS + PML_CELLS)
+
+
+def via_case_model(
+    stackup,
+    line_name,
+    frequencies,
+    *,
+    finest,
+    return_vias,
+    gap,
+    excite,
+    near=NEAR,
+    shift=SHIFT,
+    spacing=None,
+    min_beta_spacing=MIN_BETA_SPACING,
+    **options,
+):
+    """A via model with the source on line `excite` and two sets of planes on each line.
+
+    excite 0 puts the source on the top line, 1 on the bottom line (via_layout). Returns
+    (via, ports, faces) for line_cases.two_port: the ports in pairs (top, bottom), set F first,
+    then set N, and both faces at the via axis. The planes are spaced by port_spacing over the
+    band of `frequencies`, or by `spacing` in m if given, for example shorter ports for a band
+    that does not reach down to 0.25 GHz. options are those of via_model (growth, air_heights,
+    x_core, f_max).
+    """
+    if spacing is None:
+        spacing = port_spacing(
+            stackup,
+            line_name,
+            frequencies,
+            finest=finest,
+            min_beta_spacing=min_beta_spacing,
+            **options,
+        )
+    else:
+        spacing = _whole_cells(spacing, "spacing")
+    layout = via_layout(spacing, gap, near, shift)
+    via = via_model(
+        stackup,
+        line_name,
+        finest=finest,
+        return_vias=return_vias,
+        line_cells=layout.line_cells,
+        **options,
+    )
+    z = via.model.lines[2]
+    core = _row(z, Z_CORE) - via.axis  # cells from the axis to the end of the graded part
+
+    def top_planes(cells):  # in increasing z, toward the via
+        return [via.axis - core - n for n in reversed(cells)]
+
+    def bottom_planes(cells):
+        return [via.axis + core + n for n in cells]
+
+    ports = []
+    for name in PORT_SETS:
+        ports.append(line3d.add_port(via.top, f"{name}.top", top_planes(layout.planes[name])))
+        ports.append(
+            line3d.add_port(via.bottom, f"{name}.bottom", bottom_planes(layout.planes[name]))
+        )
+    if excite == 0:
+        line3d.add_mode_source(via.top, top_planes([layout.source])[0])
+    elif excite == 1:
+        line3d.add_mode_source(via.bottom, bottom_planes([layout.source])[0])
+    else:
+        raise ValueError("excite must be 0 (the top line) or 1 (the bottom line)")
+    return via, tuple(ports), (via.axis, via.axis)
+
+
+def via_case(
+    make_solver,
+    stackup,
+    line_name,
+    frequencies,
+    *,
+    finest,
+    return_vias,
+    gap,
+    cap,
+    quiet=QUIET,
+    near=NEAR,
+    shift=SHIFT,
+    spacing=None,
+    min_beta_spacing=MIN_BETA_SPACING,
+    **options,
+):
+    """S of the via from one run per line (line_cases.two_port), referred to the via axis.
+
+    Returns a TwoPortRun: s is that of set F, groups that of set F and of set N. Port 1 is the top
+    line, port 2 the bottom line, and S is referred to the Zc of each line in the model, which
+    are equal: the two lines are mirror images (test T23). The runs stop when the probes are quiet
+    to `quiet`, after at least echo_steps (design log, B-018).
+    """
+
+    def build(excite):
+        via, ports, faces = via_case_model(
+            stackup,
+            line_name,
+            frequencies,
+            finest=finest,
+            return_vias=return_vias,
+            gap=gap,
+            excite=excite,
+            near=near,
+            shift=shift,
+            spacing=spacing,
+            min_beta_spacing=min_beta_spacing,
+            **options,
+        )
+        return via.top, ports, faces
+
+    return line_cases.two_port(
+        make_solver, build, frequencies, cap=cap, quiet=quiet, min_beta_spacing=min_beta_spacing
+    )
+
+
+def board_lines_case_model(
+    stackup,
+    line_name,
+    frequencies,
+    *,
+    finest,
+    gaps,
+    spacing=None,
+    min_beta_spacing=MIN_BETA_SPACING,
+    **options,
+):
+    """The board's lines without the via, with a source on each line and ports at several gaps.
+
+    Laid out along z like line_cases.uniform_line, the same on both lines: the two sources at the
+    same plane, and a port on each line gaps[n] after it, named f"top.port{n}" and
+    f"bottom.port{n}". The planes are spaced over the band of `frequencies` on this model's own
+    grid, or by `spacing` in m if given. Returns (lines, top_ports, bottom_ports). options are
+    those of board_lines_model.
+    """
+    if spacing is None:
+        short = board_lines_model(
+            stackup, line_name, finest=finest, cells_z=2 * PML_CELLS + 1, **options
+        )
+        spacing = line_cases.plane_spacing_cells(short.top, frequencies, min_beta_spacing)
+    else:
+        spacing = _whole_cells(spacing, "spacing")
+    source = PML_CELLS + GAP_CELLS
+    planes = [source + _whole_cells(gap, "gap") + spacing * np.arange(PLANES) for gap in gaps]
+    cells_z = max(p[-1] for p in planes) + GAP_CELLS + PML_CELLS
+    lines = board_lines_model(stackup, line_name, finest=finest, cells_z=cells_z, **options)
+    ports = {}
+    for side, line_model in (("top", lines.top), ("bottom", lines.bottom)):
+        line3d.add_mode_source(line_model, source)
+        ports[side] = tuple(
+            line3d.add_port(line_model, f"{side}.port{n}", p) for n, p in enumerate(planes)
+        )
+    return lines, ports["top"], ports["bottom"]
+
+
+def board_lines(
+    make_solver,
+    stackup,
+    line_name,
+    frequencies,
+    *,
+    finest,
+    gaps,
+    cap,
+    quiet,
+    spacing=None,
+    min_beta_spacing=MIN_BETA_SPACING,
+    **options,
+):
+    """Both lines of the board without the via, run once with a source on each (test T23).
+
+    Returns (top, bottom), a line_cases.LineRun for each line, with one fit per gap. They share
+    the solver and the steps. The lines are mirror images of each other, so their fits must agree
+    to rounding.
+    """
+    lines, top_ports, bottom_ports = board_lines_case_model(
+        stackup,
+        line_name,
+        frequencies,
+        finest=finest,
+        gaps=gaps,
+        spacing=spacing,
+        min_beta_spacing=min_beta_spacing,
+        **options,
+    )
+    solver = make_solver(lines.model)
+    steps = line3d.run_until_quiet(solver, lines.top, cap=cap, quiet=quiet)
+    runs = []
+    for line_model, ports in ((lines.top, top_ports), (lines.bottom, bottom_ports)):
+        fits = tuple(
+            line_cases.fit_line(
+                solver, line_model, port, frequencies, min_beta_spacing=min_beta_spacing
+            )
+            for port in ports
+        )
+        runs.append(line_cases.LineRun(line_model, ports, solver, fits, steps))
+    return tuple(runs)
+
+
+def _whole_cells(length, name):
+    """A length along z in whole cells of DZ; ValueError if it is not a whole number of them."""
+    cells = round(length / line3d.DZ)
+    if abs(length - cells * line3d.DZ) > 1e-9 * line3d.DZ:
+        raise ValueError(f"{name} must be a whole number of cells of {line3d.DZ} m")
+    return cells
 
 
 # ---- the parts of the model ----------------------------------------------------------------------

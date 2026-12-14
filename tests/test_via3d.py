@@ -1,4 +1,9 @@
-"""The model of the via between the board's outer microstrips (Phase 4), without a run (T22)."""
+"""The model of the via between the board's outer microstrips (Phase 4), and small runs of it.
+
+T22 checks the model without a run. The runs are small versions of T23b (the two lines without the
+via are mirror images) and of T24 and T25 (the via is reciprocal and passive), on the C++ CPU
+solver in double precision, which needs the compiled module (conftest).
+"""
 
 from functools import cache
 from pathlib import Path
@@ -8,7 +13,9 @@ import pytest
 import yaml
 
 from pcbfield import line3d, line_cases, via3d
+from pcbfield.fdtd_compiled import CompiledFdtd
 from pcbfield.stackup import load_stackup, parse_stackup
+from pcbfield.transmission import MIN_BETA_SPACING
 
 MM = 1e-3
 EXAMPLE = Path(__file__).parent.parent / "examples" / "stackups" / "six_layer.yaml"
@@ -249,3 +256,207 @@ def test_invalid_via_models_are_rejected():
         via3d.via_model(STACKUP, LINE, **{**kwargs, "line_cells": via3d.PML_CELLS})
     with pytest.raises(ValueError, match="wavelengths"):
         via3d.via_model(STACKUP, LINE, f_max=100e9, **kwargs)
+
+
+# ---- runs (design log, D-033) --------------------------------------------------------------------
+
+# The band of the production runs (0.25 to 20 GHz) and that of the small runs here, 4 to 20 GHz.
+BAND = np.arange(5, 401) * 0.05e9
+SMALL_BAND = np.arange(16, 81) * 0.25e9
+# A small via model (plan of Phase 4, section 6): cells of 0.08 mm, the walls 5 h beyond the outer
+# copper, the x absorbing layer from 1.5 mm. Its ports are short, which the band from 4 GHz allows:
+# planes 0.5 mm apart (beta spacing 0.075 at 4 GHz), the nearest 1.5 mm from the via axis, set F
+# 0.5 mm further out, and the source 0.5 mm beyond set F.
+SMALL = {"air_heights": 5, "x_core": 1.5 * MM}
+SMALL_LAYOUT = {"near": 1.5 * MM, "shift": 0.5 * MM, "spacing": 0.5 * MM, "gap": 0.5 * MM}
+# The limits of T24 and T25 (plan of Phase 4, section 5).
+T24_LIMIT = 1e-3
+T25_LIMIT = 1e-3
+
+
+def cpu_float64(model):
+    return CompiledFdtd(model, "cpu", np.float64)
+
+
+def plane_distances(model, port):
+    """Distances of the planes of a port from the via axis, z = 0, in cells of DZ."""
+    return np.round(abs(model.lines[2][list(port.planes)]) / line3d.DZ).astype(int)
+
+
+def source_planes(model):
+    return sorted({int(k) for source in model.sources for k in source.points.k})
+
+
+@pytest.mark.parametrize("excite", [0, 1])
+def test_via_case_layout(excite):
+    """The planes and the source along z (via_layout, D-033), on both lines alike.
+
+    Set N starts `near` from the axis, set F `shift` further out, each with five planes at the
+    spacing, in increasing z on both lines; the source lies `gap` beyond the outermost plane of
+    set F, on line `excite`, and the absorbing layer starts 10 cells beyond it. The ports come as
+    (top, bottom) pairs, set F first, and both reference planes lie at the via axis.
+    """
+    via, ports, faces = via3d.via_case_model(
+        STACKUP, LINE, SMALL_BAND, finest=GRIDS[0], return_vias=True, excite=excite, **SMALL_LAYOUT
+    )
+    model = via.model
+    z = model.lines[2]
+    assert faces == (via.axis, via.axis) and z[via.axis] == 0.0
+    assert [port.name for port in ports] == ["F.top", "F.bottom", "N.top", "N.bottom"]
+    first = {"N": 15, "F": 20}  # 1.5 mm and 2.0 mm, in cells of 0.1 mm
+    for n, port in enumerate(ports):
+        assert np.all(np.diff(port.planes) > 0)  # in increasing z
+        assert np.all((z[list(port.planes)] < 0) == (n % 2 == 0))  # top line at z < 0
+        distances = sorted(plane_distances(model, port))
+        assert distances == [first[port.name[0]] + 5 * p for p in range(5)], port.name
+        # The cells on both sides of every plane are DZ long, as a port needs.
+        cells = model.widths[2][[k + d for k in port.planes for d in (-1, 0)]]
+        np.testing.assert_allclose(cells, line3d.DZ, rtol=1e-12)
+        # The voltage path runs on the port's own line: from L2 up, or from L5 down.
+        points = model.probes[f"{port.name}.V0"]
+        y = model.lines[1][points.j]
+        assert np.all(y > 0) if n % 2 == 0 else np.all(y < 0)
+
+    (source,) = source_planes(model)
+    assert (z[source] < 0) == (excite == 0)
+    assert round(abs(z[source]) / line3d.DZ) == first["F"] + 4 * 5 + 5
+    near_end = source if excite == 0 else model.cells[2] - source
+    assert near_end == model.pml_cells[2] + line_cases.GAP_CELLS
+    # The model is the same for both sources, mirrored about the axis.
+    np.testing.assert_array_equal(z, -z[::-1])
+
+
+def test_via_case_spaces_the_planes_for_the_band():
+    """Without a given spacing, the planes are as far apart as the band allows, from 0.25 GHz.
+
+    29 cells: beta spacing at 20 GHz stays below 0.8 pi with the grid's beta in FR-4, and at
+    0.25 GHz above via3d.MIN_BETA_SPACING with the line's static eps_eff. Phase 3's lower bound,
+    0.1, leaves no spacing for this band.
+    """
+    spacing = via3d.port_spacing(
+        STACKUP, LINE, BAND, finest=GRIDS[0], min_beta_spacing=via3d.MIN_BETA_SPACING
+    )
+    assert spacing == 29
+    via, ports, _ = via3d.via_case_model(
+        STACKUP, LINE, BAND, finest=GRIDS[0], return_vias=False, gap=2 * MM, excite=0
+    )
+    assert np.all(np.diff(ports[0].planes) == spacing)
+    assert sorted(plane_distances(via.model, ports[2]))[0] == 30  # set N 3 mm from the axis
+    assert sorted(plane_distances(via.model, ports[0]))[0] == 45  # set F 4.5 mm from the axis
+    with pytest.raises(ValueError, match="plane spacing"):
+        via3d.port_spacing(STACKUP, LINE, BAND, finest=GRIDS[0], min_beta_spacing=MIN_BETA_SPACING)
+
+
+def test_invalid_via_cases_are_rejected():
+    """Planes in the graded part of z, lengths that are not whole cells, an unknown source."""
+    kwargs = {"finest": GRIDS[0], "return_vias": True, "excite": 0, **SMALL_LAYOUT}
+    with pytest.raises(ValueError, match="graded part"):
+        via3d.via_case_model(STACKUP, LINE, SMALL_BAND, **{**kwargs, "near": Z_CORE})
+    for name in ("near", "shift", "gap", "spacing"):
+        with pytest.raises(ValueError, match="whole number"):
+            value = SMALL_LAYOUT[name] + 0.05 * MM
+            via3d.via_case_model(STACKUP, LINE, SMALL_BAND, **{**kwargs, name: value})
+    with pytest.raises(ValueError, match="excite"):
+        via3d.via_case_model(STACKUP, LINE, SMALL_BAND, **{**kwargs, "excite": 2})
+
+
+def test_board_lines_are_the_via_model_without_the_via():
+    """board_lines_model: the via model's grid across the board, both traces along all of z, the
+    planes without holes, no via; the sources at the same plane of both lines and a port on each
+    at every gap."""
+    gaps = (1 * MM, 3 * MM)
+    lines, top, bottom = via3d.board_lines_case_model(
+        STACKUP, LINE, SMALL_BAND, finest=GRIDS[0], gaps=gaps, spacing=0.5 * MM, **SMALL
+    )
+    via = via3d.via_model(STACKUP, LINE, finest=GRIDS[0], return_vias=True, line_cells=11, **SMALL)
+    model = lines.model
+    for axis in (0, 1):
+        np.testing.assert_array_equal(model.lines[axis], via.model.lines[axis])
+    np.testing.assert_allclose(np.diff(model.lines[2]), line3d.DZ, rtol=1e-12)
+    assert model.boundaries == via.model.boundaries
+    np.testing.assert_array_equal(model.eps_r[:, :, 0], via.model.eps_r[:, :, 0])
+
+    # Far from the via axis the via model has the copper of the lines' model on each line's side:
+    # the top trace before the axis, the bottom one behind it.
+    y = model.lines[1]
+    for field in FIELDS:
+        copper = model.is_pec[field]
+        along = copper[:, :, :-1] if field == "Ez" else copper  # the last Ez lies outside the grid
+        assert np.all(along == copper[:, :, 1:2]), field  # the same at every plane, ends included
+        last = via.model.shape[2] - 2
+        for k, side in ((1, y > 0), (last, y < 0)):
+            assert np.array_equal(copper[:, side, 1], via.model.is_pec[field][:, side, k]), field
+    for name in ("L1", "L6"):
+        row = np.argmin(abs(y - LAYER_Y[name][1]))
+        assert np.all(model.is_pec["Ez"][0, row, :-1])  # both traces along all of z
+
+    (source,) = source_planes(model)
+    for ports in (top, bottom):
+        assert [port.planes[0] - source for port in ports] == [10, 30]
+        assert all(np.all(np.diff(port.planes) == 5) for port in ports)
+    rows = [sorted({int(j) for j in s.points.j}) for s in model.sources]
+    assert any(min(r) > len(model.lines[1]) // 2 for r in rows)  # a source on the top line
+    assert any(max(r) < len(model.lines[1]) // 2 for r in rows)  # and one on the bottom line
+
+
+def test_board_lines_are_mirror_images(cuda_module):
+    """Small T23b: the two lines without the via, run together, give the same fits to 1e-9.
+
+    The bottom line is the top line mirrored about the middle of the board, on a mirrored grid,
+    with its own source mirrored too. Its voltage path runs down from L5 and its field is the top
+    line's with Ey negated, so a wrong sign or row of the line "above" shows here, far above the
+    rounding of the run. Measured: 3.3e-16 in Zc and 1.1e-16 in gamma, after 6000 steps (about
+    20 s).
+    """
+    top, bottom = via3d.board_lines(
+        cpu_float64,
+        STACKUP,
+        LINE,
+        SMALL_BAND,
+        finest=GRIDS[0],
+        gaps=(1 * MM,),
+        spacing=0.5 * MM,
+        cap=30000,
+        quiet=1e-3,
+        **SMALL,
+    )
+    assert top.solver is bottom.solver
+    for fit, mirror in zip(top.fits, bottom.fits, strict=True):
+        assert np.max(abs(mirror.zc / fit.zc - 1)) <= 1e-9
+        assert np.max(abs(mirror.gamma / fit.gamma - 1)) <= 1e-9
+        assert np.all(fit.valid)
+        # 47.12 ohm on these coarse cells with walls at 5 h: the fit saw the line, not noise.
+        assert abs(fit.zc[0].real - 47.12) < 0.01
+
+
+def test_small_via_is_reciprocal_and_passive(cuda_module):
+    """Small T24 and T25: the via with return vias, cells of 0.08 mm, 4 to 20 GHz.
+
+    S comes from one run per line and is referred to each line's own Zc. A port normalized
+    differently from the other makes S12 differ from S21. The ports of the two sets mixed up do
+    not, as both sets are referred to the axis; the port order in test_via_case_layout and
+    test_two_port_s_takes_each_pair_of_ports_on_its_own in test_line_cases.py catch that. A
+    wrong port scale or an absorbing layer that gives energy back shows as gain. Measured:
+    |S12 - S21| 7.2e-6 (set F) and 2.7e-5 (set N), the largest singular value of S 1 - 9.1e-5 and
+    1 - 6.0e-5, and |S21| at least 0.900. Each run lasts at least echo_steps (B-018); both stop
+    after 6000 steps, together about 50 s on the laptop.
+    """
+    two = via3d.via_case(
+        cpu_float64,
+        STACKUP,
+        LINE,
+        SMALL_BAND,
+        finest=GRIDS[0],
+        return_vias=True,
+        cap=60000,
+        **SMALL_LAYOUT,
+        **SMALL,
+    )
+    assert len(two.groups) == 2 and two.s is two.groups[0]
+    for run in two.runs:
+        assert run.steps >= line_cases.echo_steps(run.line_model)
+        assert len(run.fits) == 4
+    for s in two.groups:
+        assert np.max(abs(s[:, 0, 1] - s[:, 1, 0])) <= T24_LIMIT
+        assert np.max(np.linalg.svd(s, compute_uv=False)) <= 1 + T25_LIMIT
+        assert np.min(abs(s[:, 1, 0])) > 0.85  # most of the wave gets through

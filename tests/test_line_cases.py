@@ -1021,6 +1021,32 @@ def test_two_port_runs_wait_for_the_echo_of_the_far_layer(monkeypatch, section):
         )
 
 
+def test_two_port_s_takes_each_pair_of_ports_on_its_own():
+    """With several pairs of ports, groups[n] is S of ports 2n and 2n + 1, and s is groups[0].
+
+    Synthetic fits: in run j, port i of a pair has the incident wave 1 if i = j and 0 otherwise,
+    and the scattered wave S[i, j] of its pair's own S, which s_from_runs must then return.
+    """
+    frequencies = np.array([1e9, 2e9])
+    pairs = [np.array([[0.1, 0.9], [0.8, 0.2]]), np.array([[0.3j, 0.7], [0.6, -0.4j]])]
+
+    def fit(s, i, j):
+        incident = np.full(2, 1.0 if i == j else 0.0)
+        return SimpleNamespace(
+            frequencies=frequencies, incident=incident, scattered=s[i, j] + 0 * incident
+        )
+
+    runs = [
+        SimpleNamespace(fits=tuple(fit(s, i, j) for s in pairs for i in (0, 1))) for j in (0, 1)
+    ]
+    two = line_cases.two_port_s(runs, faces=(5, 9))
+    assert len(two.groups) == 2 and two.s is two.groups[0] and two.faces == (5, 9)
+    for s, expected in zip(two.groups, pairs, strict=True):
+        np.testing.assert_allclose(s, np.broadcast_to(expected, (2, 2, 2)), rtol=0, atol=1e-15)
+    with pytest.raises(ValueError, match="pairs"):
+        line_cases.two_port_fits(None, None, (None,) * 3, (5, 9), frequencies)
+
+
 def test_mean_of_fits_and_its_spread():
     """Each quantity is the mean of the fits; the spread is the larger of Zc's and eps_eff's."""
     fits = [

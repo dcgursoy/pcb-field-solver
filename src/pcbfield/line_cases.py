@@ -95,9 +95,10 @@ class LineRun:
 class TwoPortRun:
     """A device between two ports, run once with each source (transmission.s_from_runs)."""
 
-    runs: tuple[LineRun, LineRun]  # run j excites port j; each fits both ports
+    runs: tuple[LineRun, LineRun]  # run j excites port j; each fits every port
     faces: tuple[int, int]  # planes k of the two faces of the device, the reference planes
-    s: np.ndarray  # shape (frequencies, 2, 2), referred to the Zc of the ports
+    s: np.ndarray  # shape (frequencies, 2, 2), of the first pair of ports, referred to their Zc
+    groups: tuple[np.ndarray, ...]  # S of every pair of ports, in their order; groups[0] is s
 
 
 def box_mode_decay(line_model):
@@ -221,10 +222,23 @@ def _short_model(
         if not np.isclose(spacing, _cells(spacing) * line3d.DZ, rtol=0, atol=1e-9 * line3d.DZ):
             raise ValueError("the spacing of the planes must be a whole number of cells of dz")
         return short, _cells(spacing)
-    dz, dt = line3d.DZ, short.model.dt
-    beta_low = _lowest_beta(short, f_low)
-    beta_high = yee_line_wavenumber(f_high, short.model.eps_r.max(), dz, dt)
-    return short, _cells(plane_spacing(beta_low, beta_high, dz, min_beta_spacing=min_beta_spacing))
+    return short, plane_spacing_cells(short, (f_low, f_high), min_beta_spacing)
+
+
+def plane_spacing_cells(line_model, frequencies, min_beta_spacing=MIN_BETA_SPACING):
+    """The spacing of the planes of a port on the line, in cells of dz, for the band of frequencies.
+
+    As far apart as transmission.plane_spacing allows: beta at the top of the band is at most that
+    of the grid in the densest dielectric of the model, and beta at the bottom at least that of the
+    smallest static eps_eff of the line's modes (_lowest_beta). Raises ValueError if no spacing
+    keeps beta times the spacing at least min_beta_spacing at the bottom of the band.
+    """
+    frequencies = np.asarray(frequencies, dtype=float)
+    model = line_model.model
+    beta_low = _lowest_beta(line_model, frequencies.min())
+    beta_high = yee_line_wavenumber(frequencies.max(), model.eps_r.max(), line3d.DZ, model.dt)
+    spacing = plane_spacing(beta_low, beta_high, line3d.DZ, min_beta_spacing=min_beta_spacing)
+    return _cells(spacing)
 
 
 def _lowest_beta(short, f_low):
@@ -504,13 +518,20 @@ def echo_steps(line_model):
     return int(np.ceil(2 * length / speed / model.dt)) + pulse
 
 
-def two_port(make_solver, build, frequencies, *, cap, quiet=1e-6):
+def two_port(
+    make_solver, build, frequencies, *, cap, quiet=1e-6, min_beta_spacing=MIN_BETA_SPACING
+):
     """S of a device between two ports, from one run per port (transmission.s_from_runs).
 
     build(excite) returns (line_model, ports, faces) with the source of port `excite`. The
     reference planes are the faces of the device, so S belongs to the device alone. It is
     referred to the Zc of the ports. Each run lasts at least echo_steps, so that what the far
     absorbing layer sends back is in the records of both ports.
+
+    The ports come in pairs, one before and one behind the device: ports[0] and ports[1], then
+    optionally more pairs at other planes, such as the two sets of planes on each line of a via
+    (design log, D-033). Each pair gives its own S (two_port_s). min_beta_spacing is the lower
+    bound of the fits (fit_line).
     """
     runs = []
     for excite in (0, 1):
@@ -519,13 +540,44 @@ def two_port(make_solver, build, frequencies, *, cap, quiet=1e-6):
         steps = line3d.run_until_quiet(
             solver, line_model, cap=cap, quiet=quiet, min_steps=echo_steps(line_model)
         )
-        z = line_model.model.lines[2]
-        fits = tuple(
-            fit_line(solver, line_model, port, frequencies, reference_z=z[face], direction=d)
-            for port, face, d in zip(ports, faces, DIRECTIONS, strict=True)
+        fits = two_port_fits(
+            solver, line_model, ports, faces, frequencies, min_beta_spacing=min_beta_spacing
         )
         runs.append(LineRun(line_model, ports, solver, fits, steps))
-    return TwoPortRun(tuple(runs), faces, s_from_runs([run.fits for run in runs]))
+    return two_port_s(runs, faces)
+
+
+def two_port_fits(
+    solver, line_model, ports, faces, frequencies, *, min_beta_spacing=MIN_BETA_SPACING
+):
+    """fit_line of every port of a two-port run on the records so far, one fit per port.
+
+    The ports come in pairs (before, behind) of the device. Each port is referred to its face of
+    the device and faces it (DIRECTIONS). Called again after the run has been continued, it fits
+    the longer records.
+    """
+    if len(ports) % 2:
+        raise ValueError("the ports of a two-port come in pairs, before and behind the device")
+    z = line_model.model.lines[2]
+    return tuple(
+        fit_line(
+            solver,
+            line_model,
+            port,
+            frequencies,
+            reference_z=z[faces[n % 2]],
+            direction=DIRECTIONS[n % 2],
+            min_beta_spacing=min_beta_spacing,
+        )
+        for n, port in enumerate(ports)
+    )
+
+
+def two_port_s(runs, faces):
+    """The TwoPortRun of two runs, with S of every pair of ports (transmission.s_from_runs)."""
+    count = len(runs[0].fits)
+    groups = tuple(s_from_runs([run.fits[n : n + 2] for run in runs]) for n in range(0, count, 2))
+    return TwoPortRun(tuple(runs), faces, groups[0], groups)
 
 
 def dielectric_section(

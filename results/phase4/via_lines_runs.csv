@@ -1,0 +1,3 @@
+run,precision,cells,points,steps,solver_s,mcell_s
+"board lines, 0.04 mm",float64,56x60x276,963129,20000,503.8,38
+"all runs, with setup and fits (wall time), on AC",,,,,516,
