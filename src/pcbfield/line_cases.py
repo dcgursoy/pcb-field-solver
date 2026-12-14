@@ -727,11 +727,21 @@ def static_limit(frequencies, values, top=STATIC_FIT_TOP):
     The measure of test T7. On a microstrip, Zc and eps_eff change with frequency; the first change
     to the static field is of order f^2. The limit is what Laplace computes on the same grid.
     """
+    return static_fit(frequencies, values, 0.0, top)
+
+
+def static_fit(frequencies, values, at, top=STATIC_FIT_TOP):
+    """The fit a + b f^2 of static_limit, evaluated at the frequencies `at`.
+
+    Phase 4 publishes the modes of the microstrip pairs below the lowest frequency of their runs,
+    1 GHz, with this fit over 1 to 4 GHz (design log, V-011): the first change from the static value
+    is of order f^2, and the fit tends to the static value, which test T18 checks against Laplace.
+    """
     frequencies = np.asarray(frequencies, dtype=float)
     low = frequencies <= top
     basis = np.column_stack([np.ones(low.sum()), (frequencies[low] / top) ** 2])
-    (limit, _), *_ = np.linalg.lstsq(basis, np.asarray(values)[low], rcond=None)
-    return limit
+    (a, b), *_ = np.linalg.lstsq(basis, np.asarray(values)[low], rcond=None)
+    return a + b * (np.asarray(at, dtype=float) / top) ** 2
 
 
 def static_correction_difference(fit, same_grid, other_fit, other_same_grid):

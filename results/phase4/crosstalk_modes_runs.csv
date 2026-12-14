@@ -1,0 +1,10 @@
+run,precision,cells,points,steps,solver_s,mcell_s
+L1 s = 1 w even,float64,24x23x284,171000,168000,450.5,64
+L1 s = 1 w odd,float64,24x23x284,171000,12000,52.9,39
+L1 s = 2 w even,float64,26x23x280,182088,94000,206.6,83
+L1 s = 2 w odd,float64,26x23x280,182088,12000,23.7,92
+L1 s = 3 w even,float64,28x23x276,192792,104000,210.8,95
+L1 s = 3 w odd,float64,28x23x276,192792,14000,26.6,101
+"L1 s = 1 w even, 0.04 mm",float64,18x17x284,97470,56000,42.2,129
+"L1 s = 1 w odd, 0.04 mm",float64,18x17x284,97470,10000,7.5,129
+"all runs, with setup and fits (wall time), on AC",,,,,1173,

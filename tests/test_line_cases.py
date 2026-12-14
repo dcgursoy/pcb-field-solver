@@ -215,6 +215,22 @@ def test_static_limit_fits_a_plus_b_f_squared_below_4_ghz():
     assert abs(line_cases.static_limit(f, values) - (50 + 1j)) <= 1e-12
 
 
+def test_static_fit_extends_a_plus_b_f_squared_below_the_run():
+    """The fit of static_limit at other frequencies: Phase 4's modes below 1 GHz (V-011).
+
+    Exact for a + b f^2 up to 4 GHz, at 0.05 to 0.95 GHz and at f = 0; values above 4 GHz do not
+    count. Evaluated in f instead of f^2, the fit misses by 0.87 at 0.95 GHz.
+    """
+    f = FREQUENCIES
+    values = (50 + 1j) + 0.3 * (f / 1e9) ** 2 + np.where(f > 4e9, 7.0, 0.0)
+    below = np.arange(1, 20) * 0.05e9
+    expected = (50 + 1j) + 0.3 * (below / 1e9) ** 2
+    np.testing.assert_allclose(
+        line_cases.static_fit(f, values, below), expected, rtol=0, atol=1e-12
+    )
+    assert line_cases.static_fit(f, values, 0.0) == line_cases.static_limit(f, values)
+
+
 def test_static_correction_difference_compares_ratios_to_the_same_grid():
     """T9 and T10 compare Zc / Z_G and eps_eff / eps_eff_G, each run against its own Laplace.
 

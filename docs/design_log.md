@@ -1459,3 +1459,68 @@ from the larger eps_eff.
 
 Where this differs from the plan: `smallest_plane_spacing` is added here, since the small T18 needs the rule
 before commit 4; the plan names no place for it.
+
+### V-011: crosstalk of the board's pairs, part 1: the modes (2026-12-14)
+
+`analysis/phase4_crosstalk.py --modes` on the C++ CPU solver in double precision, on AC power. The rows are in
+`results/phase4/crosstalk_modes.md`, the published values per frequency in
+`results/phase4/crosstalk_modes_frequencies.csv`, and the runs in `results/phase4/crosstalk_modes_runs.csv`.
+
+- **L1 pairs** (D-031): the 50 ohm trace on L1 (w = 0.144 mm) as a pair at s = w, 2 w and 3 w, one run per
+  mode and spacing in its half model, in the box at 15 h (D-025), cells of 0.02 mm across the line with the
+  growth of 1.2, 1 to 20 GHz in steps of 0.05 GHz. Each run has a set of planes at every gap of
+  `CANDIDATE_GAPS` and at 12 mm, 3.1, 3.0 and 2.9 mm apart at s = w, 2 w and 3 w
+  (`smallest_plane_spacing`).
+- **Published values** come from the planes at 12 mm, with the static correction of D-023 and Phase 1's
+  `solve_pair` in the box 300 h away. Below 1 GHz they are the fit a + b f^2 over 1 to 4 GHz
+  (`line_cases.static_fit`), so that they reach the 0.05 GHz of the time responses (D-029).
+- **L3 pairs:** the 50 ohm trace on L3 (w = 0.302 mm) at the same spacings, Phase 1's values (D-031).
+
+| Test | Measure | Measured | Limit |
+|---|---|---|---|
+| T18 | Zc and eps_eff at f = 0 against Laplace on the same grid, planes at 12 mm | even mode at most 1.48e-6 (eps_eff, s = 3 w); odd mode at most 5.41e-8 | 2e-4 |
+| T19 | smallest gap of 1 to 8 mm within 3e-4 of the planes at 12 mm (D-025) | even mode 2, 2 and 3 mm at s = w, 2 w, 3 w; odd mode 1 mm at all three | a gap of at most 8 mm |
+| T20 | s = w, cells of 0.04 mm against 0.02 mm, corrected Zc; eps_eff | even mode 1.37e-4; 2.01e-4. Odd mode 1.02e-4; 6.63e-5 | 5e-4 |
+
+All tests pass in the first run. The even mode's planes from 2 mm differ from those at 12 mm by 2.54e-4, 2.89e-4
+and 3.24e-4 at s = w, 2 w and 3 w, so at s = 3 w the rule takes 3 mm (1.46e-4). The odd mode's planes from 1 mm
+differ by at most 1.86e-5. The single trace in the same box got 2 mm (D-025).
+
+| Pair | Z_even, 1 GHz; 20 GHz | eps_even, 1 GHz; 20 GHz | Z_odd, 1 GHz; 20 GHz | eps_odd, 1 GHz; 20 GHz |
+|---|---|---|---|---|
+| L1, s = w | 56.381; 57.051 ohm | 3.1209; 3.1581 | 42.120; 42.286 ohm | 2.4370; 2.4431 |
+| L1, s = 2 w | 52.951; 53.600 ohm | 3.0165; 3.0531 | 46.641; 46.862 ohm | 2.6284; 2.6376 |
+| L1, s = 3 w | 51.663; 52.298 ohm | 2.9498; 2.9853 | 48.121; 48.377 ohm | 2.7117; 2.7232 |
+| L3, s = w | 55.868 ohm | 4.2 | 43.489 ohm | 4.2 |
+| L3, s = 2 w | 51.767 ohm | 4.2 | 48.192 ohm | 4.2 |
+| L3, s = 3 w | 50.525 ohm | 4.2 | 49.482 ohm | 4.2 |
+
+Z is that of one trace in the mode. On L1, eps_even - eps_odd is 0.684, 0.388 and 0.238 at 1 GHz and grows to
+0.715, 0.415 and 0.262 at 20 GHz; this difference drives the far-end crosstalk. On L3 Phase 1's eps_eff is 4.2
+within 1.12e-13. The fit below 1 GHz gives at 0.05 GHz Z_even = 56.3792 ohm at s = w, against Phase 1's static
+56.3791 ohm.
+
+**Report rows.** In every run all 381 frequencies are valid; the largest residual at the planes at 12 mm is
+5.0e-7, \|B/A\| at most -86.9 dB, \|Im Zc / Re Zc\| at most 1.46e-6. beta times the plane spacing is 0.101 to
+0.115 at 1 GHz and 2.02 to 2.32 at 20 GHz. The even mode at s = w, continued to twice its length and fitted
+again, changes by 4.82e-7 (B-014).
+
+**Run time.** The even runs took 84000, 94000 and 104000 steps, the odd runs 12000 to 14000 (56000 and 10000
+on the coarse grid of T20), on half models of 171000 to 192792 points. The runs table counts 168000 steps for
+the even run at s = w, which includes its continuation. The script ran from 11:06 to 11:50 by the clock. The
+laptop was in standby from 11:13 to 11:38 (Windows events Kernel-Power 506 and 507), and the script's own timer,
+which does not count standby, recorded 1173 s for all runs with setup and fits, at 39 to 129 Mcell/s.
+
+Broken on purpose (scratch runs of the script's functions on the odd mode at s = w, cells of 0.04 and 0.08 mm,
+not kept), the checks fail: Laplace's values of the other mode make T18 miss by 0.261 in Zc and T20 by 2.78e-2;
+both runs divided by Laplace on the finer grid make T20 miss by 7.4e-2. Comparing the candidate planes with the
+first set instead of the planes at 12 mm is not caught there, because the odd mode passes at 1 mm either way.
+`tests/test_line_cases.py` checks `static_fit`: evaluated in f instead of f^2, fitted over the whole band, or
+without its f^2 term, it fails.
+
+Where this differs from the plan: the runs measure 1 to 20 GHz in steps of 0.05 GHz instead of 0.25 GHz, so
+that the published values need no interpolation on the grid of the time responses; the direct sum of the DFT
+makes this cheap. Besides `crosstalk_modes.{csv,md}` the script writes the published values and the runs to
+`crosstalk_modes_frequencies.csv` and `crosstalk_modes_runs.csv`, as the scripts of Phase 3 do. T18 is judged
+at the planes at 12 mm, from which the values are published; the planes at the gap of the rule are reported
+(at most 9.23e-6). `line_cases.static_fit` is new: `static_limit` is its value at f = 0.
