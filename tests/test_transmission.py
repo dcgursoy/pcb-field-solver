@@ -63,7 +63,16 @@ def line_records(frequencies, eps, forward, backward, *, reference_z, direction,
     return np.array(v), np.array(i)
 
 
-def fit_planes(frequencies, v, i, *, reference_z, direction, planes=PLANES):
+def fit_planes(
+    frequencies,
+    v,
+    i,
+    *,
+    reference_z,
+    direction,
+    planes=PLANES,
+    min_beta_spacing=MIN_BETA_SPACING,
+):
     return fit_port(
         frequencies,
         v[planes],
@@ -74,6 +83,7 @@ def fit_planes(frequencies, v, i, *, reference_z, direction, planes=PLANES):
         direction=direction,
         dz=DZ,
         dt=DT,
+        min_beta_spacing=min_beta_spacing,
     )
 
 
@@ -196,6 +206,40 @@ def test_plane_spacing_refuses_a_band_that_is_too_wide():
         plane_spacing(beta[0], beta[1], DZ)
     with pytest.raises(ValueError, match="no plane spacing"):
         plane_spacing(beta[0], 1e5, DZ)  # not even one step
+
+
+def test_a_lower_bound_lets_one_set_of_planes_reach_a_quarter_gigahertz():
+    """The band of the via runs, 0.25 to 20 GHz, with the lower bound 0.02 (design log, D-029).
+
+    The spacing is that of 1 to 20 GHz, 2.9 mm, where beta times the spacing is 0.031 at 0.25 GHz.
+    The default bound refuses it.
+    """
+    beta = yee_line_wavenumber(np.array([0.25e9, 20e9]), EPS, DZ, DT)
+    with pytest.raises(ValueError, match="between 0.1 and"):
+        plane_spacing(beta[0], beta[1], DZ)
+    spacing = plane_spacing(beta[0], beta[1], DZ, min_beta_spacing=0.02)
+    assert spacing == pytest.approx(2.9 * MM, rel=1e-12)
+    assert 0.02 < beta[0] * spacing < MIN_BETA_SPACING
+    with pytest.raises(ValueError, match="between 0.04 and"):
+        plane_spacing(beta[0], beta[1], DZ, min_beta_spacing=0.04)
+
+
+def test_fit_with_a_lower_bound_accepts_close_planes_and_stays_exact():
+    """Planes 1 mm apart at 1 GHz, beta spacing 0.043: refused by default, exact with 0.02."""
+    frequencies = np.array([1e9, 10e9])
+    planes = np.arange(0, 101, 10)
+    v, i = line_records(frequencies, EPS, 1.0, 0.2, reference_z=REFERENCE[1], direction=1)
+    kwargs = {"reference_z": REFERENCE[1], "direction": 1, "planes": planes}
+    with pytest.raises(ValueError, match="outside 0.1 to"):
+        fit_planes(frequencies, v, i, **kwargs)
+    fit = fit_planes(frequencies, v, i, **kwargs, min_beta_spacing=0.02)
+    gamma = 1j * yee_line_wavenumber(frequencies, EPS, DZ, DT)
+    assert 0.02 < gamma.imag[0] * 10 * DZ < MIN_BETA_SPACING
+    np.testing.assert_allclose(fit.gamma, gamma, rtol=1e-9)
+    np.testing.assert_allclose(fit.zc, Z_AIR / np.sqrt(EPS), rtol=1e-9)
+    np.testing.assert_allclose(fit.reflection, 0.2, rtol=1e-9)
+    with pytest.raises(ValueError, match="outside 0.05 to"):
+        fit_planes(frequencies, v, i, **kwargs, min_beta_spacing=0.05)
 
 
 @pytest.mark.parametrize(

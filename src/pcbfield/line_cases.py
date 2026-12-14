@@ -46,6 +46,7 @@ from pcbfield.fdtd_theory import discrete_line, lossy_permittivity, yee_line_wav
 from pcbfield.formulas import microstrip_dispersion_kirschning_jansen
 from pcbfield.impedance import mode_capacitances
 from pcbfield.transmission import (
+    MIN_BETA_SPACING,
     PortFit,
     abcd_to_s,
     fit_port,
@@ -146,6 +147,7 @@ def uniform_line_model(
     conductivity=0.0,
     growth=1.2,
     spacing=None,
+    min_beta_spacing=MIN_BETA_SPACING,
 ):
     """The model of uniform_line with its source and ports, before the run: (line_model, ports).
 
@@ -159,10 +161,17 @@ def uniform_line_model(
     spacing, in m, replaces the spacing of the planes that _short_model chooses. That choice takes
     beta at the top of the band from the densest dielectric, which on a microstrip on eps_r 10.2
     leaves no spacing for 1 to 20 GHz. fit_port still checks beta times the spacing at every
-    frequency and raises if it leaves the allowed range.
+    frequency and raises if it leaves the allowed range. min_beta_spacing is the lower bound of
+    that range, for the spacing chosen here and for the fits (design log, D-029).
     """
     short, spacing = _short_model(
-        section, frequencies, finest, symmetry, growth=growth, spacing=spacing
+        section,
+        frequencies,
+        finest,
+        symmetry,
+        growth=growth,
+        spacing=spacing,
+        min_beta_spacing=min_beta_spacing,
     )
     if gaps is None:
         gaps = (source_gap(short),)
@@ -180,7 +189,16 @@ def uniform_line_model(
     return line_model, ports
 
 
-def _short_model(section, frequencies, finest, symmetry, traces=1, growth=1.2, spacing=None):
+def _short_model(
+    section,
+    frequencies,
+    finest,
+    symmetry,
+    traces=1,
+    growth=1.2,
+    spacing=None,
+    min_beta_spacing=MIN_BETA_SPACING,
+):
     """A short model of the section and the spacing of the planes of a port, in cells.
 
     The short model gives the time step and the grid across the line. The planes are as far apart
@@ -206,7 +224,7 @@ def _short_model(section, frequencies, finest, symmetry, traces=1, growth=1.2, s
     eps_eff_low = np.min(capacitances[:, 0] / capacitances[:, 1])
     beta_low = 2 * np.pi * f_low * np.sqrt(eps_eff_low) / C0
     beta_high = yee_line_wavenumber(f_high, short.model.eps_r.max(), dz, dt)
-    return short, _cells(plane_spacing(beta_low, beta_high, dz))
+    return short, _cells(plane_spacing(beta_low, beta_high, dz, min_beta_spacing=min_beta_spacing))
 
 
 def _extrude(short, cells_z, finest):
@@ -240,6 +258,7 @@ def uniform_line(
     growth=1.2,
     spacing=None,
     quiet=1e-6,
+    min_beta_spacing=MIN_BETA_SPACING,
 ):
     """Waves on a uniform line with a single trace, from a source at one end.
 
@@ -249,6 +268,7 @@ def uniform_line(
     gamma and Zc are those of lossy_line_reference.
     The run stops when the probes are quiet, after at most `cap` steps (line3d.run_until_quiet);
     a test whose limit is near `quiet` must pass a smaller one (design log, B-015).
+    min_beta_spacing is the lower bound of transmission.fit_port, for the spacing and the fits.
     """
     line_model, ports = uniform_line_model(
         section,
@@ -260,28 +280,59 @@ def uniform_line(
         conductivity=conductivity,
         growth=growth,
         spacing=spacing,
+        min_beta_spacing=min_beta_spacing,
     )
     solver = make_solver(line_model.model)
     steps = line3d.run_until_quiet(solver, line_model, cap=cap, quiet=quiet)
-    fits = tuple(fit_line(solver, line_model, port, frequencies) for port in ports)
+    fits = tuple(
+        fit_line(solver, line_model, port, frequencies, min_beta_spacing=min_beta_spacing)
+        for port in ports
+    )
     return LineRun(line_model, ports, solver, fits, steps)
 
 
-def fit_line(solver, line_model, port, frequencies, *, reference_z=None, direction=1):
+def fit_line(
+    solver,
+    line_model,
+    port,
+    frequencies,
+    *,
+    reference_z=None,
+    direction=1,
+    min_beta_spacing=MIN_BETA_SPACING,
+):
     """transmission.fit_port on the records of the solver so far.
 
     Without reference_z the reference plane is the first plane of the port, facing +z. So A is the
     wave from the source and B what the far absorbing layer sends back. A port in front of a device
     has its reference plane at the face of the device and faces it: direction -1 if the device
-    lies at smaller z.
+    lies at smaller z. min_beta_spacing is the lower bound of fit_port.
     """
     voltage, current = line3d.port_spectra(solver, line_model, port, frequencies)
     if reference_z is None:
         reference_z = port.voltage_z[0]
-    return _fit(frequencies, voltage, current, port, reference_z, direction, line_model.model.dt)
+    return _fit(
+        frequencies,
+        voltage,
+        current,
+        port,
+        reference_z,
+        direction,
+        line_model.model.dt,
+        min_beta_spacing,
+    )
 
 
-def _fit(frequencies, voltage, current, port, reference_z, direction, dt):
+def _fit(
+    frequencies,
+    voltage,
+    current,
+    port,
+    reference_z,
+    direction,
+    dt,
+    min_beta_spacing=MIN_BETA_SPACING,
+):
     return fit_port(
         frequencies,
         voltage,
@@ -292,6 +343,7 @@ def _fit(frequencies, voltage, current, port, reference_z, direction, dt):
         direction=direction,
         dz=line3d.DZ,
         dt=dt,
+        min_beta_spacing=min_beta_spacing,
     )
 
 

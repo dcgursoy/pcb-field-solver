@@ -14,7 +14,7 @@ from pcbfield.fdtd_compiled import CompiledFdtd
 from pcbfield.fdtd_theory import lossy_permittivity, yee_line_wavenumber
 from pcbfield.formulas import microstrip_dispersion_kirschning_jansen
 from pcbfield.impedance import Pair, line_from_capacitance, mode_capacitances
-from pcbfield.transmission import abcd_to_s, line_abcd, renormalize
+from pcbfield.transmission import MIN_BETA_SPACING, abcd_to_s, line_abcd, renormalize
 
 MM = 1e-3
 FREQUENCIES = np.arange(1, 20.001, 0.25) * 1e9  # the band of Phase 3
@@ -74,6 +74,56 @@ def test_uniform_stripline_matches_laplace_on_the_same_grid(cuda_module):
 
     run.solver.run(run.steps)
     check(line_cases.fit_line(run.solver, run.line_model, run.ports[0], FREQUENCIES))
+
+
+# The band of the via runs (design log, D-029), at the steps of FREQUENCIES.
+LOW_BAND = np.arange(1, 81) * 0.25e9  # 0.25 to 20 GHz
+LOW_BETA_SPACING = 0.02
+
+
+def test_uniform_stripline_from_a_quarter_gigahertz(cuda_module):
+    """Small T17: small T1 with the band from 0.25 GHz, planes spaced for the whole band.
+
+    One set of planes for 0.25 to 20 GHz is 2.9 mm apart, as for 1 to 20 GHz, so beta times the
+    spacing is only 0.031 at 0.25 GHz, below the default lower bound 0.1 (design log, D-029). The
+    fit amplifies noise in V about 1 / (beta spacing)^2 times, ten times more than at 0.1. Zc and
+    the corrected eps_eff from 0.25 to 1 GHz must still equal Laplace on the same grid and eps_r,
+    also on a record twice as long (the slow leak of a layer with alpha would show there, B-014).
+    Measured: 3.7e-8 (eps_eff) and 1.9e-8 (Zc), both at 0.25 GHz, and 7.7e-8 and 3.8e-8 on the
+    record twice as long. T17's limit is 1e-4; this one is 100 times tighter.
+    """
+    run = line_cases.uniform_line(
+        cpu_float64,
+        STRIPLINE,
+        LOW_BAND,
+        finest=FINEST,
+        cap=CAP,
+        min_beta_spacing=LOW_BETA_SPACING,
+    )
+    port = run.ports[0]
+    spacing = port.voltage_z[1] - port.voltage_z[0]
+    assert spacing == pytest.approx(2.9 * MM, rel=1e-9)
+    (c, c_air), *_ = mode_capacitances(STRIPLINE, run.line_model.full_grid)
+    same_grid = line_from_capacitance(c, c_air)
+    low = LOW_BAND <= 1e9
+
+    def check(fit):
+        beta_spacing = fit.gamma.imag * spacing
+        assert LOW_BETA_SPACING < beta_spacing[0] < MIN_BETA_SPACING
+        assert np.max(abs(fit.zc[low] / same_grid.z0 - 1)) <= 1e-6
+        assert np.max(abs(fit.eps_eff_corrected[low] / 4.2 - 1)) <= 1e-6
+        assert fit.valid.all()
+
+    (fit,) = run.fits
+    check(fit)
+    run.solver.run(run.steps)
+    check(
+        line_cases.fit_line(
+            run.solver, run.line_model, port, LOW_BAND, min_beta_spacing=LOW_BETA_SPACING
+        )
+    )
+    with pytest.raises(ValueError, match="beta times the plane spacing"):
+        line_cases.fit_line(run.solver, run.line_model, port, LOW_BAND)  # the default bound
 
 
 def fit_again(run):
@@ -335,7 +385,7 @@ def test_uniform_line_passes_quiet_to_the_run(monkeypatch):
         return 0
 
     monkeypatch.setattr(line3d, "run_until_quiet", stop_at_once)
-    monkeypatch.setattr(line_cases, "fit_line", lambda *args: None)
+    monkeypatch.setattr(line_cases, "fit_line", lambda *args, **kwargs: None)
     line_cases.uniform_line(lambda model: None, STRIPLINE, FREQUENCIES, finest=FINEST, cap=CAP)
     assert seen["quiet"] == 1e-6
     line_cases.uniform_line(

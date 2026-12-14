@@ -1297,3 +1297,54 @@ B-017, D-025). Bugs found in committed code: B-014 to B-018.
 Still open, by decision: lumped ports (D-028); the box at 5 h for MD, which changes eps_eff (B-017, a report
 row); and the speed of the runs, which Phase 5 measures. The Phase 3 runs used the C++ CPU solver; the CUDA
 solver computes the same update (D-010) but has not run a Phase 3 case.
+
+## Phase 4: crosstalk and vias
+
+### D-029: time responses are synthesized from S with an 80 ps edge, and runs measure S from 0.25 GHz (2026-12-14)
+
+Phase 4 terminates its structures analytically in ideal resistors, so the crosstalk waveforms and the TDR of the
+via are computed from S, not simulated with a driver (`time_domain.py`).
+
+- **The edge.** A unit step whose edge is the integral of a Gaussian, sigma = 31.2 ps, so 80 ps from 10 % to
+  90 % (the plan's recommended edge, accepted for Phase 4). The spectrum of its derivative is exp(-2 pi^2 sigma^2 f^2), 4.6e-4 at 20 GHz.
+  Cutting the spectrum at f_max changes a step response by at most about (1 / pi) exp(-x) / x times the largest
+  |S|, with x = 2 pi^2 sigma^2 f_max^2 = 7.7: 1.9e-5.
+- **The recipe** (`step_response`). S on f = n df from DC, with df = 0.05 GHz up to 20 GHz (401 points), so the
+  record is periodic over 1 / df = 20 ns. S times the spectrum of the derivative, delayed by 5 sigma, zero above
+  20 GHz and padded to 8192 points (2.44 ps apart); `irfft`, then a running sum. The value at DC must be exact.
+- **The running sum.** The sum dt (x_0 + ... + x_k) of samples of a band-limited x is its integral from -dt/2 to
+  (k + 1/2) dt, but with every frequency weighted by (omega dt / 2) / sin(omega dt / 2). Each frequency is
+  multiplied by the inverse first (`np.sinc`), and sample k belongs to the time (k + 1/2) dt.
+- **The low band.** A via run measures S from 0.25 GHz. One set of planes for 0.25 to 20 GHz is 2.9 mm apart,
+  as for 1 to 20 GHz (D-013), and beta times the spacing is then only 0.031 at 0.25 GHz on eps_r 4.2.
+  `fit_port` and `plane_spacing` take the lower bound as `min_beta_spacing`; the default stays 0.1 and still
+  raises, and Phase 4's ports use 0.02. Below 0.25 GHz S is filled in linearly from its value at DC
+  (`fill_low_band`). The DC values: S21 = 1 and S11 = S31 = S41 = 0 for a coupled pair, whose lines are two
+  separate wires at DC; [[0, 1], [1, 0]] for the via, exact with return vias and the limit of the infinite
+  plane pairs without them.
+- **TDR.** rho(t) is the step response of S11, and Z(t) = Z0 (1 + rho) / (1 - rho) (`tdr_impedance`).
+
+**Tests** (`tests/test_time_domain.py`, `tests/test_transmission.py`, `tests/test_line_cases.py`). The measured
+values are the largest over the cases of each test, printed by a scratch run of the same cases (not kept):
+
+| Test | Case | Measured | Limit |
+|---|---|---|---|
+| delay | S = exp(-j omega T), T = 0, 0.1 and 1.23 ns, against the delayed edge | 1.39e-5 | 2e-5 |
+| T16a | NEXT, FEXT and through of two dispersionless modes (62 ohm, eps 3.05; 41 ohm, eps 2.62), 10 and 100 mm, R = 30 ohm, 50 ohm and sqrt(Ze Zo), against the exact series of delayed edges over 20 ns | 9.5e-6 | 1e-4 |
+| T16b | TDR of a shunt 0.3 pF and of a series 0.3 nH between 50 ohm lines, sampled from 0.25 GHz and filled in, against the exponentially modified Gaussian | 1.54e-5 | 2e-4 |
+| small T17 | the stripline of small T1 over 0.25 to 20 GHz, planes 2.9 mm apart, Zc and corrected eps_eff at 0.25 to 1 GHz against Laplace on the same grid, also on a record twice as long | 7.7e-8 | 1e-6 (T17: 1e-4) |
+
+The errors of the time responses are those of the cut at 20 GHz. Broken on purpose (scratch runs, not kept),
+the pipeline fails the tests: sample k taken at k dt instead of (k + 1/2) dt moves a step by 0.0156; without
+the value at DC a step falls back to 0 by the end of the record; leaving 0 below 0.25 GHz instead of filling it
+in gives 4.1e-3 on the shunt C. Small T17 fails with the absorbing layers' alpha of Phase 2 (B-014).
+
+Small T17's error doubles at each low frequency when the record is twice as long (0.25 GHz: 3.7e-8 to 7.7e-8;
+1 GHz: 6.0e-10 to 1.2e-9). Some slowly growing low-frequency part is in the records even with alpha = 0. It is
+far below the limits here; the via runs are longer and are checked for it again.
+
+Where this differs from the plan: the plan has the edge 4 sigma after the start of the record and a plain running
+sum. Each costs more of the error budget than the cut at 20 GHz. Without the weights of the running sum a plain
+step is 7.5e-5 off, and with the edge at 4 sigma 3.0e-5: such an edge has risen by (1/2) erfc(4 / sqrt(2)) =
+3.2e-5 before the record starts, which the sum leaves out; at 5 sigma it is 2.9e-7. Both are inside T16's
+limits, so the delay test, whose limit is the truncation bound, catches them.

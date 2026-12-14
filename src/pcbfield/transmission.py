@@ -75,19 +75,21 @@ class PortFit:
         return self.backward / np.sqrt(self.zc)
 
 
-def plane_spacing(beta_min, beta_max, dz):
+def plane_spacing(beta_min, beta_max, dz, *, min_beta_spacing=MIN_BETA_SPACING):
     """Largest multiple of dz whose beta spacing stays at most MAX_BETA_SPACING at beta_max.
 
     beta_max must be an upper bound of beta in the band, for example the grid's beta with eps_r of
     the densest dielectric. Raises ValueError if beta_min times the spacing is below
-    MIN_BETA_SPACING: the band is then too wide for one set of equally spaced planes.
+    min_beta_spacing: the band is then too wide for one set of equally spaced planes. A smaller
+    min_beta_spacing than the default lets one set of planes reach further down in frequency, at
+    the cost of a fit that is more sensitive to noise there (design log, D-029).
     """
     steps = int(np.floor(MAX_BETA_SPACING / (beta_max * dz)))
     spacing = steps * dz
-    if beta_min * spacing < MIN_BETA_SPACING:
+    if beta_min * spacing < min_beta_spacing:
         raise ValueError(
             f"no plane spacing fits beta from {beta_min:.4g} to {beta_max:.4g} rad/m: beta times "
-            f"the spacing must stay between {MIN_BETA_SPACING} and {MAX_BETA_SPACING:.4g}"
+            f"the spacing must stay between {min_beta_spacing} and {MAX_BETA_SPACING:.4g}"
         )
     return spacing
 
@@ -120,7 +122,17 @@ def split_waves(voltage, u, gamma):
 
 
 def fit_port(
-    frequencies, voltage, voltage_z, current, current_z, *, reference_z, direction, dz, dt
+    frequencies,
+    voltage,
+    voltage_z,
+    current,
+    current_z,
+    *,
+    reference_z,
+    direction,
+    dz,
+    dt,
+    min_beta_spacing=MIN_BETA_SPACING,
 ):
     """Waves on a port from V and I spectra at several planes (design log, D-013).
 
@@ -133,9 +145,10 @@ def fit_port(
     distance toward the DUT. dz and dt are the steps of the grid, for eps_eff_corrected.
 
     Raises ValueError if the fitted beta times the plane spacing leaves
-    MIN_BETA_SPACING..MAX_BETA_SPACING at any frequency. The fit can only see beta spacing up to
-    pi: beyond, the planes sample the forward wave exactly like a backward wave of
-    2 pi / spacing - beta. The waves then come out swapped and Zc with a negative real part,
+    min_beta_spacing..MAX_BETA_SPACING at any frequency. min_beta_spacing may be lowered below
+    MIN_BETA_SPACING for a band that reaches low frequencies (design log, D-029). The fit can only
+    see beta spacing up to pi: beyond, the planes sample the forward wave exactly like a backward
+    wave of 2 pi / spacing - beta. The waves then come out swapped and Zc with a negative real part,
     -Zc exp(+-j pi dz / spacing) if one wave dominates. No passive line has Re Zc <= 0, so the fit
     raises then too. plane_spacing keeps beta spacing below pi in the first place.
     """
@@ -153,10 +166,10 @@ def fit_port(
 
     gamma = propagation_constant(voltage, spacing)
     beta_spacing = gamma.imag * spacing
-    if np.any(beta_spacing < MIN_BETA_SPACING) or np.any(beta_spacing > MAX_BETA_SPACING):
+    if np.any(beta_spacing < min_beta_spacing) or np.any(beta_spacing > MAX_BETA_SPACING):
         raise ValueError(
             f"beta times the plane spacing goes from {beta_spacing.min():.4g} to "
-            f"{beta_spacing.max():.4g}, outside {MIN_BETA_SPACING} to {MAX_BETA_SPACING:.4g}"
+            f"{beta_spacing.max():.4g}, outside {min_beta_spacing} to {MAX_BETA_SPACING:.4g}"
         )
 
     u = direction * (voltage_z - reference_z)
