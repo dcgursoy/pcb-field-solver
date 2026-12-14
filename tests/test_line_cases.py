@@ -696,6 +696,133 @@ def test_pair_modes_need_a_pair_in_one_dielectric():
         line_cases.pair_mode_model(pair, FREQUENCIES, finest=FINEST, mode="odd")
 
 
+# The board's L1 microstrip pair at the closest spacing of Phase 4, s = w, in a box at 10 h.
+MS_PAIR = microstrip(0.144 * MM, 0.092 * MM, 0.070 * MM, 4.2, spacing=0.144 * MM, margin=10)
+MS_PAIR_GAPS = (2 * MM, FAR)
+
+
+def test_microstrip_pair_modes_match_laplace_at_low_frequencies(cuda_module):
+    """Small T18: the even and the odd mode of a microstrip pair tend to Laplace's at f -> 0.
+
+    As small T7 for one trace: a + b f^2 fitted from 1 to 4 GHz must give at f = 0 the Zc and
+    eps_eff of the mode from Laplace on the same grid, at the planes 2 mm and at those 12 mm from
+    the source. The planes at 2 mm must also give those at 12 mm within T8's 3e-4 at every
+    frequency. The plane spacing is the rule of D-031 for the pairs of Phase 4.
+    Measured: at most 2.3e-6 (eps_eff of the even mode at 2 mm), T8 9.9e-5 (even mode). The
+    limit 1e-4 is half that of T18. With the walls of the two modes swapped Zc misses by 0.26, and
+    with weights="field" (D-017) Zc at 2 mm misses by 9.0e-4.
+    """
+    spacing = line_cases.smallest_plane_spacing(MS_PAIR, FREQUENCIES, finest=FINEST)
+    runs = {
+        mode: line_cases.pair_mode(
+            cpu_float64,
+            MS_PAIR,
+            FREQUENCIES,
+            finest=FINEST,
+            cap=CAP,
+            mode=mode,
+            gaps=MS_PAIR_GAPS,
+            spacing=spacing,
+        )
+        for mode in ("even", "odd")
+    }
+    even, odd = mode_capacitances(MS_PAIR, runs["odd"].line_model.full_grid)
+    same_grid = Pair(even=line_from_capacitance(*even), odd=line_from_capacitance(*odd))
+    assert same_grid.even.z0 > 1.2 * same_grid.odd.z0  # the traces are coupled
+    assert same_grid.even.eps_eff > 1.05 * same_grid.odd.eps_eff  # an inhomogeneous pair
+
+    for mode, line in (("even", same_grid.even), ("odd", same_grid.odd)):
+        near, far = runs[mode].fits
+        for fit in (near, far):
+            zc = line_cases.static_limit(FREQUENCIES, fit.zc)
+            eps_eff = line_cases.static_limit(FREQUENCIES, fit.eps_eff_corrected)
+            assert abs(zc / line.z0 - 1) <= 1e-4
+            assert abs(eps_eff / line.eps_eff - 1) <= 1e-4
+            assert fit.valid.all()
+        assert np.max(line_cases.plane_position_error(near, far)) <= 3e-4
+
+
+def test_a_pair_in_more_than_one_dielectric_needs_gaps_and_a_spacing():
+    """Its source gap is unmeasured, and _short_model finds no plane spacing for it (D-031).
+
+    Given both, the model is built with them; a stripline pair still needs neither.
+    """
+    kwargs = {"finest": FINEST, "mode": "odd"}
+    for given in ({}, {"gaps": MS_PAIR_GAPS}, {"spacing": 3.1 * MM}):
+        with pytest.raises(ValueError, match="needs gaps and a plane spacing"):
+            line_cases.pair_mode_model(MS_PAIR, FREQUENCIES, **kwargs, **given)
+    line_model, ports = line_cases.pair_mode_model(
+        MS_PAIR, FREQUENCIES, gaps=MS_PAIR_GAPS, spacing=3.1 * MM, **kwargs
+    )
+    assert len(ports) == 2 and np.all(np.diff(ports[0].planes) == 31)
+    line_cases.pair_mode_model(PAIR, FREQUENCIES, gaps=MS_PAIR_GAPS, **kwargs)
+    line_cases.pair_mode_model(PAIR, FREQUENCIES, spacing=2 * MM, **kwargs)
+
+
+@pytest.mark.parametrize("mode", list(line_cases.PAIR_MODES))
+def test_pair_mode_layout_with_gaps(mode):
+    """Without a run: a set of planes each gap after the source, the ports in the order of the gaps.
+
+    Each set has a port on each trace of the model, named after its gap and its trace, at the
+    given spacing. The far absorbing layer follows the last plane of all, which belongs to the
+    first gap here, so a model sized by the last gap would be too short.
+    """
+    gaps = (5 * MM, 1 * MM)
+    line_model, ports = line_cases.pair_mode_model(
+        PAIR, FREQUENCIES, finest=FINEST, mode=mode, gaps=gaps, spacing=2 * MM
+    )
+    traces = [0, 1] if mode == "differential" else [1]
+    source = line_cases.PML_CELLS + line_cases.GAP_CELLS
+    expected = [(n, t) for n in range(len(gaps)) for t in traces]
+    assert [port.name for port in ports] == [f"port{n}.trace{t}" for n, t in expected]
+    for port, (n, t) in zip(ports, expected, strict=True):
+        first = source + round(gaps[n] / line3d.DZ)
+        assert port.planes == tuple(first + 20 * p for p in range(line_cases.PLANES))
+        probe = line_model.model.probes[f"{port.name}.V0"]
+        assert np.all(probe.i == line3d.trace_nodes(line_model, t).center)
+    farthest = max(port.planes[-1] for port in ports)
+    assert farthest == ports[0].planes[-1]
+    cells_z = farthest + line_cases.GAP_CELLS + line_cases.PML_CELLS
+    assert line_model.model.cells[2] == cells_z
+
+
+@pytest.mark.parametrize("mode", list(line_cases.PAIR_MODES))
+def test_pair_mode_fits_each_set_of_planes(monkeypatch, mode):
+    """One fit per gap, of the ports of that gap: one trace, or both for V1 - V2."""
+    seen = []
+
+    def fit_pair(solver, line_model, ports, frequencies):
+        seen.append(ports)
+        return ports
+
+    monkeypatch.setattr(line3d, "run_until_quiet", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(line_cases, "fit_pair", fit_pair)
+    gaps = (1 * MM, 3 * MM, 2 * MM)
+    run = line_cases.pair_mode(
+        lambda model: None, PAIR, FREQUENCIES, finest=FINEST, cap=CAP, mode=mode, gaps=gaps
+    )
+    names = [[port.name for port in group] for group in seen]
+    traces = [0, 1] if mode == "differential" else [1]
+    assert names == [[f"port{n}.trace{t}" for t in traces] for n in range(len(gaps))]
+    assert list(run.fits) == seen
+
+
+def test_smallest_plane_spacing_reaches_the_lower_bound_at_the_lowest_frequency():
+    """beta of the slower static mode on the grid: the odd mode of a microstrip pair.
+
+    The spacing is the first whole number of cells at which beta times the spacing reaches 0.1
+    at 1 GHz, and fit_port then finds every frequency of the band in range.
+    """
+    spacing = line_cases.smallest_plane_spacing(MS_PAIR, FREQUENCIES, finest=FINEST)
+    grid = line3d.mirrored_grid(MS_PAIR, FINEST)
+    (c_even, c_air_even), (c_odd, c_air_odd) = mode_capacitances(MS_PAIR, grid)
+    assert c_odd / c_air_odd < c_even / c_air_even
+    beta = 2 * np.pi * FREQUENCIES[0] * np.sqrt(c_odd / c_air_odd) / 299792458.0
+    cells = round(spacing / line3d.DZ)
+    assert spacing == pytest.approx(cells * line3d.DZ, rel=1e-12)
+    assert beta * cells * line3d.DZ >= MIN_BETA_SPACING > beta * (cells - 1) * line3d.DZ
+
+
 def wide_model(excite, half_width=None, gap=2 * MM, device_gap=3 * MM):
     short = short_model(MICROSTRIP)
     if half_width is None:

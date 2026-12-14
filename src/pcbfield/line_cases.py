@@ -33,7 +33,9 @@ A model with two ports is laid out as follows, in cells of dz, and runs once wit
 wide_trace_model may put the planes further from the device than these 5 cells.
 
 A symmetric pair of traces is measured one mode at a time (pair_mode): the even and the odd mode
-in half models, and the differential impedance in the full model, laid out like uniform_line.
+in half models, and the differential impedance in the full model, laid out like uniform_line. A
+pair with more than one dielectric, such as a microstrip pair, is given its gaps and the spacing of
+its planes (design log, D-031).
 """
 
 from dataclasses import dataclass
@@ -83,9 +85,9 @@ STATIC_FIT_TOP = 4e9  # Hz
 @dataclass(frozen=True)
 class LineRun:
     line_model: line3d.LineModel
-    ports: tuple[line3d.Port, ...]  # one per gap, in the order of the gaps; pair_mode: per trace
+    ports: tuple[line3d.Port, ...]  # one per gap, in gap order; pair_mode: per gap and trace
     solver: object  # after the run; running it further extends the records (fit_line)
-    fits: tuple[PortFit, ...]  # one per port; pair_mode: one for the mode
+    fits: tuple[PortFit, ...]  # one per port; pair_mode: one per gap, for the mode
     steps: int  # time steps until the probes were quiet
 
 
@@ -220,11 +222,44 @@ def _short_model(
             raise ValueError("the spacing of the planes must be a whole number of cells of dz")
         return short, _cells(spacing)
     dz, dt = line3d.DZ, short.model.dt
-    capacitances = mode_capacitances(section, short.full_grid)  # rows (c, c_air), one per mode
-    eps_eff_low = np.min(capacitances[:, 0] / capacitances[:, 1])
-    beta_low = 2 * np.pi * f_low * np.sqrt(eps_eff_low) / C0
+    beta_low = _lowest_beta(short, f_low)
     beta_high = yee_line_wavenumber(f_high, short.model.eps_r.max(), dz, dt)
     return short, _cells(plane_spacing(beta_low, beta_high, dz, min_beta_spacing=min_beta_spacing))
+
+
+def _lowest_beta(short, f_low):
+    """A lower bound of beta at f_low: that of the smallest static eps_eff of the modes.
+
+    Laplace on the grid of the model; dispersion only raises eps_eff above its static value.
+    """
+    # Rows (c, c_air), one per mode.
+    capacitances = mode_capacitances(short.section, short.full_grid)
+    eps_eff_low = np.min(capacitances[:, 0] / capacitances[:, 1])
+    return 2 * np.pi * f_low * np.sqrt(eps_eff_low) / C0
+
+
+def smallest_plane_spacing(section, frequencies, *, finest, growth=1.2):
+    """The smallest plane spacing with beta spacing >= MIN_BETA_SPACING at the lowest frequency.
+
+    In m, a whole number of cells of dz.
+
+    For a line on which _short_model may find no spacing, such as the board's microstrip pair at
+    s = w over 1 to 20 GHz: it bounds beta at the top of the band by the grid's beta in the
+    densest dielectric, which is too high (design log, D-024, D-031). beta at the bottom is that of
+    the smallest static eps_eff of the modes (_lowest_beta), so the spacing serves the run of every
+    mode. The true beta at the top is lower than the bound; fit_port checks beta times the spacing
+    at every frequency and raises if it leaves the allowed range. Pass the result to pair_mode or
+    uniform_line.
+    """
+    short = line3d.extrude(
+        section,
+        2 * PML_CELLS + 1,
+        finest=finest,
+        f_max=np.max(frequencies),
+        growth=growth,
+    )
+    beta_low = _lowest_beta(short, np.min(frequencies))
+    return int(np.ceil(MIN_BETA_SPACING / (beta_low * line3d.DZ))) * line3d.DZ
 
 
 def _extrude(short, cells_z, finest):
@@ -737,44 +772,69 @@ PAIR_MODES = {"even": "even", "odd": "odd", "differential": "none"}
 ODD_VOLTAGES = (1.0, -1.0)
 
 
-def pair_mode_model(section, frequencies, *, finest, mode, growth=1.2):
-    """The model of pair_mode with its source and port, before the run: (line_model, ports).
+def pair_mode_model(section, frequencies, *, finest, mode, growth=1.2, gaps=None, spacing=None):
+    """The model of pair_mode with its source and ports, before the run: (line_model, ports).
 
-    "even" and "odd" are half models, laid out like uniform_line, with one port on the second
-    trace, the one at x > 0. "differential" is the full model with the source of the odd mode,
-    ODD_VOLTAGES, and one port on each trace at the same planes.
+    "even" and "odd" are half models, laid out like uniform_line, with ports on the second trace,
+    the one at x > 0. "differential" is the full model with the source of the odd mode,
+    ODD_VOLTAGES, and a port on each trace at the same planes.
 
-    The pair must lie in one dielectric, a stripline for example: the gap from the source to the
-    planes was measured on a microstrip with one trace only (design log, D-017), and a near field of
-    the source would not show in the residual of the fit (D-013). finest and growth are those of
-    make_grid, the grid across the line.
+    Without gaps there is one set of planes, source_gap after the source, and its ports are named
+    f"trace{t}". With gaps there is a set of planes gaps[n] after the source for each n, and its
+    ports are named f"port{n}.trace{t}". The ports come in the order of the gaps, and for each gap
+    in the order of the traces. spacing, in m, replaces the spacing of the planes that _short_model
+    chooses, as in uniform_line_model.
+
+    A pair with more than one dielectric, a microstrip pair for example, needs both gaps and
+    spacing (design log, D-031). Its gap from the source to the planes is unmeasured: D-017
+    measured it on a microstrip with one trace, and a near field of the source would not show in
+    the residual of the fit (D-013). So the caller gives several gaps and judges them by the rule
+    of D-025 (rule_gap). The spacing is given so that the runs of every mode and spacing follow one
+    rule (smallest_plane_spacing): _short_model finds a spacing for some microstrip pairs but none
+    for the closest. A pair in one dielectric, a stripline for example, needs neither.
+    finest and growth are those of make_grid, the grid across the line.
     """
     if mode not in PAIR_MODES:
         raise ValueError(f"mode must be among {tuple(PAIR_MODES)}")
     if len(section.signals) != 2:
         raise ValueError("this line case needs a pair of traces")
-    # Before _short_model, whose plane spacing can fail first on a microstrip pair.
-    f_max = np.max(frequencies)
-    one_dielectric(
-        line3d.extrude(section, 2 * PML_CELLS + 1, finest=finest, f_max=f_max, growth=growth)
-    )
+    if gaps is None or spacing is None:
+        # Before _short_model, whose plane spacing can fail first on a microstrip pair.
+        f_max = np.max(frequencies)
+        trial = line3d.extrude(
+            section, 2 * PML_CELLS + 1, finest=finest, f_max=f_max, growth=growth
+        )
+        if not np.all(trial.model.eps_r == trial.model.eps_r.flat[0]):
+            raise ValueError(
+                "a pair with more than one dielectric needs gaps and a plane spacing (design log, "
+                "D-031); without them the pair must lie in one dielectric, such as a stripline"
+            )
     short, spacing = _short_model(
-        section, frequencies, finest, PAIR_MODES[mode], traces=2, growth=growth
+        section, frequencies, finest, PAIR_MODES[mode], traces=2, growth=growth, spacing=spacing
     )
+    gaps_given = gaps is not None
+    if gaps is None:
+        gaps = (source_gap(short),)
     source = PML_CELLS + GAP_CELLS
-    planes = source + _cells(source_gap(short)) + spacing * np.arange(PLANES)
-    line_model = _extrude(short, planes[-1] + GAP_CELLS + PML_CELLS, finest)
+    planes = [source + _cells(gap) + spacing * np.arange(PLANES) for gap in gaps]
+    line_model = _extrude(short, max(p[-1] for p in planes) + GAP_CELLS + PML_CELLS, finest)
     if mode == "differential":
         line3d.add_mode_source(line_model, source, voltages=ODD_VOLTAGES)
         traces = (0, 1)
     else:
         line3d.add_mode_source(line_model, source)
         traces = (1,)
-    ports = tuple(line3d.add_port(line_model, f"trace{t}", planes, trace=t) for t in traces)
+    ports = tuple(
+        line3d.add_port(line_model, f"port{n}.trace{t}" if gaps_given else f"trace{t}", p, trace=t)
+        for n, p in enumerate(planes)
+        for t in traces
+    )
     return line_model, ports
 
 
-def pair_mode(make_solver, section, frequencies, *, finest, cap, mode, growth=1.2):
+def pair_mode(
+    make_solver, section, frequencies, *, finest, cap, mode, growth=1.2, gaps=None, spacing=None
+):
     """Waves of one mode of a symmetric pair of traces, from a source at one end (test T12).
 
     - "even" and "odd": a half model with a magnetic or an electric wall at x = 0. Zc of the fit
@@ -784,15 +844,21 @@ def pair_mode(make_solver, section, frequencies, *, finest, cap, mode, growth=1.
       The full grid is the mirror of the half grid, so this must equal twice Zc of the odd half
       model to rounding.
 
-    Returns a LineRun with the ports of pair_mode_model and one fit.
+    gaps and spacing are those of pair_mode_model; a pair with more than one dielectric needs both.
+    Returns a LineRun with the ports of pair_mode_model and one fit per set of planes, in the order
+    of the gaps.
     """
     line_model, ports = pair_mode_model(
-        section, frequencies, finest=finest, mode=mode, growth=growth
+        section, frequencies, finest=finest, mode=mode, growth=growth, gaps=gaps, spacing=spacing
     )
     solver = make_solver(line_model.model)
     steps = line3d.run_until_quiet(solver, line_model, cap=cap)
-    fit = fit_pair(solver, line_model, ports, frequencies)
-    return LineRun(line_model, ports, solver, (fit,), steps)
+    per_set = 2 if mode == "differential" else 1  # ports at each set of planes
+    fits = tuple(
+        fit_pair(solver, line_model, ports[n : n + per_set], frequencies)
+        for n in range(0, len(ports), per_set)
+    )
+    return LineRun(line_model, ports, solver, fits, steps)
 
 
 def fit_pair(solver, line_model, ports, frequencies):

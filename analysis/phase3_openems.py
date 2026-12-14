@@ -39,8 +39,8 @@ import time
 from pathlib import Path
 
 import numpy as np
-import yaml
-from output import RESULTS, ROOT, write_csv
+from example_board import BOARD, board_stackup, se50_l3_width
+from output import RESULTS, write_csv
 
 from pcbfield import line3d, line_cases, openems_export, stackup
 from pcbfield.fdtd_compiled import CompiledFdtd
@@ -51,7 +51,6 @@ MM = 1e-3
 OUT = RESULTS / "phase3"
 FREQUENCIES = np.arange(1, 20.001, 0.25) * 1e9  # the band of Phase 3
 CAP = 400000  # steps of our solver; a run that is not quiet by then raises
-BOARD = ROOT / "examples" / "stackups" / "six_layer.yaml"
 G = 0.02 * MM  # the finest cell across the line, as in the validation
 FINE_GROWTH = 1.08  # for the stripline on L3, as for the pair on L3 (D-024)
 GAP = line_cases.REFERENCE_GAP  # 12 mm from the source and from the device to the planes
@@ -132,13 +131,6 @@ def power_source():
     return "AC" if "1" in states else "battery"
 
 
-def board_stackup():
-    """The example board with a 50 ohm line on L3, se50_L3, whose width is still to be designed."""
-    data = yaml.safe_load(BOARD.read_text())
-    data["lines"].append({"name": "se50_L3", "layer": "L3", "width": None, "target_z0": 50})
-    return stackup.parse_stackup(data)
-
-
 def run_openems(record, name, line_model, ports, *, sources, excite, work, **case_options):
     """Write the case, run it in openEMS, record its run; returns the folder of its results."""
     case = openems_export.case(
@@ -192,7 +184,7 @@ def native_eps_eff(port, frequencies):
 
 def stripline_case(record, work):
     stack = board_stackup()
-    width = stackup.round_width(stackup.design_width(stack, "se50_L3"))
+    width = se50_l3_width(stack)
     impedance = stackup.line_impedance(stack, "se50_L3", width)
     case = "SL, 50 ohm on L3"
     record.check("setup", case, "width, mm (stackup.design_width, rounded)", width / MM)

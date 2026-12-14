@@ -1408,3 +1408,54 @@ flipped fails both plateau tests, and Pozar's S31 without its j fails T15b.
 Where this differs from the plan: the modes are passed as two `Mode`s (Z0 and eps_eff, as the published values
 of D-023 come) instead of one `modes` argument, and `pozar_coupler` returns S21 and S31 only, since S11 and S41
 of the ideal coupler are zero.
+
+### D-031: the board's pairs for crosstalk: microstrip pairs are run with given gaps and plane spacing, stripline pairs come from Phase 1 (2026-12-14)
+
+Phase 4 measures the crosstalk between two of the board's 50 ohm traces at edge-to-edge spacings s = w, 2 w
+and 3 w: on L1 (w = 0.144 mm) with the FDTD, on L3 from Phase 1's values.
+
+- **Pairs from single traces.** `stackup.line_section` takes `spacing`, which turns a single trace of the file
+  into a pair (or gives a pair another spacing). The file does not change, so neither do Phase 3's results.
+  The 50 ohm trace on L3 is the one the cross-check with openEMS added to the board (D-026); that code moved
+  from `phase3_openems.py` to `analysis/example_board.py`, shared by both phases. Its width is Phase 1's
+  width for 50 ohm, rounded to 1 µm as in D-022: 0.302 mm (`tests/test_stackup.py`).
+- **A pair with more than one dielectric in the FDTD.** `pair_mode_model` refused such a pair (D-020): its
+  gap from the source to the planes was measured only for one trace (D-017). It now accepts one when the
+  caller gives both the gaps and the plane spacing, and still raises otherwise; a pair in one dielectric
+  needs neither. With gaps there is a set of planes per gap, its ports named `port{n}.trace{t}`, and
+  `pair_mode` fits each set. Each run of the L1 pair has planes at every gap of `CANDIDATE_GAPS` and at
+  12 mm, and its gap is judged by the rule of D-025 in that run (T19). Without gaps the model is that of
+  Phase 3, and its tests are unchanged.
+- **The plane spacing** (`line_cases.smallest_plane_spacing`) is the rule of D-024: the smallest multiple
+  of dz with beta times the spacing at least 0.1 at the lowest frequency, with beta from the smallest static
+  eps_eff of the two modes on the grid of the run, the odd mode's on a microstrip pair. One spacing then
+  serves both modes. `fit_port` still checks beta times the spacing at every frequency. The rule of
+  `_short_model`, which bounds beta at 20 GHz by eps_r 4.2, finds no spacing over 1 to 20 GHz for the L1 pair
+  at s = w (beta from 33.0 to 859.3 rad/m in boxes at 10 h and 15 h, cells of 0.02 and 0.04 mm), but finds
+  one at s = 3 w (scratch run, not kept). The given spacing keeps one rule for all the pairs.
+- **The stripline pairs on L3 are not run.** In one dielectric the FDTD of a pair equals Laplace on the same
+  grid: T12 measured this on the board's pair on L3 to 8.06e-8 in Zc and 1.68e-7 in eps_eff (V-008), with the
+  same code; the pairs here differ only in width and spacing. Under D-023 a published value is Phase 1's
+  value times Zc / Z_G and eps_eff,corr / eps_eff_G, both 1 to that accuracy. The published values are
+  therefore Phase 1's `solve_pair` values, with eps_eff = 4.2 and gamma = j omega sqrt(4.2) / c.
+
+**Small T18** (`tests/test_line_cases.py`): the L1 pair at s = w in a box at 10 h, cells of 0.04 mm across
+the line, 1 to 20 GHz, planes 3.1 mm apart (`smallest_plane_spacing`) at 2 mm and 12 mm from the source, on
+the C++ solver in double precision. The static limit of a + b f^2 over 1 to 4 GHz against Laplace on the
+same grid:
+
+| Measure | Measured | Limit |
+|---|---|---|
+| Zc and eps_eff of the even and the odd mode, planes at 2 mm and at 12 mm | at most 2.3e-6 (even mode, eps_eff, 2 mm) | 1e-4 (T18: 2e-4) |
+| planes at 2 mm against 12 mm, T8 | 9.9e-5 (even mode); 1.4e-7 (odd mode) | 3e-4 |
+
+The even run takes 10000 steps and the odd run 8000, on a half model of 16 x 15 x 284 = 68160 cells. Their
+time depends on the other load of the laptop: 11 s and 30 s in two scratch runs on AC. Broken on purpose (scratch runs, not kept), the tests fail: the walls of
+the two modes swapped (Zc 0.26 off), the source weights "field" of D-017 (at 2 mm Zc 9.0e-4 and eps_eff
+1.85e-3 off, T8 2.35e-3), every set of planes at the first gap, the model sized by the last gap instead of the
+farthest plane, one trace per fit in the differential model, the given spacing ignored, the guard satisfied
+by gaps or a spacing alone, `line_section` ignoring `spacing`, and the plane spacing rounded down or taken
+from the larger eps_eff.
+
+Where this differs from the plan: `smallest_plane_spacing` is added here, since the small T18 needs the rule
+before commit 4; the plan names no place for it.

@@ -129,7 +129,7 @@ def parse_stackup(data):
     return Stackup(str(data["name"]), total, assumptions, layers, lines)
 
 
-def line_section(stackup, line_name, *, width=None, margin=None, walls="ground"):
+def line_section(stackup, line_name, *, width=None, spacing=None, margin=None, walls="ground"):
     """The cross-section of a line of the stackup, in m, for the Laplace and FDTD solvers.
 
     y = 0 is the surface of the lower reference plane that faces the signal layer, and the traces
@@ -138,8 +138,12 @@ def line_section(stackup, line_name, *, width=None, margin=None, walls="ground")
     its fill, with nothing where the fill is air.
 
     `width` replaces the width of the line in the file, which a line that has not been designed yet
-    does not have. The box ends `margin` times b (stripline) or h (microstrip) to the left and right
-    of the traces, and for a microstrip also above them. All sides of a stripline's box are ground,
+    does not have. `spacing`, edge to edge, replaces the spacing of a pair; given for a single
+    trace, it makes the line a pair of such traces. That is how Phase 4 measures the crosstalk
+    between two of the board's traces at several spacings without a line in the file for each.
+
+    The box ends `margin` times b (stripline) or h (microstrip) to the left and right of the
+    traces, and for a microstrip also above them. All sides of a stripline's box are ground,
     so `walls` must be "ground" for one; a microstrip's box has its plane at the bottom and `walls`
     ("ground" or "open") on the other sides.
     """
@@ -147,6 +151,7 @@ def line_section(stackup, line_name, *, width=None, margin=None, walls="ground")
     width = line.width if width is None else width
     if width is None:
         raise ValueError(f"line {line.name} has no width yet; give one")
+    spacing = line.spacing if spacing is None else spacing
     index = stackup.layer_index(line.layer)
     signal = stackup.layers[index]
     below = _neighbour(stackup.layers, index + 1)
@@ -165,7 +170,7 @@ def line_section(stackup, line_name, *, width=None, margin=None, walls="ground")
             layers.append(Layer(y, y + slab.thickness, eps_r))
         y += slab.thickness
 
-    traces = _traces(width, line.spacing, slabs[0].thickness, signal.thickness)
+    traces = _traces(width, spacing, slabs[0].thickness, signal.thickness)
     if len(slabs) == 3:
         if walls != "ground":
             raise ValueError(f"line {line.name} is a stripline; its box is ground on all sides")

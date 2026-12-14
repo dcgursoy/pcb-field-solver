@@ -227,6 +227,50 @@ def test_the_line_on_l1_maps_to_the_microstrip_of_phase_1():
     assert_same_section(section, expected)
 
 
+def test_a_spacing_makes_a_single_line_a_pair(data):
+    """Phase 4's pairs come from the board's single traces, at spacings the file does not list.
+
+    The trace on L1 at s = 2 w is Phase 1's microstrip pair; a 50 ohm trace on L3, as the analysis
+    scripts add it, is the hand-built stripline pair of its width. The pair on L3 takes a new
+    spacing in place of its own, and a line without one stays a single trace.
+    """
+    stackup = load_stackup(EXAMPLE)
+    w, s = 0.144 * MM, 0.288 * MM
+    section = line_section(stackup, "se50_L1", spacing=s, margin=15)
+    expected = microstrip(w, 0.092 * MM, 0.070 * MM, 4.2, spacing=s, margin=15, walls="ground")
+    assert_same_section(section, expected)
+    assert len(line_section(stackup, "se50_L1", margin=15).signals) == 1
+
+    data["lines"].append({"name": "se50_L3", "layer": "L3", "width": 0.302, "target_z0": 50})
+    for name, w, s in (("se50_L3", 0.302 * MM, 0.604 * MM), ("diff100_L3", 0.149 * MM, 0.3 * MM)):
+        b = 0.771 * MM
+        expected = CrossSection(
+            Rect(-s / 2 - w - 5 * b, s / 2 + w + 5 * b, 0.0, b),
+            (
+                Rect(-s / 2 - w, -s / 2, 0.376 * MM, 0.411 * MM),
+                Rect(s / 2, s / 2 + w, 0.376 * MM, 0.411 * MM),
+            ),
+            (
+                Layer(0.0, 0.376 * MM, 4.2),  # PP2
+                Layer(0.376 * MM, 0.411 * MM, 4.2),  # the fill of L3
+                Layer(0.411 * MM, b, 4.2),  # C1
+            ),
+        )
+        assert_same_section(line_section(parse_stackup(data), name, spacing=s), expected)
+
+
+def test_the_50_ohm_trace_on_l3_is_0_302_mm_wide(data):
+    """The width Phase 3's cross-check with openEMS used (D-026) and Phase 4's stripline pairs use.
+
+    analysis/example_board.py adds the trace to the board and designs it as the lines of the file
+    are (D-022). The tests do not import the analysis scripts, so this test repeats that recipe:
+    it checks the width, not the script.
+    """
+    data["lines"].append({"name": "se50_L3", "layer": "L3", "width": None, "target_z0": 50})
+    width = round_width(design_width(parse_stackup(data), "se50_L3"))
+    assert width == pytest.approx(0.302 * MM, rel=1e-12)
+
+
 def test_a_line_under_its_plane_is_turned_upside_down(data):
     """L6 mirrors L1 in the example, so a line on L6 has the section of the same line on L1."""
     data["lines"].append({"name": "se50_L6", "layer": "L6", "width": 0.15, "target_z0": 50})
