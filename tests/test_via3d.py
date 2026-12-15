@@ -405,8 +405,8 @@ def test_board_lines_are_mirror_images(cuda_module):
     The bottom line is the top line mirrored about the middle of the board, on a mirrored grid,
     with its own source mirrored too. Its voltage path runs down from L5 and its field is the top
     line's with Ey negated, so a wrong sign or row of the line "above" shows here, far above the
-    rounding of the run. Measured: 3.3e-16 in Zc and 1.1e-16 in gamma, after 6000 steps (about
-    20 s).
+    rounding of the run. The run is quiet after 6000 steps; min_time makes it last 8000 (about
+    25 s). Measured: 3.3e-16 in Zc and 1.1e-16 in gamma.
     """
     top, bottom = via3d.board_lines(
         cpu_float64,
@@ -418,9 +418,11 @@ def test_board_lines_are_mirror_images(cuda_module):
         spacing=0.5 * MM,
         cap=30000,
         quiet=1e-3,
+        min_time=0.48e-9,  # 7032 steps of 6.826e-14 s: 8000 in chunks of 2000, not 6000
         **SMALL,
     )
     assert top.solver is bottom.solver
+    assert top.steps == 8000
     for fit, mirror in zip(top.fits, bottom.fits, strict=True):
         assert np.max(abs(mirror.zc / fit.zc - 1)) <= 1e-9
         assert np.max(abs(mirror.gamma / fit.gamma - 1)) <= 1e-9
@@ -449,6 +451,7 @@ def test_small_via_is_reciprocal_and_passive(cuda_module):
         finest=GRIDS[0],
         return_vias=True,
         cap=60000,
+        quiet=1e-4,  # the runs of this small band are long enough with it (B-019 is below 1 GHz)
         **SMALL_LAYOUT,
         **SMALL,
     )

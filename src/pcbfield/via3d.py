@@ -76,9 +76,11 @@ PORT_SETS = ("F", "N")  # S of the via comes from set F, further from its near f
 # fit_port's lower bound of beta times the plane spacing, so that one set of planes reaches down
 # to 0.25 GHz (design log, D-029).
 MIN_BETA_SPACING = 0.02
-# A run stops when its probes are quiet to this, ten times below the 1e-3 of tests T24 to T26
-# (design log, B-015).
-QUIET = 1e-4
+# A run stops when its probes are quiet to this. Ten times below the 1e-3 of tests T24 to T26
+# (B-015) would be 1e-4, but without return vias the records then end while a slow tail at low
+# frequencies is still arriving: doubling such a record changed S by 8.9e-3 at 0.25 GHz, against
+# 2.05e-4 with this (design log, B-019).
+QUIET = 1e-6
 
 
 @dataclass(frozen=True)
@@ -390,7 +392,7 @@ def via_case(
     Returns a TwoPortRun: s is that of set F, groups that of set F and of set N. Port 1 is the top
     line, port 2 the bottom line, and S is referred to the Zc of each line in the model, which
     are equal: the two lines are mirror images (test T23). The runs stop when the probes are quiet
-    to `quiet`, after at least echo_steps (design log, B-018).
+    to `quiet`, after at least echo_steps (design log, B-018, B-019).
     """
 
     def build(excite):
@@ -464,6 +466,7 @@ def board_lines(
     gaps,
     cap,
     quiet,
+    min_time=0.0,
     spacing=None,
     min_beta_spacing=MIN_BETA_SPACING,
     **options,
@@ -472,7 +475,8 @@ def board_lines(
 
     Returns (top, bottom), a line_cases.LineRun for each line, with one fit per gap. They share
     the solver and the steps. The lines are mirror images of each other, so their fits must agree
-    to rounding.
+    to rounding. The run lasts at least min_time, in s: the field that the x absorbing layer
+    gives back at low frequencies arrives long after the probes are quiet (design log, B-019).
     """
     lines, top_ports, bottom_ports = board_lines_case_model(
         stackup,
@@ -485,7 +489,8 @@ def board_lines(
         **options,
     )
     solver = make_solver(lines.model)
-    steps = line3d.run_until_quiet(solver, lines.top, cap=cap, quiet=quiet)
+    min_steps = int(np.ceil(min_time / lines.model.dt))
+    steps = line3d.run_until_quiet(solver, lines.top, cap=cap, quiet=quiet, min_steps=min_steps)
     runs = []
     for line_model, ports in ((lines.top, top_ports), (lines.bottom, bottom_ports)):
         fits = tuple(

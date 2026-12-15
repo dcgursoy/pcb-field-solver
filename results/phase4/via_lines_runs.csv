@@ -1,3 +1,7 @@
 run,precision,cells,points,steps,solver_s,mcell_s
-"board lines, 0.04 mm",float64,56x60x276,963129,20000,503.8,38
-"all runs, with setup and fits (wall time), on AC",,,,,516,
+"board lines, 0.04 mm",float64,56x60x276,963129,76000,708.5,103
+"via with return vias, 0.08 mm",float64,39x46x388,731320,28000,228.2,90
+"via with return vias, 0.08 mm",float64,39x46x388,731320,28000,224.6,91
+"via without return vias, 0.08 mm",float64,39x46x388,731320,64000,641.9,73
+"via without return vias, 0.08 mm",float64,39x46x388,731320,64000,619.2,76
+"all runs, with setup and fits (wall time), on AC",,,,,2515,

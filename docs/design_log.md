@@ -1692,8 +1692,9 @@ Where this differs from the plan:
 
 `via3d.via_case` measures S of the via of D-032 from two runs, one with a source on each line
 (`line_cases.two_port`). The gap from the source to the planes is to be measured on the board's lines without
-the via (`via3d.board_lines`, test T23). That measurement has not passed yet: see B-019. This entry records the
-method, the tests without a full-size run, and the length of the via's records that the lead asked for.
+the via (`via3d.board_lines`, test T23). It passed after the fix of B-019 and gave g = 1 mm (below). This entry
+records the method, the tests without a full-size run, T23 and the length of the via's records that the lead
+asked for.
 
 - **Layout along z, the same on both lines** (`via_layout`): from the via axis outward, 3.0 mm to the nearest
   plane of set N, set F 1.5 mm further out, the source the gap g beyond the outermost plane of set F, then 10
@@ -1708,23 +1709,24 @@ method, the tests without a full-size run, and the length of the via's records t
   with its face and direction (`two_port_fits`) and gives S of each pair (`two_port_s`). The published S is that
   of set F, further from the via's near field; set N is for T26. S is referred to each line's own fitted Zc,
   which are equal by the mirror (T23b).
-- **Runs.** `quiet` 1e-4, ten times below the 1e-3 of T24 to T26 (B-015), and at least `echo_steps` (B-018).
-  For the via without return vias this does not hold the records long enough in the low band (below); with
-  return vias it does.
+- **Runs.** `quiet` 1e-6 and at least `echo_steps` (B-018). Ten times below the 1e-3 of T24 to T26 (B-015)
+  would be 1e-4, the first choice, but with it the records of the via without return vias end too early in the
+  low band (below and B-019). The run of the board's lines is quiet to 1e-5 and lasts at least 2 ns
+  (`board_lines(min_time=)`, B-019).
 - **The board's lines** (`board_lines_model`, `board_lines`): the grid across the board, the layers and the
   boundaries of the via model, but both traces and every plane run the whole length, cells of 0.1 mm along all
   of z, and there is no via. A source on each line at the same plane, and a port on each line at every gap,
   laid out like `uniform_line`; one run for both lines. Without the graded part of z the time step is longer
   than in the via model of the same grid: 5.349e-14 s against 4.693e-14 s at 0.04 mm.
 
-Sizes of the via models with g = 2 mm, the plan's expected value (scratch run, not kept); the cells along z
-depend on g, 20 per mm:
+Sizes of the via models with the measured g = 1 mm (scratch run, not kept); the cells along z depend on g, 20
+per mm, so with the plan's expected 2 mm each model had 20 cells more along z:
 
 | Finest cell | Cells | dt | echo_steps |
 |---|---|---|---|
-| 80 µm | 39 x 46 x 408 = 0.73 M | 6.609e-14 s | 10950 |
-| 56.6 µm | 53 x 48 x 420 = 1.07 M | 5.598e-14 s | 12928 |
-| 40 µm | 56 x 60 x 424 = 1.42 M | 4.693e-14 s | 15420 |
+| 80 µm | 39 x 46 x 388 = 0.70 M | 6.609e-14 s | 10536 |
+| 56.6 µm | 53 x 48 x 400 = 1.02 M | 5.598e-14 s | 12439 |
+| 40 µm | 56 x 60 x 404 = 1.36 M | 4.693e-14 s | 14837 |
 
 **Tests** (`tests/test_via3d.py`, `tests/test_line_cases.py`). The small runs use cells of 0.08 mm, walls 5 h
 beyond the outer copper, the x absorbing layer from 1.5 mm, and 4 to 20 GHz in steps of 0.25 GHz. That band lets
@@ -1737,8 +1739,9 @@ further out and the source 0.5 mm beyond it.
 | small T25 | the same: largest singular value of S, minus 1 | -9.1e-5, -6.0e-5 | 1e-3 |
 | small T23b | the two lines without the via, planes 1 mm from the source: L6 against L1, Zc and gamma | 3.3e-16, 1.1e-16 | 1e-9 |
 
-The two via runs stop after 6000 steps each, about 50 s together on the laptop; the run of the lines takes
-about 20 s. Without a run, the tests check the layout of both runs (distances of both sets from the axis on
+The two via runs stop after 6000 steps each, about 50 s together on the laptop; the test gives them `quiet`
+1e-4, since the tail of B-019 lies below its band. The run of the lines is quiet after 6000 steps and lasts 8000
+by its `min_time`, which the test checks; it takes about 20 s. Without a run, the tests check the layout of both runs (distances of both sets from the axis on
 both lines, increasing z, cells of 0.1 mm on both sides of every plane, the source on its line with 10 cells to
 the absorbing layer, the order of the ports, the faces at the axis), that the default spacing is 29 cells and
 that the bound 0.1 raises, that lengths which are not whole cells and planes in the graded part are rejected,
@@ -1748,7 +1751,8 @@ tests fail: the L6 ports facing +z instead of the via (T24), the half loop of th
 line only (T24 and T23b), the L6 voltage path with the wrong sign (T23b), both runs with the source on L1 (T24),
 S of each pair taken from one port twice (T24), the faces one cell off the axis, set F not shifted, the
 absorbing layer right after the source, the L6 ports at the planes of L1, antipads in the lines' planes, the
-lines' traces stopping short of the near end, and the spacing chosen with the bound 0.1 (layout tests).
+lines' traces stopping short of the near end, and the spacing chosen with the bound 0.1 (layout tests), and the
+lines' run without its `min_time` (small T23b).
 
 **The length of the via's records** (D-029, scratch runs, not kept). Both cases at 0.08 mm, the layout above
 with g = 2 mm, the band 0.25 to 20 GHz. `via_case` with its own stop rule (`quiet` 1e-4, at least
@@ -1783,17 +1787,42 @@ last 2000 steps at the nearest plane of set F on L1 is 1.0e-6 of its peak after 
 50000. On the lines without the via a tail of this kind comes from the x absorbing layer (B-019); for the via
 that was not tested. A likely reason why only the case without return vias shows it (not tested): there the
 via drives the wave between the planes outward in every direction, and at 0.25 GHz the x layer lies in that
-wave's near field.
+wave's near field. The study of B-019 found that moving the x layer out does not change this tail.
+
+**T23 and the via's records after the fix of B-019.** `analysis/phase4_via.py --lines` on the C++ CPU solver
+in double precision, on AC power, 20:20 to 21:06, 2515 s with setup and fits; the rows are in
+`results/phase4/via_lines.md`. The board's lines at 0.04 mm ran 38000 steps (quiet to 1e-5 and at least 2 ns).
+
+| Test | Measured | Limit |
+|---|---|---|
+| T23a | planes from 1 mm against those at 12 mm: 1.31e-4 (from 2 mm 4.44e-5, from 8 mm 1.31e-6), the same on L1 and L6: g = 1 mm | a gap of at most 8 mm within 3e-4 |
+| T23b | L6 against L1: 1.23e-12 in Zc, 1.25e-12 in gamma | 1e-9 |
+| T23c | Zc 3.69e-5, corrected eps_eff 5.73e-5 | 2e-4 |
+
+Continued to twice its length, the run of the lines changed Zc and eps_eff by 2.47e-5 at 0.25 GHz and 6.3e-7 at
+1 GHz. Its largest residual at the planes at 12 mm is 9.8e-7. The plan expected g = 2 mm, the gap of Phase 3's
+closed box at 15 h (D-025).
+
+Then both via cases at 0.08 mm, with g = 1 mm, `quiet` 1e-6, the band 0.25 to 20 GHz, each run continued to
+twice its length. The limit 1e-3 at 0.25 GHz is that of the fix of B-019:
+
+| Case | Steps of each run | largest \|change of S\| when doubled, 0.25 GHz, set F; set N | at 1 GHz, set F | \|S12 - S21\|, set F | largest singular value - 1, set F | \|S(N) - S(F)\| |
+|---|---|---|---|---|---|---|
+| return vias | 14000 | 1.39e-4; 1.68e-4 | 8.9e-6 | 6.6e-6 | 2.3e-5 | 7.3e-5 |
+| no return vias | 32000 | 2.05e-4; 2.02e-4 | 1.7e-5 | 4.9e-6 | 1.3e-4 | 5.1e-5 |
+
+Both are within 1e-3, so the records are long enough at 0.25 GHz; the largest change over the band is the one
+at 0.25 GHz in all four rows.
 
 Where this differs from the plan:
 - The pytest via uses a given spacing of 0.5 mm and planes 1.5 mm from the axis, so that its two runs take
   under a minute; the plan names only the band of 4 to 20 GHz ("shorter ports").
 - `two_port` takes the ports in pairs; the plan says "several port groups".
 - The board's lines have no graded part of z, so their time step is not that of the via model.
-- The gap g, the purpose of `--lines`, is not measured: T23 misses its limits (B-019), and the via runs wait
-  for the lead's decision.
+- The gap g is 1 mm, not the expected 2 mm. The via runs are quiet to 1e-6, not 1e-4, and the run of the board's
+  lines lasts at least 2 ns (B-019).
 
-### B-019: T23 missed its limits: the records end before the field in the x absorbing layer has died out (2026-12-14)
+### B-019: T23 missed its limits: the records end before the field in the x absorbing layer has died out (2026-12-14, closed)
 
 - **Symptom:** `analysis/phase4_via.py --lines`, the board's lines without the via at 0.04 mm, 0.25 to 20 GHz,
   `quiet` 1e-5 as the plan fixes it (`results/phase4/via_lines.md`). The run stopped after 10000 steps. T23a
@@ -1827,15 +1856,50 @@ Where this differs from the plan:
   the graded conductivity is close to zero, release a quasi-static field only slowly when alpha is 0 (B-014).
   This is risk 3 of the plan.
 - **Found by:** T23a and T23c in `analysis/phase4_via.py --lines`, then the record-length study above.
-- **Fix:** none yet; it needs the lead's decision. Of the via runs, only the case without return vias has the
-  same problem (D-033): at 0.08 mm, doubling its planned record of 14000 steps changes S by 8.9e-3 at 0.25 GHz
-  and 4.1e-4 at 1 GHz, while with return vias doubling changes S by at most 6.6e-5. The
-  limits stay. Possible ways, none tried at full size:
-  - longer records: a stop rule for the low band, for example `quiet` far smaller or a minimum record of
-    2.64 ns (40000 steps of the via at 0.08 mm), 3.7 times echo_steps. At 0.04 mm that is 56300 steps of
-    1.42 M cells; at the rates of today's runs on AC, 38 to 96 Mcell/s, 14 to 35 min per run, against the
-    15 min of rule 3 of the plan's section 6. Of the via runs only those without return vias would need
-    it, about half of them;
-  - an absorbing layer on x that the lines do not reach, further out;
-  - a lowest frequency above 0.25 GHz, which changes what the plan publishes.
-  Open.
+- **Fix:** the via runs are quiet to 1e-6 instead of 1e-4, and the run of the board's lines lasts at least
+  2 ns (`via3d.QUIET`, `board_lines(min_time=)`). The limits and the lowest frequency of 0.25 GHz stay (the
+  lead's decision); the x absorbing layer stays at 2.5 mm (the choice below).
+
+  **The study** (scratch runs on AC power, not kept). Cells of 0.08 mm unless stated, the layout of D-033 with
+  g = 2 mm. For the via the source is on L1 only, and the change is that of b / a1 at both ports of set F, the
+  first column of S with the small wave into port 2 left out. With both runs and the full S the change was
+  8.9e-3 at quiet 1e-4 (D-033) instead of 5.0e-3 here, and 2.05e-4 at quiet 1e-6 (after the fix) instead of
+  2.1e-4. The x absorbing layer from 2.5 mm (the model), 5 mm and 7.5 mm (`via_model(x_core=)`); the
+  stop is where every probe is first quiet to 1e-4, 1e-5 or 1e-6 after echo_steps, and each record was run
+  on to twice that.
+
+  | Model | x layer from | Cells | Steps at quiet 1e-4; 1e-5; 1e-6 | change at 0.25 GHz when doubled |
+  |---|---|---|---|---|
+  | via, no return vias | 2.5 mm | 39 x 46 x 408 | 14000; 20000; 32000 | 5.0e-3; 1.0e-3; 2.1e-4 |
+  | via, no return vias | 5 mm | 56 x 46 x 408 | 14000; 20000; 34000 | 5.2e-3; 1.0e-3; 2.0e-4 |
+  | via, no return vias | 7.5 mm | 72 x 46 x 408 | 14000; 20000; 34000 | 5.2e-3; 1.0e-3; 2.1e-4 |
+  | via, return vias | 2.5 mm | 39 x 46 x 408 | 12000; 12000; 14000 | 1.5e-4; 1.5e-4; 1.6e-4 |
+  | via, return vias | 5 mm | 56 x 46 x 408 | 12000; 12000; 14000 | 1.9e-4; 1.9e-4; 7.1e-5 |
+  | lines, Zc and eps_eff at 12 mm, 0.04 mm | 2.5 mm | 56 x 60 x 276 | 8000; 10000; 14000 | 5.2e-2; 1.2e-2; 5.5e-4 |
+  | lines, the same | 5 mm | 73 x 60 x 276 | 8000; 10000; 10000 | 4.5e-5; 4.7e-6; 4.7e-6 |
+
+  - **The via.** Moving the x layer out changes nothing that matters: at every stop rule the change is the
+    same within 5 % at 2.5, 5 and 7.5 mm, and so are the steps. The tail is one of time, not of the distance
+    to the x layer; only a longer record helps. Quiet to 1e-6, doubling changes S by about 2e-4 at 0.25 GHz,
+    five times below 1e-3; quiet to 1e-5 it is 1.0e-3, at the limit. With return vias the records are long
+    enough at every stop rule.
+  - **The lines.** With the layer from 5 mm the line settles before the probes are quiet: at 0.04 mm T23c's
+    measure is 4.3e-6 after 10000 steps. From 2.5 mm it needs a long record: the T23c measure is 1.15e-2 after
+    10000 steps (as in the failed run), 5.8e-4 after 14000, 1.05e-3 after 16000, 4.75e-4 after 20000, 6.3e-5
+    after 28000 and 5.4e-5 to 6.1e-5 from 30000 to 60000 steps; from 30000 to 60000 the values change by
+    2.9e-5. The probes are quiet to 1e-6 after 14000 steps, so no quiet of this size makes the record long
+    enough; a minimum length does. 30000 steps are 1.6 ns; the minimum is 2 ns, 37400 steps.
+
+  **The choice and its cost.** Both ways pass: (a) the x layer from 5 mm, quiet to 1e-6 for the via; (b) the
+  x layer at 2.5 mm, quiet to 1e-6 for the via and at least 2 ns for the lines. The via runs cost the most,
+  and (a) gives them 30 % more cells at 40 µm (73 x 60 x 424 instead of 56 x 60 x 424 with g = 2 mm) and
+  34000 instead of 32000 steps at 0.08 mm without return vias. Projected to 40 µm from these steps and the
+  82 to 96 Mcell/s with fits of four of the five via runs of the study (planning numbers, not results; the
+  fifth ran at 57 Mcell/s), a run without return vias takes about 47900 steps of 1.86 M cells, 15 to 18 min,
+  with (a), against 45100 steps of 1.42 M cells, 11 to 13 min, with (b): (a) would likely break rule 3 of
+  the plan's section 6 (15 min per run at 40 µm). (b) costs one longer run of the lines, 38000 steps at
+  0.04 mm instead of 10000. The choice is (b). Against the plan, quiet to 1e-6 makes the runs without return
+  vias about 2.3 times longer (32000 against 14000 steps at 0.08 mm) and those with return vias 1.17 times
+  (14000 against 12000).
+- **After the fix:** `analysis/phase4_via.py --lines` passes T23 at 0.04 mm with g = 1 mm, and doubling the
+  via's records at 0.08 mm changes S by at most 2.05e-4 at 0.25 GHz (D-033). Closed.

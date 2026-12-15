@@ -9,7 +9,7 @@ precision:
 - T23: the board without the via (via3d.board_lines), cells of 0.04 mm, a source on each line in one
   run, a set of planes on each line at every gap of line_cases.CANDIDATE_GAPS and at 12 mm, 0.25 to
   20 GHz in steps of 0.05 GHz, the planes spaced for that band (via3d.MIN_BETA_SPACING), and the
-  run quiet to 1e-5.
+  run quiet to 1e-5 and at least 2 ns long (B-019).
   - (a) the gap rule of D-025 (line_cases.rule_gap) must find a gap of at most 8 mm: the gap g of
     the via runs;
   - (b) the L6 line's fits against the L1 line's, Zc and gamma at every gap, to 1e-9: the lines are
@@ -21,8 +21,9 @@ precision:
   coarsest grid of the plan (cells of 0.08 mm) and the layout of the production runs with the gap
   g. Each run is continued to twice its length and S fitted again. Small T17 showed a part at low
   frequencies that grows with the length of the record (D-029); this measures it on the via, at
-  0.25 GHz and over the band. Reciprocity and passivity of these runs are reported, not tested:
-  the tests T24 and T25 belong to the grids of the production runs.
+  0.25 GHz and over the band. The change at 0.25 GHz must be at most 1e-3, the limit of the fix
+  of B-019. Reciprocity and passivity of these runs are reported, not tested: the tests T24 and
+  T25 belong to the grids of the production runs.
 
 It writes results/phase4/via_lines.csv (a row per measure, with its limit), via_lines_runs.csv
 (cells, steps, time and speed of each run) and via_lines.md.
@@ -55,6 +56,10 @@ FIT_BAND = BAND >= 1e9  # the fit a + b f^2 of T23c, 1 to 4 GHz (line_cases.STAT
 CAP = 400000  # steps; a run that is not quiet by then raises (line3d.run_until_quiet)
 LINES_FINEST = 0.04 * MM
 LINES_QUIET = 1e-5  # ten times below the tightest limit that the run feeds, T23c (B-015)
+# The run of the lines lasts at least this, in s. Quiet to 1e-5 it stopped after 10000 steps,
+# 0.53 ns at 0.04 mm, while the field from the x absorbing layer was still arriving; after 1.6 ns
+# the values at 0.25 GHz changed by less than 3e-5 (B-019).
+LINES_MIN_TIME = 2e-9
 VIA_FINEST = 0.08 * MM
 GAPS = (*line_cases.CANDIDATE_GAPS, line_cases.REFERENCE_GAP)
 LIMITS = {  # fixed before the runs (plan of Phase 4, section 5)
@@ -62,6 +67,7 @@ LIMITS = {  # fixed before the runs (plan of Phase 4, section 5)
     "T23a": line_cases.T8_LIMIT,
     "T23b": 1e-9,
     "T23c": 2e-4,
+    "B-019": 1e-3,  # largest |change of S| at 0.25 GHz when a via record is doubled
 }
 
 
@@ -210,6 +216,7 @@ def board_lines(record, board):
         gaps=GAPS,
         cap=CAP,
         quiet=LINES_QUIET,
+        min_time=LINES_MIN_TIME,
     )
     spacing = top.ports[0].voltage_z[1] - top.ports[0].voltage_z[0]
     case = f"L1 line of the board without the via, cells of {LINES_FINEST / MM:g} mm"
@@ -268,7 +275,7 @@ def via_twice_as_long(record, case, two):
     for name, s, s_longer in zip(via3d.PORT_SETS, two.groups, longer.groups, strict=True):
         change = np.max(abs(s_longer - s), axis=(1, 2))
         measure = f"largest |change of S| with records twice as long, set {name}"
-        record.check("record", case, f"{measure}, 0.25 GHz", change[0])
+        record.check("B-019", case, f"{measure}, 0.25 GHz", change[0], LIMITS["B-019"])
         record.check("record", case, f"{measure}, 1 GHz", change[at(1e9)])
         record.check("record", case, f"{measure}, over 0.25 to 20 GHz", change.max())
         worst = BAND[np.argmax(change)] / 1e9
