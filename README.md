@@ -5,11 +5,13 @@ implementation that serves as the reference, and a CUDA C++ implementation of th
 The goal is to compute characteristic impedance, S-parameters, crosstalk and via behavior from a real
 PCB stackup, and to validate the results against analytical solutions and an independent solver.
 
-**Status: Phase 3 done.** The 2D solver computes the impedance of microstrips, striplines and
-edge-coupled pairs. The 3D solver is validated in NumPy, and its CUDA version agrees with NumPy on a
-Tesla T4. Lines from a YAML stackup get ports, frequency-dependent impedance and S-parameters, checked
-against exact references and against openEMS; all Phase 3 tests (T1 to T14) pass. Crosstalk and vias
-are next.
+**Status: Phase 3 done; Phase 4 has its results but is not done, because one test misses its limit.**
+The 2D solver computes the impedance of microstrips, striplines and edge-coupled pairs. The 3D solver is
+validated in NumPy, and its CUDA version agrees with NumPy on a Tesla T4. Lines from a YAML stackup get
+ports, frequency-dependent impedance and S-parameters, checked against exact references and against
+openEMS; all Phase 3 tests (T1 to T14) pass. Phase 4 adds crosstalk between two traces and a via with and
+without return vias. Of its tests (T15 to T29), T28 fails: the via still changes too much between the two
+finest grids of the test. The via's results are therefore given with an estimated uncertainty.
 
 | Phase | Content | State |
 |---|---|---|
@@ -17,7 +19,7 @@ are next.
 | 1 | 2D quasi-static impedance solver | done |
 | 2 | 3D FDTD core in NumPy and CUDA | done |
 | 3 | Ports, S-parameters, comparison with openEMS | done |
-| 4 | Crosstalk and vias | not started |
+| 4 | Crosstalk and vias | results below; not done, test T28 fails |
 | 5 | Performance | not started |
 | 6 | Results and figures | not started |
 
@@ -86,6 +88,24 @@ electric wall in the middle.
 - **Published values:** the grid across the line gives the 3D solver the same error as the 2D solver on
   that grid. Published values are therefore the extrapolated 2D value times the 3D solver's change with
   frequency ([design log](docs/design_log.md), D-023).
+
+### Crosstalk and vias
+
+- **Crosstalk:** two equal traces carry an even and an odd mode, which do not mix. Each mode is measured
+  in its own half model, and the S-parameters of the four ends follow from the two modes by formula, for any
+  coupled length. A pair in one dielectric needs no 3D run: there the 3D solver gives the values of the 2D
+  solver.
+- **Terminations:** ideal 50 ohm resistors at the ends of the coupled section, put in by formula. There is
+  no resistor body, pad or via to ground, and no fan-out of the traces.
+- **Waveforms:** computed from the S-parameters, not simulated with a driver. The step has an erf edge of
+  80 ps from 10 % to 90 %.
+- **Via:** a 3D model of the board around a through via from L1 to L6, with the two microstrips attached.
+  Absorbing layers end the planes, so they act as infinite. The ports of Phase 3 measure the waves
+  on both lines, 0.25 to 20 GHz. S is not converted to 50 ohm here: it stays referred to the impedance of the
+  model's own lines, with both reference planes at the axis of the via.
+- **TDR:** the step response of S11, converted to an impedance over time.
+
+The details are in the [design log](docs/design_log.md), D-029 to D-034.
 
 ## Validation
 
@@ -213,6 +233,47 @@ Top left: a stripline agrees with the 2D solver on the same grid. Top right: how
 planes of a port must be. Bottom left: the rise of eps_eff with frequency against Kirschning and
 Jansen. Bottom right: S of a dielectric section against the exact chain of the grid.
 
+### Crosstalk and vias
+
+From `analysis/phase4_crosstalk.py`, `analysis/phase4_via.py` and `analysis/phase4_openems.py`, on the C++
+solver in double precision. All rows are in [results/phase4](results/phase4). The limits were fixed before
+the runs. "Test" in the last column means that the case runs in the pytest suite.
+
+Pairs: two of the board's 50 ohm traces on L1 (microstrip, w = 0.144 mm) or L3 (stripline, w = 0.302 mm), with
+gaps s = w, 2 w and 3 w between their edges. The band is 1 to 20 GHz for the pairs and T29, and 0.25 to 20
+GHz for the other via tests.
+
+| Test | Case | Reference | Measure | Limit | Largest difference |
+|---|---|---|---|---|---|
+| T15 | synthetic pairs | coupled telegrapher's equations; Pozar's coupler | S of the four ends | 1e-12 | test |
+| T16 | synthetic pairs; a shunt C and a series L | exact responses in time | crosstalk; TDR | 1e-4; 2e-4 of the step | test |
+| T17 | small stripline, 0.25 to 1 GHz | Laplace on the same grid | Zc; eps_eff | 1e-4 | test |
+| T18 | L1 pairs, both modes | Laplace on the same grid | Zc; eps_eff at f = 0 | 2e-4 | 1.21e-6; 1.48e-6 |
+| T19 | same | planes 12 mm from the source | smallest distance that agrees within 3e-4 | 8 mm | 3 mm |
+| T20 | L1 pair, s = w, both modes | cells halved | corrected Zc; eps_eff | 5e-4 | 1.37e-4; 2.01e-4 |
+| T21 | L3 pairs, 50 mm | exact plateau | NEXT of a step | 1e-4 of the step | 1.91e-6 |
+| T21 | L1 pair, s = w | growth in proportion to length | FEXT at 10 mm / at 5 mm, minus 2 | 0.1, FEXT < 0 | 0.0103, FEXT < 0 |
+| T22 | via model, no run | the specified geometry | copper, grid, boundaries | exact | test |
+| T23 | board's lines without the via | planes 12 mm from the source | smallest distance that agrees within 3e-4 | 8 mm | 1 mm |
+| T23 | same | the L1 line, of which L6 is the mirror image | Zc; gamma of L6 | 1e-9 | 1.23e-12; 1.25e-12 |
+| T23 | same, 0.25 to 1 GHz | fit over 1 to 4 GHz | Zc; eps_eff | 2e-4 | 3.69e-5; 5.73e-5 |
+| T24 | via, both cases, every grid | reciprocity | \|S12 - S21\| | 1e-3 | 6.62e-6 |
+| T25 | same | no gain | largest singular value of S, minus 1 | 1e-3 | 1.43e-4 |
+| T26 | same | planes 1.5 mm nearer to the via | S | 2e-3 | 1.94e-4 |
+| T27 | via with return vias, three grids | a perfect wire | S extrapolated to f = 0 | 5e-3 | 1.75e-4 |
+| T28 | via with return vias | cells of 40 µm against 56.6 µm | S | 1e-2 | **1.61e-2, fails** |
+| T28 | via without return vias | same | S | 1e-2 | **1.25e-2, fails** |
+| T29 | via with return vias | openEMS, same mesh, our fit of its records | S | 5e-3 | 3.23e-5 |
+
+T28 fails in S11 at 20 GHz, in both cases. With return vias, runs that refined only the height (y), or only
+x and z, trace it to the cells between the trace and its plane, of which there are 2 at 56.6 µm and 4 at 40 µm
+([design log](docs/design_log.md), B-020). The limit was not changed. T23 first failed as well and passed with
+longer records (B-019).
+
+What these tests do not cover: no published reference was used for how the two modes of a microstrip pair
+change with frequency. openEMS gets the same boxes and the same mesh, so T29 confirms the
+implementation, not the geometry or the convergence of the grid.
+
 ## Results: the example board
 
 Two lines of the six-layer example board (`examples/stackups/six_layer.yaml`, eps_r 4.2, lossless), each
@@ -238,6 +299,75 @@ measured propagation constant and impedance to 2.0e-7 (L1) and 4.8e-9 (L3); the 
 The microstrip's eps_eff rises with frequency, by 0.8 % from 1 to 20 GHz, because more of its field
 moves into the dielectric. Its impedance on the grid rises by 0.43 ohm; the cause of that rise was not
 examined. The stripline pair lies in one dielectric and does not change.
+
+## Results: crosstalk
+
+Two parallel 50 ohm traces of the example board, 50 ohm at all four ends, from
+`analysis/phase4_crosstalk.py`. A step with an edge of 80 ps goes into one trace. The table gives the peak
+voltage at the two ends of the other trace, in % of the step: NEXT at the end near the source, FEXT at the far
+end. More lengths, and the crosstalk against frequency, are in
+[results/phase4/crosstalk.md](results/phase4/crosstalk.md).
+
+| Pair | Gap s | NEXT, 10 mm | NEXT, 100 mm | FEXT, 10 mm | FEXT, 100 mm |
+|---|---|---|---|---|---|
+| L1, microstrip | w | 6.68 | 7.28 | -4.27 | -36.1 |
+| L1, microstrip | 2 w | 2.94 | 3.17 | -2.46 | -23.2 |
+| L1, microstrip | 3 w | 1.65 | 1.77 | -1.52 | -14.8 |
+| L3, stripline | w | 6.08 | 6.25 | 0.086 | 0.089 |
+| L3, stripline | 2 w | 1.74 | 1.79 | 0.0018 | 0.0019 |
+| L3, stripline | 3 w | 0.51 | 0.52 | under 0.0001 | under 0.0001 |
+
+![Crosstalk of the board's pairs](figures/phase4_crosstalk.png)
+
+NEXT stops growing once the round trip along the coupled section is longer than the whole edge, not only its
+80 ps from 10 % to 90 %; on L1 at s = w that is at about 20 mm.
+FEXT on the microstrip keeps growing with length, because the odd mode is faster than the even mode: over
+100 mm at s = w they drift 69 ps apart. In the stripline both modes have the same speed, and the small FEXT
+that is left comes from the mismatch to 50 ohm.
+
+The model has no losses. Their effect on long lines was not computed.
+
+## Results: a via with and without return vias
+
+A through via from the microstrip on L1 to the one on L6, from `analysis/phase4_via.py`, on cells of 40 µm.
+The sizes are assumptions, not those of a board maker: a square barrel of 0.25 mm, pads of 0.50 mm on L1 and L6,
+openings of 0.80 mm in the planes L2, L4 and L5. "With return vias" adds two equal vias that join the planes,
+1.0 mm to either side.
+
+S is referred to the impedance of the model's own lines, 48.1 ohm at 1 GHz on this grid, and not to 50 ohm, in
+which the small reflections would have other values. Both reference planes are at the axis of the via. Port 1 is
+the line on L1, port 2 the one on L6. The power lost between the planes is 1 - |S11|² - |S21|², for a wave
+that comes in on L1.
+
+Because T28 fails, every value has an uncertainty u, estimated from the changes of S between grids (B-020).
+It is an estimate, not a bound, and it covers the grid only. The ranges in brackets are the
+value plus and minus u. "Below" means that the reflection is smaller than u, so that only an upper limit is known.
+
+| Quantity | Return vias | 1 GHz | 5 GHz | 10 GHz | 20 GHz |
+|---|---|---|---|---|---|
+| \|S21\| in dB | with | -0.00 (-0.02 to 0.01) | -0.05 (-0.12 to 0.01) | -0.19 (-0.31 to -0.06) | -0.89 (-1.12 to -0.67) |
+| \|S21\| in dB | without | -0.21 (-0.23 to -0.18) | -0.95 (-1.03 to -0.86) | -1.68 (-1.83 to -1.54) | -3.06 (-3.30 to -2.84) |
+| \|S11\| in dB | with | below -51.0 | below -38.0 | below -31.8 | -27.9 (-35.5 to -23.9) |
+| \|S11\| in dB | without | -26.6 (-27.1 to -26.1) | -18.1 (-18.7 to -17.5) | -15.6 (-16.3 to -14.9) | -13.6 (-14.5 to -12.9) |
+| \|S22\| in dB | with | below -50.8 | -40.6 (-53.5 to -35.6) | -30.5 (-36.0 to -27.2) | -19.2 (-21.3 to -17.5) |
+| \|S22\| in dB | without | -26.6 (-27.1 to -26.1) | -17.9 (-18.5 to -17.3) | -14.8 (-15.5 to -14.2) | -11.8 (-12.5 to -11.2) |
+| Power lost between the planes, % | with | 0.1 ± 0.3 | 1.2 ± 1.4 | 4.2 ± 2.8 | 18.4 ± 4.4 |
+| Power lost between the planes, % | without | 4.4 ± 0.5 | 18.0 ± 1.8 | 29.4 ± 2.7 | 46.3 ± 3.4 |
+
+![The via with and without return vias](figures/phase4_via.png)
+
+Without return vias the return current has to cross from plane to plane through the space between them, which
+launches a wave there. The return vias give it a path through copper. The difference between the two cases is
+larger than the uncertainty at each frequency of the table. A TDR from L1 with an 80 ps edge peaks at
+56.9 ± 0.3 ohm without return vias. With them the peak is 50.2 ± 0.2 ohm, which these grids barely tell apart
+from the line. The reflection is that on the model's line; it is converted to ohms with the published 49.9 ohm
+of the L1 line.
+
+The planes of the model are infinite. On a real board the wave between them comes back from the edges and from
+other vias, which this model leaves out. Without return vias S approaches that of a plain wire only slowly
+towards f = 0, as ω ln ω, and below 0.25 GHz the TDR uses a straight line between the two. All rows are
+in [results/phase4/via.md](results/phase4/via.md) and
+[results/phase4/via_uncertainty.md](results/phase4/via_uncertainty.md).
 
 ## Performance
 

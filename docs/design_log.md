@@ -1220,7 +1220,7 @@ Where this differs from the plan: the plan has both S results come from the two-
 published S comes from the published Z0 and eps_eff, because the runs refer to the grid's Zc. The runs give
 the check and the FDTD rows.
 
-### D-028: lumped resistive ports are deferred to Phase 4 (2026-12-12)
+### D-028: lumped resistive ports are deferred to Phase 4 (2026-12-12, closed 2026-12-15: not implemented)
 
 Phase 3 terminates its lines in the absorbing layers and separates the waves on the ports (D-013, D-014), so
 no result depends on a termination. A lumped resistor across a port has parasitics and a near field. These
@@ -1228,6 +1228,17 @@ are the problem of a source close to an absorbing layer (D-011), and nothing in 
 come with crosstalk and vias in Phase 4, when a structure has to be terminated in its own impedance. They
 change only the coefficients, as all features do (D-009): a conductivity sigma = l / (R A) on the edge
 of the resistor, and a source weight of cb eta0 Vs / (R A), with A the area of the edge's dual face.
+
+**Closed without implementing them (2026-12-15, the user's decision).** No structure of Phase 4 needs one:
+- The line ports separate the two waves on a line whatever its termination (D-013), so S does not depend on one.
+  With S known, an ideal resistor at each end is exact algebra (`line_cases.line_s_parameters`,
+  `coupled_lines.four_port_from_modes`), and it can be changed without another run.
+- A resistor in the grid would add the inductance and the near field of its edge. These depend on the cells and
+  not on a real part: the board file gives no resistor body, pads or via to ground. The results would then
+  contain a parasitic that nobody specified.
+
+So the README's crosstalk is that of ideal terminations. A real resistor with its pads would be a structure of its
+own, which no phase has planned. The formulas for the coefficients above stay as a note; they were not tested.
 
 ### B-018: a two-port run ended before the echo of the far absorbing layer reached the port near the source (2026-12-12)
 
@@ -1988,7 +1999,7 @@ DC only as omega ln omega. The fits' largest residual is at most 4.9e-5 on every
 | \|S11\| in dB, return vias | -67.8 | -57.4 | -45.3 | -38.5 | -27.9 |
 | \|S11\| in dB, no return vias | -35.6 | -26.6 | -18.1 | -15.6 | -13.6 |
 | \|S11\| - u to \|S11\| + u, return vias | n.r. to -59.2 | n.r. to -51.0 | n.r. to -38.0 | n.r. to -31.8 | -35.5 to -23.9 |
-| \|S11\| - u to \|S11\| + u, no return vias | -36.1 to -35.2 | -27.1 to -26.1 | -18.8 to -17.5 | -16.3 to -14.9 | -14.5 to -12.9 |
+| \|S11\| - u to \|S11\| + u, no return vias | -36.1 to -35.2 | -27.1 to -26.1 | -18.7 to -17.5 | -16.3 to -14.9 | -14.5 to -12.9 |
 | \|S22\| in dB, return vias | -67.8 | -57.0 | -40.6 | -30.5 | -19.2 |
 | \|S22\| in dB, no return vias | -35.6 | -26.6 | -17.9 | -14.8 | -11.8 |
 | \|S22\| - u to \|S22\| + u, return vias | n.r. to -59.2 | n.r. to -50.8 | -53.5 to -35.6 | -36.0 to -27.2 | -21.3 to -17.5 |
@@ -2211,3 +2222,41 @@ Where this differs from the plan:
 - The plan asks for the mesh read back; as in D-026 this is the mesh of openEMS's structure after the run. Read
   back from an XML file, it differs by rounding (1.65e-15).
 - openEMS's own port evaluation is reported, which the plan does not ask for.
+
+### Phase 4: summary, not closed because T28 fails (2026-12-15)
+
+Phase 4 gives the crosstalk between two of the board's 50 ohm traces and the S-parameters and TDR of a through via
+with and without two return vias. The crosstalk is composed from the even and the odd mode of the pair, at any
+length by formula (D-030, D-031). The via is a 3D model between infinite plane pairs, measured by line ports on L1
+and L6 (D-032, D-033). Waveforms are synthesized from S with an 80 ps edge (D-029), and terminations are ideal:
+D-028 is closed without lumped resistors.
+
+| Tests | What | State |
+|---|---|---|
+| T15, T16, T17 | composition, time responses, the low band | pass (pytest; D-029, D-030) |
+| T18 to T21 | modes of the pairs, crosstalk | pass (V-011) |
+| T22 | geometry of the via model | pass (pytest; D-032) |
+| T23 | the board's lines without the via | pass after the fix of B-019 (D-033) |
+| T24 to T27 | reciprocity, passivity, port planes, DC | pass (V-012) |
+| T28 | convergence of the via's grid | **FAIL**: d2 = 1.61e-2 with and 1.25e-2 without return vias against 1e-2 (B-020) |
+| T29 | openEMS on the same mesh | pass (V-013) |
+
+No limit was changed. The README gives the via's results with the uncertainty u of B-020 and says that T28 fails,
+so Phase 4 is not marked done there.
+
+Bugs in committed code: B-019 (records too short at low frequencies), B-020 (T28, open) and B-021 (openEMS's
+magnetic wall).
+
+**Open, for a decision:** T28. Its three grids were fixed by the plan and refine y under the traces only in the last
+step. A set that refines every direction in each step would be a new test set, not a rerun. The runs of B-020 show
+smaller changes on finer cells with return vias: 6.7e-3 for y alone from 40 to 20 µm and 7.4e-3 for x and z alone
+from 56.6 to 20 µm. Both are below 1e-2, but they are two separate changes on mixed grids, not a T28. Without
+return vias the step in y was not run.
+
+**Limits of the results:** the stackup is lossless. The planes have no edges, so there are no resonances between
+them. The via is square and its sizes are assumptions. The traces run straight up to the ends of the coupled
+section. There is no outside reference for the dispersion of the two modes of a microstrip pair. The runs used the
+C++ CPU solver; the CUDA solver has not run a Phase 4 case. Speed is Phase 5.
+
+Where this differs from the plan: the plan calls the lossless crosstalk of long lines optimistic. Loss weakens and
+slows the edges, and which way that moves the peaks was not computed, so the README says only that.
