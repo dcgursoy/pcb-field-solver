@@ -1,0 +1,6 @@
+run,solver,precision,cells,steps,dt_s,solver_s
+via_return0,openEMS 0.37.0.post1.dev1+g305df56aa,float32,106x50x440,25940,5.59841e-14,471.0
+via_return1,openEMS 0.37.0.post1.dev1+g305df56aa,float32,106x50x440,25992,5.59841e-14,459.0
+"via, our solver",pcbfield C++ CPU,float64,53x48x440,16000,5.59841e-14,345.5
+"via, our solver",pcbfield C++ CPU,float64,53x48x440,16000,5.59841e-14,351.3
+"all, with setup and fits (wall time); power: battery",,,,,,1665

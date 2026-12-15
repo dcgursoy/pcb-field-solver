@@ -1,0 +1,4 @@
+run,solver,precision,cells,steps,dt_s,solver_s
+via_none0,openEMS 0.37.0.post1.dev1+g305df56aa,float32,106x50x440,62305,5.59841e-14,1058.1
+via_none1,openEMS 0.37.0.post1.dev1+g305df56aa,float32,106x50x440,62479,5.59841e-14,935.3
+"all, with setup and fits (wall time); power: AC",,,,,,2032

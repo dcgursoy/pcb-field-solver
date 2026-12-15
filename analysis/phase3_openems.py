@@ -98,9 +98,9 @@ class TimedSolver:
 class Record:
     """The rows of the tests and of the runs."""
 
-    def __init__(self):
+    def __init__(self, frequencies=FREQUENCIES):
         self.tests, self.runs = [], []
-        self.columns = {"frequency_ghz": FREQUENCIES / 1e9}
+        self.columns = {"frequency_ghz": frequencies / 1e9}
 
     def solver(self, run):
         def make(model):
@@ -136,6 +136,12 @@ def run_openems(record, name, line_model, ports, *, sources, excite, work, **cas
     case = openems_export.case(
         line_model, ports, FREQUENCIES, sources=sources, excite=excite, name=name, **case_options
     )
+    return run_case(record, "T13p", name, case, work)
+
+
+def run_case(record, test, name, case, work):
+    """Run a case in openEMS and check its mesh and that its records end quiet; returns the folder
+    of its results. The rows get the name of the test. analysis/phase4_openems.py uses it too."""
     folder = Path(work) / name
     openems_export.write_case(folder / "case.json", case)
     openems_export.run_case(folder / "case.json", folder / "out")
@@ -144,7 +150,7 @@ def run_openems(record, name, line_model, ports, *, sources, excite, work, **cas
     mesh = openems_export.read_json(folder / "out" / "mesh.json")
     same = all(mesh[axis] == case["mesh"][axis] for axis in "xyz")
     record.check(
-        "T13p",
+        test,
         name,
         "mesh openEMS was set up with equals the case",
         "yes" if same else "no",
@@ -157,14 +163,14 @@ def run_openems(record, name, line_model, ports, *, sources, excite, work, **cas
         for axis in "xyz"
     )
     record.check(
-        "T13p", name, "mesh read back from an XML file of 15 digits, largest difference", difference
+        test, name, "mesh read back from an XML file of 15 digits, largest difference", difference
     )
     tails = []
     for probe in case["probes"]:
         _, value = openems_export.read_probe(folder / "out" / "sim" / probe["name"])
         tails.append(np.max(abs(value[-QUIET_CHUNK:])) / np.max(abs(value)))
     record.check(
-        "T13p",
+        test,
         name,
         f"largest |value| in the last {QUIET_CHUNK} steps / peak",
         max(tails),
@@ -358,11 +364,23 @@ def microstrip_case(record, work):
     record.columns["ms_s11_ours"] = abs(ours.s[:, 0, 0])
 
 
-def write(record, power, wall):
-    write_csv(OUT / "openems.csv", TEST_HEADER, record.tests)
+HEADING = [
+    "# Cross-check with openEMS (Phase 3, T13, T13p, T14)",
+    "",
+    "Written by `analysis/phase3_openems.py`; see the design log, D-026.",
+]
+
+
+def write(record, power, wall, path=OUT / "openems", heading=HEADING):
+    """Write the rows to path.csv, path_frequencies.csv, path_runs.csv and path.md."""
+    write_csv(path.with_name(path.name + ".csv"), TEST_HEADER, record.tests)
     names = list(record.columns)
     rows = np.column_stack([record.columns[n] for n in names])
-    write_csv(OUT / "openems_frequencies.csv", names, [[f"{v:.6g}" for v in row] for row in rows])
+    write_csv(
+        path.with_name(path.name + "_frequencies.csv"),
+        names,
+        [[f"{v:.6g}" for v in row] for row in rows],
+    )
     rows = []
     for name, run in record.runs:
         if isinstance(run, dict):
@@ -394,12 +412,10 @@ def write(record, power, wall):
     rows.append(
         [f"all, with setup and fits (wall time); power: {power}", "", "", "", "", "", f"{wall:.0f}"]
     )
-    write_csv(OUT / "openems_runs.csv", RUN_HEADER, rows)
+    write_csv(path.with_name(path.name + "_runs.csv"), RUN_HEADER, rows)
 
     lines = [
-        "# Cross-check with openEMS (Phase 3, T13, T13p, T14)",
-        "",
-        "Written by `analysis/phase3_openems.py`; see the design log, D-026.",
+        *heading,
         "",
         "| " + " | ".join(TEST_HEADER) + " |",
         "|" + "---|" * len(TEST_HEADER),
@@ -409,8 +425,8 @@ def write(record, power, wall):
     ]
     lines += ["", "| " + " | ".join(RUN_HEADER) + " |", "|" + "---|" * len(RUN_HEADER)]
     lines += ["| " + " | ".join(str(c) for c in row) + " |" for row in rows]
-    (OUT / "openems.md").write_text("\n".join(lines) + "\n")
-    print(f"wrote {OUT / 'openems.md'}")
+    path.with_name(path.name + ".md").write_text("\n".join(lines) + "\n")
+    print(f"wrote {path}.md")
 
 
 def main():

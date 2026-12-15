@@ -173,7 +173,8 @@ def via_model(
     z = _z_lines(_per_axis(finest)[2], growth, line_cells)
 
     def copper(model, layers, trace_width):
-        _add_copper(model, layers, trace_width, return_vias)
+        for box in copper_boxes(layers, trace_width, return_vias):
+            model.add_conductor(*box)
 
     model, top, bottom, layers = _board(
         stackup, line_name, z, copper, finest, growth, air_heights, x_core, f_max
@@ -239,10 +240,8 @@ def _board(stackup, line_name, z, add_copper, finest, growth, air_heights, x_cor
         pml_cells=PML_CELLS,
         cpml_alpha=line3d.LINE_CPML_ALPHA,
     )
-    for index, board_layer in enumerate(layers):
-        eps_r = _permittivity(layers, index)
-        if eps_r != 1.0:
-            model.add_dielectric(EVERYWHERE, (board_layer.y0, board_layer.y1), EVERYWHERE, eps_r)
+    for heights, eps_r in dielectric_slabs(layers):
+        model.add_dielectric(EVERYWHERE, heights, EVERYWHERE, eps_r)
     add_copper(model, layers, line.width)
     _check_cell_size(model, f_max)
 
@@ -679,20 +678,35 @@ def _z_lines(finest, growth, line_cells):
     return np.concatenate([-half[::-1], [0.0], half])
 
 
-def _add_copper(model, layers, trace_width, return_vias):
-    """The traces, the vias with their pads, and the planes with their holes."""
+def dielectric_slabs(layers):
+    """((y0, y1), eps_r) of every layer that is not air, through the whole of x and z."""
+    slabs = []
+    for index, board_layer in enumerate(layers):
+        eps_r = _permittivity(layers, index)
+        if eps_r != 1.0:
+            slabs.append(((board_layer.y0, board_layer.y1), eps_r))
+    return slabs
+
+
+def copper_boxes(layers, trace_width, return_vias):
+    """The traces, the vias with their pads, and the planes with their holes, as boxes (x, y, z).
+
+    Each of x, y and z is a (low, high) range, infinite where the copper runs out of the model.
+    Together the boxes are the copper at x >= 0; their mirror images are the rest of the board.
+    """
     top, bottom = layers[0], layers[-1]
     trace = (-trace_width / 2, trace_width / 2)
-    model.add_conductor(trace, (top.y0, top.y1), (-np.inf, 0.0))
-    model.add_conductor(trace, (bottom.y0, bottom.y1), (0.0, np.inf))
-
+    boxes = [
+        (trace, (top.y0, top.y1), (-np.inf, 0.0)),
+        (trace, (bottom.y0, bottom.y1), (0.0, np.inf)),
+    ]
     centers = (0.0, RETURN_X) if return_vias else (0.0,)
     for x in centers:
         barrel = ((x - BARREL / 2, x + BARREL / 2), (-BARREL / 2, BARREL / 2))
-        model.add_conductor(barrel[0], (bottom.y0, top.y1), barrel[1])
+        boxes.append((barrel[0], (bottom.y0, top.y1), barrel[1]))
         pad = ((x - PAD / 2, x + PAD / 2), (-PAD / 2, PAD / 2))
         for outer in (top, bottom):
-            model.add_conductor(pad[0], (outer.y0, outer.y1), pad[1])
+            boxes.append((pad[0], (outer.y0, outer.y1), pad[1]))
 
     # A plane with a square hole around the signal via, as three boxes: beyond the hole in x, and
     # before and after it in z. The return vias pass through the plane without a hole.
@@ -700,9 +714,10 @@ def _add_copper(model, layers, trace_width, return_vias):
     for board_layer in layers:
         if _is_copper(board_layer.layer, "plane"):
             y = (board_layer.y0, board_layer.y1)
-            model.add_conductor((half, np.inf), y, EVERYWHERE)
-            model.add_conductor((-np.inf, half), y, (-np.inf, -half))
-            model.add_conductor((-np.inf, half), y, (half, np.inf))
+            boxes.append(((half, np.inf), y, EVERYWHERE))
+            boxes.append(((-np.inf, half), y, (-np.inf, -half)))
+            boxes.append(((-np.inf, half), y, (half, np.inf)))
+    return boxes
 
 
 def _row(lines, value):

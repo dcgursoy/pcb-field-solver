@@ -1,4 +1,4 @@
-"""Run one case of pcbfield.openems_export in openEMS (design log, D-026).
+"""Run one case of pcbfield.openems_export, a line or a via, in openEMS (design log, D-026, D-034).
 
 Usage, with the Python of openEMS's own environment (design log, D-012):
 
@@ -21,6 +21,9 @@ for a trace without thickness; around a thick trace that loop cuts through the c
 current on its sides. So the loop of each MSLPort current probe is replaced by the loop around the
 whole trace given in the case, at the same z. The rest of the port, its voltage probes and its
 evaluation, are openEMS's own.
+
+A case with magnetic walls gives the time step (pcbfield design log, B-021): openEMS then warns that
+the step is larger than its own estimate. Other cases leave the choice to openEMS.
 
 openEMS stops at max_steps without an error. A record cut off early is wrong at low frequencies
 without any sign of it (pcbfield design log, B-011), so the run raises if it has reached max_steps.
@@ -45,6 +48,8 @@ EVERY_STEP = 10**9
 def build(case):
     """The openEMS simulation and its ports for a case."""
     fdtd = openEMS(NrTS=case["max_steps"], EndCriteria=case["end_criteria"])
+    if case["time_step"] is not None:
+        fdtd.SetTimeStep(case["time_step"])
     excitation = case["excitation"]
     frequency = excitation["nyquist_frequency"]
     fdtd.SetCustomExcite(excitation["function"], frequency, frequency)
@@ -59,7 +64,9 @@ def build(case):
 
     priorities = case["priorities"]
     for n, dielectric in enumerate(case["dielectrics"]):
-        material = csx.AddMaterial(f"dielectric{n}", epsilon=dielectric["eps_r"])
+        material = csx.AddMaterial(
+            f"dielectric{n}", epsilon=dielectric["eps_r"], mue=dielectric.get("mu_r", 1.0)
+        )
         material.AddBox(*dielectric["box"], priority=priorities["dielectric"])
     metal = csx.AddMetal("pec")
     for box in case["conductors"]:

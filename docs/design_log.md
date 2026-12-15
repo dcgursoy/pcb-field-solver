@@ -2080,3 +2080,134 @@ Where this differs from the plan:
   x and z cells is added, which d2 does not contain.
 - \|S22\| is reported besides \|S11\|, and the power, the delay and Z(t) with an uncertainty that follows from
   that of S or from the grids.
+
+### D-034: the via in openEMS: the same boxes over the full width, openEMS's port on both lines (2026-12-15)
+
+Test T29 runs the via of D-032 in openEMS v0.37.0 (D-012) on our mesh: `openems_export.via_case` writes the
+case, `crosscheck/openems_line.py` runs it, and `analysis/phase4_openems.py` compares. The method is the strict
+evaluation of D-026: our `fit_port` and `s_from_runs` on openEMS's records at our probe paths.
+
+- **Geometry.** Our model is the half at x >= 0. The case is the full width: the mesh mirrored about x = 0, the
+  absorbing layer (`PML_10`) at both ends of x and z. The copper is handed over as boxes, not as our list of
+  conducting edges: `via3d.copper_boxes`, which our model uses too, and their mirror images. openEMS decides
+  itself which edges are copper. The box faces are put exactly on the grid lines. Without return vias the case
+  differs only by the missing boxes.
+- **Probes.** V from the face of the trace that looks at its plane to the plane, I around the whole trace, at
+  all planes of the sets F and N. For the L6 line, below its plane L5, the voltage path runs up instead of down.
+- **openEMS's port.** Its MSLPort works on the L6 line as well: it takes from its start and stop whether the
+  trace lies above or below the plane, so the fallback of the plan (only the source on L1) is not needed. As in
+  D-026 its current loop is replaced by the one around the whole trace.
+- **Magnetic walls.** openEMS's wall lies half a cell inside its grid. The case has one more cell beyond each of
+  our magnetic walls, with a filling that puts the wall where ours is, and runs with our time step (B-021).
+- **The gap from the source to set F is 3 mm** instead of the 1 mm of T23. openEMS's port drives the field
+  under the trace only, which leaves a near field that our mode source does not. On the small via below, S agrees to
+  3.4e-5 at 3 mm, far inside the limit, so the 12 mm of D-026 are not needed. The plan fixes no gap
+  for openEMS.
+- **The end of the runs.** openEMS stops when its energy has fallen to 1e-6 of its peak, not 1e-8 as in D-026.
+  On the small via 1e-8 took 47465 steps, 1e-6 14993 and 15641, with the last 2000 steps of every record at most
+  5.5e-7 of its peak; T29 checks this against 5e-5 (scratch runs before the fix of B-021, not kept).
+- **The limit applies to 1 to 20 GHz**, the plan's band for all tests that name no other. The runs cover 0.25 to 20
+  GHz, and the part below 1 GHz is reported.
+- **Without return vias** the comparison is a report (plan, section 5): the power in the plane pairs ends in the
+  absorbing layers on x, which the two solvers build differently. To save two long runs, our S there is that of
+  the production run at 56.6 µm, whose lines are 2 mm shorter on each side. With return vias this length changes
+  our S by 7.3e-5 at most (V-013).
+
+**Tests** (`tests/test_openems_export.py`), without openEMS: the copper of the boxes, sampled at the middle of
+every edge as openEMS does, equals the conducting edges of our model at x >= 0 and their mirror image at x < 0, and
+the dielectric its eps_r, with and without return vias; the voltage paths and their signs and the current loops of
+all four ports against our probes; both MSLPorts against the heights of D-032; the cells beyond the magnetic walls;
+and `fit_records` on a travelling wave written as openEMS writes its records. With PCBFIELD_REQUIRE_OPENEMS=1 one
+run of the small via of D-033 in each solver, with the source on L6: the waves out of both ports over the wave into
+port 2 must agree within 5e-4, ten times tighter than T29, since the wrong wall of B-021 would pass T29's 5e-3. It
+passed in 204 s on battery, and the stripline test of D-026 still passes. Broken on purpose (scratch runs, not
+kept), the tests without openEMS fail: the voltage path of L6 from the far side of the trace, every path reversed,
+all probes on L1, the current loop or the trace's rows taken from the upright section, the boxes not mirrored, the
+return vias or a dielectric missing, the box faces not on the grid lines, a magnetic wall at the near end of x, the
+ports referred to their source or to no face, the source on the other line or on the wrong side, no cell beyond a
+magnetic wall at either end, air in these cells, and openEMS's own time step with them.
+
+### B-021: openEMS's magnetic wall lies half a cell inside ours (2026-12-15)
+
+- **Symptom:** the first comparison of the small via (scratch runs: cells of 0.08 mm, magnetic walls 5 h beyond the
+  copper, 4 to 20 GHz) gave a largest \|S - S ours\| of 4.0e-3, growing with the frequency, and Zc off by 3.1e-3.
+  Phase 3's lines had agreed to a few parts in a million (V-009).
+- **Cause:** our "pmc" is the outermost grid line. openEMS's "PMC" sets the tangential H of the outermost cells to
+  zero (`Operator::ApplyMagneticBC` in its source), which is a wall through the middle of these cells.
+  `openems_export.case` of commit 78cc4f3 wrote "PMC" for our wall as if they were the same. The results of
+  Phase 3 are not affected: both its cases, SL and MS, have electric walls on all four sides, and only the test of
+  the export used a section with magnetic walls, without running it.
+- **Fix:** a case has one more cell beyond every magnetic wall (`openems_export._add_magnetic_walls`). openEMS's
+  zero H then lies beyond our wall. An edge on our wall has half a cell around it in our solver; in openEMS it
+  also has half of the new cell. The new cells get eps_r = 1e-6 and mu_r = 1e6, close to a magnetic conductor, so
+  that half adds almost no displacement current and no magnetic voltage, and the equations at the wall are ours.
+  openEMS's estimate of the largest stable time step couples edges across the wall and drops to 1.4e-16 s
+  with this filling, so the case gives our time step, 6.6e-14 s on this grid, which is stable on the same grid;
+  openEMS prints a warning. Cases without magnetic walls keep openEMS's time step and are otherwise unchanged
+  (compared with the old export on four Phase 3 models, scratch script).
+- **After the fix:** the same small via agrees to 3.4e-5 in S and 1.4e-5 in Zc.
+- **Found by:** the small via, because its difference, although inside T29's limit, was a thousand times that of
+  V-009.
+
+### V-013: openEMS against our via (2026-12-15)
+
+`analysis/phase4_openems.py --return`: the via with return vias on the middle grid of T28, 56.6 µm, with the
+layout of D-033 and a gap of 3 mm, 0.25 to 20 GHz in steps of 0.05 GHz, one run per line in each solver. On
+battery power, 1665 s with setup and fits. The rows are in `results/phase4/via_openems_return.md`, the
+differences and openEMS's S per frequency in `results/phase4/via_openems_return_frequencies.csv`.
+
+| T29, with return vias | Measured | Limit |
+|---|---|---|
+| largest \|S - S ours\|, set F, 1 to 20 GHz | 3.23e-5 | 5e-3 |
+| mesh openEMS was set up with, two runs | equal | exact |
+| last 2000 steps of the records / peak, largest of a run | 3.23e-7, 2.96e-7 | 5e-5 |
+
+T29 passes. The via is no plain line here: \|S11\| reaches 0.050 and \|S22\| 0.112 on this grid, so the agreement
+is that of the via's reflection too. Both solvers solve the same grid with the same time step, so this confirms the
+implementation: which edges the boxes make conducting, the update equations, the L6 line upside down, the ports and
+the absorbing layers. It does not check the boxes themselves, which both solvers take from `via3d.copper_boxes` and
+`via3d.dielectric_slabs`, so a misplaced pad or antipad would be wrong in both; T22 checks them.
+Nor does it say anything about the convergence of the grid (T28, B-020) or the square via against a round one.
+
+Reported:
+- Below 1 GHz the difference grows to 2.63e-4 at 0.25 GHz (4.8e-5 at 0.5 GHz), where Zc and eps_eff of the fits
+  differ by 7.2e-4 and 1.66e-3 at most. From 1 to 20 GHz the eight port fits agree to 2.2e-5 in Zc and 8.0e-5 in
+  eps_eff. The two solvers' absorbing layers differ, openEMS computes in single precision, and our own S at 0.25
+  GHz moves by about 1.4e-4 with a record twice as long (D-033); which of these it is was not tested.
+- openEMS's own S: \|S12 - S21\| at most 8.3e-6, largest singular value - 1 8.2e-5, \|S(N) - S(F)\| 1.04e-4.
+- The power into the plane pairs differs by at most 1.6e-4 of the incident power.
+- openEMS's own evaluation of its ports (native, as T14 in Phase 3): S differs from ours by 2.95e-3 at 20 GHz and
+  2.7e-3 at 0.25 GHz, the two largest. It takes beta from finite differences over 0.2 mm.
+- Our S on this mesh against the production run of V-012, whose lines are 2 mm shorter on each side: 7.3e-5.
+
+**Without return vias** (`analysis/phase4_openems.py --none`, a report without a limit; on AC power, 2032 s in all).
+openEMS against our production run on the same grid (V-012), whose lines are 2 mm shorter on each side. The rows are
+in `results/phase4/via_openems_none.md`.
+
+| Without return vias | Measured |
+|---|---|
+| largest \|S - S ours\|, set F, 1 to 20 GHz (at 12.5 GHz) | 1.28e-4 |
+| the same, 0.25 to 0.95 GHz (at 0.25 GHz) | 3.23e-4 |
+| largest difference of the power into the plane pairs, of the incident power | 5.7e-4 |
+| last 2000 steps of the records / peak, two runs | 4.9e-7, 4.8e-7 |
+
+\|S11\| reaches 0.21 and \|S22\| 0.256 here, and much of the power goes into the plane pairs and from there into the
+absorbing layers on x. The difference is four times that with return vias. The lengths of our lines and the
+absorbing layers both differ in this comparison, and their shares were not separated. It is still far below the
+changes of S with the grid (B-020).
+
+| Run | Cells | Steps | dt | Time |
+|---|---|---|---|---|
+| openEMS, return vias, source on L1; on L6 | 106 x 50 x 440 | 25940; 25992 | 5.598e-14 s | 471; 459 s |
+| ours, return vias, source on L1; on L6 | 53 x 48 x 440 | 16000; 16000 | 5.598e-14 s | 346; 351 s |
+| openEMS, no return vias, source on L1; on L6 | 106 x 50 x 440 | 62305; 62479 | 5.598e-14 s | 1058; 935 s |
+
+openEMS's cells include the two beyond the magnetic walls (B-021). Times for information only: the runs with
+return vias on battery, those without on AC.
+
+Where this differs from the plan:
+- The plan expects about 50k steps and the full width of 2.4 to 3.2 M cells; the runs took 26k steps with
+  return vias and 62k without, of 2.33 M cells (D-034 on the end criterion and the gap).
+- The plan asks for the mesh read back; as in D-026 this is the mesh of openEMS's structure after the run. Read
+  back from an XML file, it differs by rounding (1.65e-15).
+- openEMS's own port evaluation is reported, which the plan does not ask for.
