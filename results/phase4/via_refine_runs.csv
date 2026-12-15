@@ -1,0 +1,10 @@
+run,precision,cells,points,steps,solver_s,mcell_s
+"via with return vias, x 0.0566, y 0.04, z 0.0566 mm",float64,53x60x400,1320894,18000,192.3,124
+"via with return vias, x 0.0566, y 0.04, z 0.0566 mm",float64,53x60x400,1320894,18000,210.1,113
+"via with return vias, x 0.0566, y 0.02, z 0.0566 mm",float64,53x86x400,1883898,22000,350.6,118
+"via with return vias, x 0.0566, y 0.02, z 0.0566 mm",float64,53x86x400,1883898,22000,372.2,111
+"via with return vias, x 0.02, y 0.0566, z 0.02 mm",float64,81x48x424,1707650,26000,388.8,114
+"via with return vias, x 0.02, y 0.0566, z 0.02 mm",float64,81x48x424,1707650,26000,415.4,107
+"via without return vias, x 0.02, y 0.0566, z 0.02 mm",float64,81x48x424,1707650,70000,1576.1,76
+"via without return vias, x 0.02, y 0.0566, z 0.02 mm",float64,81x48x424,1707650,70000,2187.7,55
+"all runs, with setup and fits (wall time), on AC, then battery",,,,,5778,

@@ -38,6 +38,10 @@ The sets of planes overlap, so the second costs only probes. Both are referred t
 z = 0, so S belongs to the via and its first millimetres of line. S comes from two runs, one per
 source (line_cases.two_port). The board's lines without the via (board_lines) give the gap
 from the source to the planes and check the line regions (test T23).
+
+From S of a via come the power it sends into the plane pairs (plane_pair_power), its delay
+(excess_delay), the pi network C/2 - L - C/2 fitted to it (pi_network) and its value at DC
+(dc_intercepts, test T27): design log, V-012.
 """
 
 from dataclasses import dataclass, replace
@@ -49,6 +53,7 @@ from pcbfield.cross_section import Rect
 from pcbfield.fdtd_model import C0, FdtdModel
 from pcbfield.grid import graded_lines
 from pcbfield.stackup import Copper, Dielectric, line_section
+from pcbfield.transmission import abcd_to_s, s_to_abcd
 
 MM = 1e-3
 EVERYWHERE = (-np.inf, np.inf)
@@ -156,7 +161,8 @@ def via_model(
 ):
     """The via between the trace `line_name` on the top layer and its mirror image on the bottom.
 
-    finest and growth grade the grid around the edges of the copper. line_cells is the number of
+    finest and growth grade the grid around the edges of the copper; finest is one length in m, or
+    one each for x, y and z, to refine them apart (design log, B-020). line_cells is the number of
     cells of DZ on each side of the graded part, the absorbing layer included; the ports go there.
     Both cases, with and without return vias, have the same grid, so they differ only in copper.
     Raises ValueError if the outer layers do not mirror each other, the line is not on the top
@@ -164,7 +170,7 @@ def via_model(
     """
     if line_cells <= PML_CELLS:
         raise ValueError(f"line_cells must be more than the {PML_CELLS} absorbing cells")
-    z = _z_lines(finest, growth, line_cells)
+    z = _z_lines(_per_axis(finest)[2], growth, line_cells)
 
     def copper(model, layers, trace_width):
         _add_copper(model, layers, trace_width, return_vias)
@@ -222,8 +228,9 @@ def _board(stackup, line_name, z, add_copper, finest, growth, air_heights, x_cor
     height = layers[1].layer.thickness  # of the dielectric under the trace
     top_wall = layers[0].y1 + air_heights * height
 
-    x = _x_lines(line.width, x_core, finest, growth)
-    y = _y_lines(layers, top_wall, finest, growth)
+    finest_x, finest_y, _ = _per_axis(finest)
+    x = _x_lines(line.width, x_core, finest_x, growth)
+    y = _y_lines(layers, top_wall, finest_y, growth)
     model = FdtdModel(
         x,
         y,
@@ -503,6 +510,83 @@ def board_lines(
     return tuple(runs)
 
 
+# ---- what S of a via gives (design log, V-012) --------------------------------------------------
+
+
+def plane_pair_power(s):
+    """Fraction of the power from port 1 that leaves through neither port: 1 - |S11|^2 - |S21|^2.
+
+    The model has no loss, so this is the power the via sends into the plane pairs, which carry it
+    out through the absorbing layers. S must be referred to real impedances for |S|^2 to be power;
+    the lines' Zc are real to about 5e-3 (V-010), which this neglects.
+    """
+    return 1 - abs(s[:, 0, 0]) ** 2 - abs(s[:, 1, 0]) ** 2
+
+
+def excess_delay(frequencies, s21):
+    """Phase delay -angle(S21) / omega of the via in s, the angle unwrapped from the band's bottom.
+
+    S is referred to the via axis on both lines, so all of this delay belongs to the via.
+    """
+    return -np.unwrap(np.angle(s21)) / (2 * np.pi * np.asarray(frequencies))
+
+
+@dataclass(frozen=True)
+class PiNetwork:
+    """A shunt C/2, a series L and a shunt C/2, fitted to S (pi_network)."""
+
+    capacitance: float  # F, both shunts together
+    inductance: float  # H
+    s: np.ndarray  # S of the network at the frequencies of the fit
+    residual: float  # largest |S - S of the network| over those frequencies
+
+
+def pi_network(frequencies, s, zc):
+    """L and C of the network C/2 - L - C/2, fitted to the ABCD matrix of S (a report, V-012).
+
+    The ABCD matrix of the network is [[1 + Z Y, Z], [Y (2 + Z Y), 1 + Z Y]] with Z = j omega L
+    and Y = j omega C / 2. So B is Z, and (A - 1) / B, or (D - 1) / B, is Y; their mean is used.
+    The fit is on these, not on S: L and C/2 are the least-squares slopes of Im B and Im Y against
+    omega, lines through the origin. The residual is in S.
+    S is referred to zc at both ports, as in transmission.s_to_abcd.
+    """
+    omega = 2 * np.pi * np.asarray(frequencies)
+    abcd = s_to_abcd(s, zc)
+    series = abcd[:, 0, 1]
+    shunt = ((abcd[:, 0, 0] + abcd[:, 1, 1]) / 2 - 1) / series
+    inductance = np.sum(omega * series.imag) / np.sum(omega**2)
+    capacitance = 2 * np.sum(omega * shunt.imag) / np.sum(omega**2)
+    network = pi_network_s(frequencies, capacitance, inductance, zc)
+    return PiNetwork(capacitance, inductance, network, float(np.max(abs(network - s))))
+
+
+def pi_network_s(frequencies, capacitance, inductance, zc):
+    """S of the network C/2 - L - C/2, referred to zc at both ports."""
+    omega = 2 * np.pi * np.asarray(frequencies)
+    z, y = 1j * omega * inductance, 1j * omega * capacitance / 2
+    one = np.ones_like(z)
+    abcd = np.stack(
+        [np.stack([one + z * y, z], axis=-1), np.stack([y * (2 + z * y), one + z * y], axis=-1)],
+        axis=-2,
+    )
+    return abcd_to_s(abcd, zc)
+
+
+def dc_intercepts(frequencies, s, top):
+    """S at f = 0 from a fit a + b f + c f^2 to each entry over the frequencies up to `top` (T27).
+
+    With return vias the via is a wire at DC, S = [[0, 1], [1, 0]]; this is how close the low band
+    of a run comes to it.
+    """
+    frequencies = np.asarray(frequencies, dtype=float)
+    low = frequencies <= top
+    x = frequencies[low] / top
+    basis = np.column_stack([np.ones(low.sum()), x, x**2])
+    values = s[low].reshape(low.sum(), -1)
+    coefficients, *_ = np.linalg.lstsq(basis.astype(complex), values, rcond=None)
+    return coefficients[0].reshape(s.shape[1:])
+
+
 def _whole_cells(length, name):
     """A length along z in whole cells of DZ; ValueError if it is not a whole number of them."""
     cells = round(length / line3d.DZ)
@@ -512,6 +596,11 @@ def _whole_cells(length, name):
 
 
 # ---- the parts of the model ----------------------------------------------------------------------
+
+
+def _per_axis(finest):
+    """finest as (x, y, z): one length for all three axes, or three lengths."""
+    return tuple(np.broadcast_to(finest, 3))
 
 
 def _kind(layer):

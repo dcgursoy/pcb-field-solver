@@ -102,6 +102,16 @@ def edge_points(model, field):
     return points
 
 
+def test_one_finest_cell_per_axis():
+    """finest as (x, y, z) takes the lines of each axis from that cell's grid (B-020)."""
+    finest = (0.04 * MM, 0.02 * MM, 0.08 * MM)
+    mixed = via3d.via_model(
+        STACKUP, LINE, finest=finest, return_vias=True, line_cells=LINE_CELLS
+    ).model
+    for axis, value in enumerate(finest):
+        np.testing.assert_array_equal(mixed.lines[axis], build(value, True).model.lines[axis])
+
+
 @pytest.mark.parametrize("return_vias", [False, True])
 @pytest.mark.parametrize("finest", GRIDS)
 def test_t22_the_copper_is_that_of_the_geometry(finest, return_vias):
@@ -463,3 +473,75 @@ def test_small_via_is_reciprocal_and_passive(cuda_module):
         assert np.max(abs(s[:, 0, 1] - s[:, 1, 0])) <= T24_LIMIT
         assert np.max(np.linalg.svd(s, compute_uv=False)) <= 1 + T25_LIMIT
         assert np.min(abs(s[:, 1, 0])) > 0.85  # most of the wave gets through
+
+
+# ---- what S of a via gives (design log, V-012) --------------------------------------------------
+
+LOW_BAND = np.arange(5, 101) * 0.05e9  # 0.25 to 5 GHz, the band of the pi network
+
+
+def pi_reference(frequencies, capacitance, inductance, z0, resistance=0.0, share=0.5):
+    """S of C/2 - L - C/2 from its admittance matrix, S = (1 - z0 Y)(1 + z0 Y)^-1, for a real z0.
+
+    Written without ABCD matrices, so that it checks via3d's route through them. A resistance in
+    series with L makes the network lossy; a share of C at port 1 other than half, asymmetric.
+    """
+    omega = 2 * np.pi * frequencies
+    series = 1 / (resistance + 1j * omega * inductance)
+    y = np.empty((len(frequencies), 2, 2), dtype=complex)
+    y[:, 0, 0] = 1j * omega * capacitance * share + series
+    y[:, 1, 1] = 1j * omega * capacitance * (1 - share) + series
+    y[:, 0, 1] = y[:, 1, 0] = -series
+    one = np.eye(2)
+    return (one - z0 * y) @ np.linalg.inv(one + z0 * y)
+
+
+def test_pi_network_finds_the_elements_of_a_pi_network():
+    """S of a pi network of 0.6 pF and 1.2 nH between lines of 48.2 ohm gives back both, exactly."""
+    s = pi_reference(LOW_BAND, 0.6e-12, 1.2e-9, 48.2)
+    fit = via3d.pi_network(LOW_BAND, s, 48.2)
+    assert abs(fit.capacitance / 0.6e-12 - 1) < 1e-12
+    assert abs(fit.inductance / 1.2e-9 - 1) < 1e-12
+    assert fit.residual < 1e-12
+    np.testing.assert_allclose(via3d.pi_network_s(LOW_BAND, 0.6e-12, 1.2e-9, 48.2), s, atol=1e-14)
+    # A plain wire with a delay is no pi network: the residual shows it.
+    delay = np.exp(-2j * np.pi * LOW_BAND * 20e-12)
+    wire = np.zeros((len(LOW_BAND), 2, 2), dtype=complex)
+    wire[:, 0, 1] = wire[:, 1, 0] = delay
+    assert via3d.pi_network(LOW_BAND, wire, 48.2).residual > 1e-2
+    # With 2 ohm in series with L, L and C still come from the imaginary parts alone.
+    lossy = via3d.pi_network(LOW_BAND, pi_reference(LOW_BAND, 0.6e-12, 1.2e-9, 48.2, 2.0), 48.2)
+    assert abs(lossy.capacitance / 0.6e-12 - 1) < 1e-12
+    assert abs(lossy.inductance / 1.2e-9 - 1) < 1e-12
+    assert lossy.residual > 1e-2
+    # With a third of C at port 1, so that S11 and S22 differ, the fit still finds all of C.
+    uneven = pi_reference(LOW_BAND, 0.6e-12, 1.2e-9, 48.2, share=1 / 3)
+    assert np.max(abs(uneven[:, 0, 0] - uneven[:, 1, 1])) > 1e-2
+    fit = via3d.pi_network(LOW_BAND, uneven, 48.2)
+    assert abs(fit.capacitance / 0.6e-12 - 1) < 1e-12
+    assert abs(fit.inductance / 1.2e-9 - 1) < 1e-12
+
+
+def test_dc_intercepts_of_a_quadratic():
+    """Each entry a + b f + c f^2 up to 2 GHz gives back a; what lies above 2 GHz is not fitted."""
+    f = BAND
+    a = np.array([[0.01 - 0.02j, 0.99 + 0.01j], [0.98 - 0.03j, -0.02 + 0.005j]])
+    b = np.array([[0.3j, -0.2], [0.1, 0.05 - 0.4j]]) / 1e9
+    c = np.array([[-0.02, 0.01j], [0.03, -0.01]]) / 1e18
+    s = a + b * f[:, None, None] + c * f[:, None, None] ** 2
+    s[f > 2e9] = 5.0
+    np.testing.assert_allclose(via3d.dc_intercepts(f, s, 2e9), a, atol=1e-12)
+
+
+def test_plane_pair_power_and_excess_delay():
+    """Power: zero for a lossless network, 1 - |S11|^2 - |S21|^2 otherwise. Delay: that of a
+    delay line, also where the angle of S21 has passed -pi and where the delay grows with f (the
+    phase delay, not the group delay)."""
+    lossless = pi_reference(BAND, 0.6e-12, 1.2e-9, 48.2)
+    assert np.max(abs(via3d.plane_pair_power(lossless))) < 1e-14
+    lossy = np.zeros((1, 2, 2), dtype=complex)
+    lossy[0, 0, 0], lossy[0, 1, 0] = 0.3j, -0.8
+    assert abs(via3d.plane_pair_power(lossy)[0] - (1 - 0.09 - 0.64)) < 1e-15
+    delay = 60e-12 + 5e-12 * (BAND / 20e9) ** 2  # 1.3 turns of the angle at 20 GHz
+    s21 = 0.9 * np.exp(-2j * np.pi * BAND * delay)
+    np.testing.assert_allclose(via3d.excess_delay(BAND, s21), delay, rtol=1e-12)

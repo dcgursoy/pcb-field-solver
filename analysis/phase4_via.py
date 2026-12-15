@@ -1,4 +1,4 @@
-"""The through via from the L1 microstrip to the L6 microstrip (Phase 4): first the board's lines.
+"""The through via from the L1 microstrip to the L6 microstrip (Phase 4): the board's lines, then S.
 
 The via model (design log, D-032) holds the L1 trace above L2 and its mirror image on L6 below L5,
 between infinite plane pairs. Its runs (via3d.via_case, D-033) measure S from 0.25 to 20 GHz with
@@ -28,10 +28,41 @@ precision:
 It writes results/phase4/via_lines.csv (a row per measure, with its limit), via_lines_runs.csv
 (cells, steps, time and speed of each run) and via_lines.md.
 
+With --via the script makes the production runs of both via cases, with the gap g that --lines
+wrote to via_lines.csv (V-012):
+
+- The rule of the plan's section 6: both cases at 56.6 um first. From their steps and rates the
+  runs at 40 and 28.3 um are projected (cells x steps x dt ratio / rate). Production is at 28.3 um,
+  with grids 56.6, 40 and 28.3 um, if no run there projects above 15 min and all of them together
+  not above 90 min; otherwise at 40 um, with grids 80, 56.6 and 40 um with return vias and 56.6
+  and 40 um without. If a run at 40 um projects above 15 min, the script stops.
+- On every grid: T24, largest |S12 - S21| <= 1e-3; T25, largest singular value of S <= 1 + 1e-3;
+  T26, largest |S(N) - S(F)| <= 2e-3; with return vias T27, S at DC from a + b f + c f^2 over 0.25
+  to 2 GHz within 5e-3 of [[0, 1], [1, 0]] (reported without them).
+- T28 on the grids of a case: d2 = largest |S(middle) - S(fine)| <= 1e-2 and below d1, the same
+  between the coarse and the middle grid (d2 only with two grids).
+- The results of the production grid, set F: S, the power into the plane pairs, the excess delay,
+  the TDR from L1 for an 80 ps edge (Z0 = Phase 3's published Z0 of L1 at 1 GHz, the fill below
+  0.25 GHz against the lowest value held to DC), the L1 line in the model against Phase 3's L1,
+  the pi network C/2 - L - C/2 fitted over 0.25 to 5 GHz with return vias and Johnson and Graham's
+  estimates of L and C. The runs without return vias are then continued to twice their length and
+  S fitted again.
+
+It writes results/phase4/via.csv, via_frequencies.csv (S and the results per frequency),
+via_tdr.csv (Z(t)), via_runs.csv and via.md.
+
+T28's grids do not refine all axes in every step: near the via, 80 to 56.6 um refines x and z, and
+56.6 to 40 um refines y (B-020). With --refine the script runs the via from the 56.6 um grid with
+only y, or only x and z, refined: y as at 40 and at 20 um, x and z as at 20 um, which about halves
+the cells at the copper. The rows of T24 to T26 apply to these runs too. It writes
+results/phase4/via_refine.csv, via_refine_frequencies.csv (S), via_refine_runs.csv and
+via_refine.md. analysis/phase4_via_uncertainty.py makes the stated uncertainty and the figure
+from the files of --via and --refine, without a run.
+
 The limits were fixed before the runs (plan of Phase 4, section 5); a miss is reported as FAIL,
 never passed with a wider limit.
 
-Usage: uv run --no-sync python analysis/phase4_via.py --lines
+Usage: uv run --no-sync python analysis/phase4_via.py --lines | --via | --refine
 """
 
 import sys
@@ -40,10 +71,10 @@ import time
 import numpy as np
 from output import RESULTS, ROOT, write_csv
 from phase3_openems import power_source
-from phase3_validation import TimedSolver, table_row
+from phase3_validation import TimedSolver, read_csv, table_row
 from phase4_crosstalk import RUN_HEADER, TEST_HEADER, Rows
 
-from pcbfield import line_cases, stackup, via3d
+from pcbfield import line_cases, stackup, time_domain, via3d
 
 MM = 1e-3
 OUT = RESULTS / "phase4"
@@ -68,15 +99,52 @@ LIMITS = {  # fixed before the runs (plan of Phase 4, section 5)
     "T23b": 1e-9,
     "T23c": 2e-4,
     "B-019": 1e-3,  # largest |change of S| at 0.25 GHz when a via record is doubled
+    "T24": 1e-3,
+    "T25": 1e-3,
+    "T26": 2e-3,
+    "T27": 5e-3,
+    "T28": 1e-2,
 }
+# The grids of the via runs, by their finest cell (D-032), and the rule of the plan's section 6:
+# the via runs at 56.6 um first; from these runs the times at 40 and 28.3 um are projected.
+G80, G56, G40, G28 = (g * MM for g in (0.08, 0.0566, 0.04, 0.0283))
+GRIDS_28 = (G56, G40, G28)  # rule 1, both cases
+GRIDS_40_RETURN = (G80, G56, G40)  # rule 2
+GRIDS_40_NONE = (G56, G40)  # rule 2: T28 then has d2 only
+RULE_RUN = 15 * 60  # s, the longest projected run of a production grid
+RULE_SET = 90 * 60  # s, all via runs of rule 1, measured and projected
+# The runs of --refine: {case: {name of the grid: finest cells in x, y and z}}, all from the 56.6 um
+# grid (B-020). Without return vias a run is more than twice as long, so it has only the one that
+# the uncertainty needs.
+G20 = 0.02 * MM
+REFINED = {
+    True: {
+        "y40": (G56, G40, G56),
+        "y20": (G56, G20, G56),
+        "xz20": (G20, G56, G20),
+    },
+    False: {"xz20": (G20, G56, G20)},
+}
+DOUBLED = (False,)  # the case whose production runs are continued to twice their length (V-012)
+T27_TOP = 2e9  # Hz, the top of the fit a + b f + c f^2 of T27
+PI_TOP = 5e9  # Hz, the top of the fit of the pi network
+# The equivalent radius of a square conductor of side a is 0.5902 a, so its round diameter is
+# 2 x 0.5902 a (plan, section 4.1).
+ROUND = 2 * 0.5902
+TDR_BEFORE, TDR_AFTER = 0.1e-9, 0.6e-9  # s, the part of Z(t) that is shown and reported
 
 
 class Record(Rows):
-    """The rows of --lines: tests and runs."""
+    """The rows of a part of the script: tests, runs, and for --via values per frequency and time.
 
-    def __init__(self):
+    name is that of its files in results/phase4, flag the option that runs it.
+    """
+
+    def __init__(self, name, flag):
         super().__init__()
+        self.name, self.flag = name, flag
         self.runs = []
+        self.columns, self.waveforms = {}, {}
         self.start = time.perf_counter()
         self.power = power_source()
 
@@ -91,7 +159,16 @@ class Record(Rows):
         return make
 
     def write(self):
-        write_csv(OUT / "via_lines.csv", TEST_HEADER, self.tests)
+        write_csv(OUT / f"{self.name}.csv", TEST_HEADER, self.tests)
+        for suffix, columns in (("frequencies", self.columns), ("tdr", self.waveforms)):
+            if columns:
+                names = list(columns)
+                rows = np.column_stack([columns[n] for n in names])
+                write_csv(
+                    OUT / f"{self.name}_{suffix}.csv",
+                    names,
+                    [[f"{v:.9g}" for v in row] for row in rows],
+                )
         runs = []
         for run, timed in self.runs:
             speed = timed.points * timed.steps / timed.seconds / 1e6
@@ -103,12 +180,12 @@ class Record(Rows):
         wall = time.perf_counter() - self.start
         label = f"all runs, with setup and fits (wall time), on {power}"
         runs.append([label, "", "", "", "", f"{wall:.0f}", ""])
-        write_csv(OUT / "via_lines_runs.csv", RUN_HEADER, runs)
+        write_csv(OUT / f"{self.name}_runs.csv", RUN_HEADER, runs)
 
-        lines = ["Written by `analysis/phase4_via.py --lines`.", ""] + self.table()
+        lines = [f"Written by `analysis/phase4_via.py {self.flag}`.", ""] + self.table()
         lines += ["", "| " + " | ".join(RUN_HEADER) + " |", "|" + "---|" * len(RUN_HEADER)]
         lines += [table_row([str(cell) for cell in row]) for row in runs]
-        path = OUT / "via_lines.md"
+        path = OUT / f"{self.name}.md"
         path.write_text("\n".join(lines) + "\n")
         print(f"wrote {path.relative_to(ROOT)}")
 
@@ -303,7 +380,7 @@ def via_records(record, board, gap):
 
 
 def lines():
-    record = Record()
+    record = Record("via_lines", "--lines")
     board = stackup.load_stackup(BOARD)
     gap = board_lines(record, board)
     if gap is None:
@@ -314,9 +391,402 @@ def lines():
     print(f"failed: {sum(row[-1] == 'FAIL' for row in record.tests)}")
 
 
+# ---- the production runs of the via (--via) -----------------------------------------------------
+
+
+def measured_gap():
+    """The gap g that --lines found on L1 (T23a), in m; SystemExit if it found none."""
+    _, rows = read_csv(OUT / "via_lines.csv")
+    for test, case, measure, measured, _, result in rows:
+        if test == "T23a" and case.startswith("L1") and measure.startswith("smallest gap"):
+            if result != "pass":
+                sys.exit("STOP: --lines found no gap (T23a); run it first")
+            return float(measured) * MM
+    sys.exit("STOP: no gap in results/phase4/via_lines.csv; run --lines first")
+
+
+def case_name(return_vias):
+    return "with return vias" if return_vias else "without return vias"
+
+
+def grid_name(finest):
+    """The finest cell in mm, or the three of x, y and z."""
+    if np.ndim(finest) == 0:
+        return f"{finest / MM:g} mm"
+    return ", ".join(f"{axis} {g / MM:g}" for axis, g in zip("xyz", finest, strict=True)) + " mm"
+
+
+def run_via(record, board, gap, return_vias, finest):
+    """Both runs of one via case on one grid (via3d.via_case), with its rows of T24 to T26."""
+    label = f"via {case_name(return_vias)}, {grid_name(finest)}"
+    two = via3d.via_case(
+        record.solver(label),
+        board,
+        LINE,
+        BAND,
+        finest=finest,
+        return_vias=return_vias,
+        gap=gap,
+        cap=CAP,
+    )
+    record.check("via", label, "steps of the runs (L1 source, L6 source)", str(run_steps(two)))
+    record.check("via", label, "echo_steps", line_cases.echo_steps(two.runs[0].line_model))
+    record.check("via", label, "time step dt, s", two.runs[0].line_model.model.dt)
+    for name, s in zip(via3d.PORT_SETS, two.groups, strict=True):
+        record.check(
+            "T24", label, f"largest |S12 - S21|, set {name}", reciprocity(s), LIMITS["T24"]
+        )
+        record.check(
+            "T25", label, f"largest singular value of S - 1, set {name}", gain(s), LIMITS["T25"]
+        )
+    difference = largest(two.groups[1] - two.groups[0])
+    record.check("T26", label, "largest |S(N) - S(F)|", difference, LIMITS["T26"])
+    record.check("via", label, "largest residual of the fits", fit_residual(two))
+    return two
+
+
+def run_steps(two):
+    return [run.steps for run in two.runs]
+
+
+def reciprocity(s):
+    return largest(s[:, 0, 1] - s[:, 1, 0])
+
+
+def gain(s):
+    return np.max(np.linalg.svd(s, compute_uv=False)) - 1
+
+
+def fit_residual(two):
+    return max(residual(fit).max() for run in two.runs for fit in run.fits)
+
+
+def projected_seconds(board, gap, finest, run):
+    """Projected solver time of a run on the grid `finest`, from a measured run (plan, section 6).
+
+    The run lasts as long in time as the measured one, so its steps scale with 1 / dt (but are at
+    least echo_steps), and it runs at the measured rate in cells per second: cells x steps / rate.
+    """
+    via, _, _ = via3d.via_case_model(
+        board, LINE, BAND, finest=finest, return_vias=True, gap=gap, excite=0
+    )
+    size = via3d.run_size(via)
+    steps = max(run.steps * run.line_model.model.dt / size.dt, size.echo_steps)
+    timed = run.solver
+    rate = np.prod(timed.cells) * timed.steps / timed.seconds
+    return size.cells * steps / rate
+
+
+def production_grids(record, board, gap, first):
+    """The grids of the via runs by the rule of the plan's section 6, from the runs at 56.6 um.
+
+    first[return_vias] is the TwoPortRun of a case at 56.6 um. Returns {return_vias: grids,
+    coarse to fine}, or None if a run at 40 um projects above 15 min (rule 3: stop and ask).
+    """
+    projected = {}
+    for finest in (G40, G28):
+        for return_vias, two in first.items():
+            seconds = [projected_seconds(board, gap, finest, run) for run in two.runs]
+            projected[return_vias, finest] = seconds
+            label = f"via {case_name(return_vias)}, {finest / MM:g} mm"
+            record.check(
+                "rule", label, "projected solver time of the longer run, min", max(seconds) / 60
+            )
+    measured = sum(run.solver.seconds for two in first.values() for run in two.runs)
+    whole = measured + sum(sum(seconds) for seconds in projected.values())
+    record.check(
+        "rule",
+        "via, both cases at 56.6, 40 and 28.3 um",
+        "solver time of all runs, measured and projected, min",
+        whole / 60,
+    )
+    longest = {finest: max(max(projected[r, finest]) for r in first) for finest in (G40, G28)}
+    if longest[G28] <= RULE_RUN and whole <= RULE_SET:
+        grids, rule = {True: GRIDS_28, False: GRIDS_28}, "1: production at 28.3 um"
+    elif longest[G40] <= RULE_RUN:
+        grids, rule = {True: GRIDS_40_RETURN, False: GRIDS_40_NONE}, "2: production at 40 um"
+    else:
+        grids, rule = None, "3: a run at 40 um projects above 15 min; stop"
+    record.check("rule", "via", "rule of the plan's section 6", rule)
+    return grids
+
+
+def dc_rows(record, return_vias, finest, s):
+    """T27 (with return vias) or a report: S at DC from a + b f + c f^2 over 0.25 to 2 GHz."""
+    label = f"via {case_name(return_vias)}, {finest / MM:g} mm"
+    intercept = via3d.dc_intercepts(BAND, s, T27_TOP)
+    wire = np.array([[0, 1], [1, 0]])
+    measure = "largest |S(0) - [[0, 1], [1, 0]]|, fit a + b f + c f^2 over 0.25 to 2 GHz"
+    if return_vias:
+        record.check("T27", label, measure, largest(intercept - wire), LIMITS["T27"])
+    else:
+        record.check("via", label, measure, largest(intercept - wire))
+
+
+def convergence_rows(record, return_vias, grids, runs):
+    """T28: d1 between the coarse and the middle grid, d2 between the middle and the fine one.
+
+    Returns d2 at each frequency, the largest |change| over the entries of S, a part of the
+    uncertainty with which S is published (phase4_via_uncertainty.py). Where d2 comes from is
+    reported too: its frequency and entry, and the change of |S21| in dB and of its angle there.
+    """
+    label = f"via {case_name(return_vias)}, grids {', '.join(f'{g / MM:g}' for g in grids)} mm"
+    s = [runs[return_vias, finest].s for finest in grids]
+    change = abs(s[-1] - s[-2])
+    d2 = largest(change)
+    record.check("T28", label, "d2 = largest |S(middle) - S(fine)|", d2, LIMITS["T28"])
+    if len(grids) == 3:
+        d1 = largest(s[1] - s[0])
+        record.check("T28", label, "d1 = largest |S(coarse) - S(middle)|", d1)
+        record.check("T28", label, "d2 < d1", "yes" if d2 < d1 else "no", "", d2 < d1)
+    else:
+        record.check("T28", label, "d1", "not run: two grids only (plan, section 6, rule 2)")
+    n, i, j = np.unravel_index(np.argmax(change), change.shape)
+    record.check("T28", label, "d2: frequency, GHz; entry", f"{BAND[n] / 1e9:g}; S{i + 1}{j + 1}")
+    per_frequency = np.max(change, axis=(1, 2))
+    for f in (0.25e9, 1e9, 5e9, 10e9):
+        record.check("T28", label, f"d2 at {f / 1e9:g} GHz", per_frequency[at(f)])
+    middle, fine = s[-2][n, 1, 0], s[-1][n, 1, 0]
+    record.check(
+        "T28",
+        label,
+        "there: change of |S21| in dB; of its angle in degrees",
+        f"{20 * np.log10(abs(fine) / abs(middle)):.4g}; {np.degrees(np.angle(fine / middle)):.4g}",
+    )
+    return per_frequency
+
+
+def published_rows(record, return_vias, finest, two):
+    """Report rows of the published S of a case: S, delay, power into the plane pairs."""
+    label = f"via {case_name(return_vias)}, {finest / MM:g} mm, set F"
+    s = two.s
+    power = via3d.plane_pair_power(s)
+    delay = via3d.excess_delay(BAND, s[:, 1, 0])
+    for f in (0.25e9, 1e9, 5e9, 10e9, 20e9):
+        n = at(f)
+        ghz = f"{f / 1e9:g} GHz"
+        record.check("result", label, f"|S21| in dB, {ghz}", 20 * np.log10(abs(s[n, 1, 0])))
+        record.check("result", label, f"|S11| in dB, {ghz}", 20 * np.log10(abs(s[n, 0, 0])))
+        record.check("result", label, f"power into the plane pairs / incident, {ghz}", power[n])
+        record.check(
+            "result", label, f"excess delay -angle(S21) / omega, {ghz}, ps", delay[n] / 1e-12
+        )
+    record.check("result", label, "largest power into the plane pairs / incident", power.max())
+    record.check("result", label, "frequency of that, GHz", BAND[np.argmax(power)] / 1e9)
+    run = two.runs[0]
+    far = run.fits[1]  # the L6 port of set F, run with the source on L1
+    reflection = 20 * np.log10(largest(far.forward / far.backward))
+    record.check(
+        "result",
+        label,
+        "largest |A/B| of the L6 port, source on L1, dB "
+        "(the wave back from the +z absorbing layer)",
+        reflection,
+    )
+    return power, delay
+
+
+def line_rows_of_via(record, finest, two, phase3):
+    """The L1 line in the via model against Phase 3's L1 on its own grid, at 1 GHz (a report)."""
+    fit = two.runs[0].fits[0]
+    n = at(1e9)
+    label = f"L1 line in the via model, {finest / MM:g} mm, set F"
+    record.check("line", label, "Zc at 1 GHz, ohm", fit.zc[n].real)
+    record.check("line", label, "corrected eps_eff at 1 GHz", fit.eps_eff_corrected[n].real)
+    zc, eps = phase3
+    record.check(
+        "line", label, "Zc / Zc of Phase 3 (15 h box, 0.02 mm) - 1", fit.zc[n].real / zc - 1
+    )
+    record.check(
+        "line", label, "eps_eff / eps_eff of Phase 3 - 1", fit.eps_eff_corrected[n].real / eps - 1
+    )
+
+
+def phase3_l1():
+    """Phase 3's L1 on its own grid at 1 GHz: (Zc, corrected eps_eff), from its results."""
+    header, rows = read_csv(RESULTS / "phase3" / "board_l1_frequencies.csv")
+    values = dict(zip(header, next(row for row in rows if float(row[0]) == 1.0), strict=True))
+    return float(values["z_fdtd"]), float(values["eps_eff_fdtd"])
+
+
+def z0_published():
+    """Phase 3's published Z0 of L1 at 1 GHz (V-010), the Z0 of the TDR."""
+    header, rows = read_csv(RESULTS / "phase3" / "board_l1_frequencies.csv")
+    values = dict(zip(header, next(row for row in rows if float(row[0]) == 1.0), strict=True))
+    return float(values["z_published"])
+
+
+def lc_rows(record, finest, two, board):
+    """Report rows: the pi network fitted to the via with return vias, and Johnson and Graham."""
+    label = f"via with return vias, {finest / MM:g} mm, set F, 0.25 to 5 GHz"
+    low = BAND <= PI_TOP
+    zc = two.runs[0].fits[0].zc[low]
+    network = via3d.pi_network(BAND[low], two.s[low], zc)
+    record.check("LC", label, "pi network C/2 - L - C/2: C, pF", network.capacitance / 1e-12)
+    record.check("LC", label, "pi network: L, nH", network.inductance / 1e-9)
+    record.check("LC", label, "pi network: largest |S - S of the network|", network.residual)
+    # Johnson and Graham (1993), with round sizes of the same equivalent radius as the squares.
+    inch = 25.4 * MM
+    height = board.total_thickness  # m, the length of the barrel
+    eps_r = 4.2  # all dielectrics of the example board
+    barrel, pad, antipad = (ROUND * side for side in (via3d.BARREL, via3d.PAD, via3d.ANTIPAD))
+    h, d = height / inch, barrel / inch
+    inductance = 5.08 * h * (np.log(4 * h / d) + 1)  # nH
+    capacitance = 1.41 * eps_r * h * pad / (antipad - pad)  # pF
+    case = "Johnson and Graham, round barrel, pad and antipad of the squares' equivalent radius"
+    record.check(
+        "LC",
+        case,
+        "round diameters of barrel, pad, antipad, mm",
+        f"{barrel / MM:.3f}, {pad / MM:.3f}, {antipad / MM:.3f}",
+    )
+    record.check("LC", case, "L = 5.08 h (ln(4 h / d) + 1), nH", inductance)
+    record.check("LC", case, "C = 1.41 eps_r T D1 / (D2 - D1), pF", capacitance)
+
+
+def tdr(s, z0):
+    """Z(t) from S11 for an 80 ps step, filled below 0.25 GHz from DC, and with the lowest value
+    held down to DC instead (the fill's effect, D-029). Returns (t, z, z_held)."""
+    wire = np.array([[0, 1], [1, 0]], dtype=complex)
+    rows = []
+    for s_dc in (wire, s[0]):
+        frequencies, filled = time_domain.fill_low_band(BAND, s, s_dc)
+        t, response = time_domain.step_response(frequencies, filled)
+        rows.append(time_domain.tdr_impedance(response[:, 0, 0].real, z0))
+    return t, rows[0], rows[1]
+
+
+def tdr_rows(record, return_vias, finest, t, z, z_held):
+    label = f"via {case_name(return_vias)}, {finest / MM:g} mm, set F, 80 ps edge"
+    after = (t >= 0) & (t < TDR_AFTER)
+    for name, pick in (("highest", np.argmax), ("lowest", np.argmin)):
+        k = pick(z[after])
+        record.check(
+            "TDR",
+            label,
+            f"{name} Z(t) from the edge's middle to {TDR_AFTER / 1e-9:g} ns, ohm; its time, ps",
+            f"{z[after][k]:.6g}; {t[after][k] / 1e-12:.4g}",
+        )
+    record.check(
+        "TDR", label, f"Z at {TDR_AFTER / 1e-9:g} ns, ohm", z[np.argmin(abs(t - TDR_AFTER))]
+    )
+    record.check(
+        "TDR", label, "largest |Z(t) - Z(t) with the lowest S held to DC|, ohm", largest(z - z_held)
+    )
+
+
+def doubled_rows(record, return_vias, finest, two):
+    """The production runs of a case continued to twice their length, S fitted again (V-012)."""
+    label = f"via {case_name(return_vias)}, {finest / MM:g} mm"
+    runs = []
+    for run in two.runs:
+        run.solver.run(run.steps)
+        fits = line_cases.two_port_fits(
+            run.solver,
+            run.line_model,
+            run.ports,
+            two.faces,
+            BAND,
+            min_beta_spacing=via3d.MIN_BETA_SPACING,
+        )
+        runs.append(line_cases.LineRun(run.line_model, run.ports, run.solver, fits, 2 * run.steps))
+    longer = line_cases.two_port_s(runs, two.faces)
+    for name, s, s_longer in zip(via3d.PORT_SETS, two.groups, longer.groups, strict=True):
+        change = np.max(abs(s_longer - s), axis=(1, 2))
+        measure = f"largest |change of S| with records twice as long, set {name}"
+        record.check("record", label, f"{measure}, 0.25 GHz", change[0])
+        record.check("record", label, f"{measure}, 1 GHz", change[at(1e9)])
+        record.check("record", label, f"{measure}, over 0.25 to 20 GHz", change.max())
+
+
+def s_columns(name, s, grid=""):
+    """S of a run as columns of a results file: name_s11_re, name_s11_im and so on, + _grid."""
+    suffix = f"_{grid}" if grid else ""
+    columns = {}
+    for i, j in ((0, 0), (1, 0), (0, 1), (1, 1)):
+        columns[f"{name}_s{i + 1}{j + 1}_re{suffix}"] = s[:, i, j].real
+        columns[f"{name}_s{i + 1}{j + 1}_im{suffix}"] = s[:, i, j].imag
+    return columns
+
+
+def short_name(return_vias):
+    return "return" if return_vias else "none"
+
+
+def refine():
+    """The via from the 56.6 um grid with y alone, or x and z alone, refined (B-020)."""
+    record = Record("via_refine", "--refine")
+    board = stackup.load_stackup(BOARD)
+    gap = measured_gap()
+    record.columns = {"frequency_ghz": BAND / 1e9}
+    for return_vias, grids in REFINED.items():
+        for grid, finest in grids.items():
+            two = run_via(record, board, gap, return_vias, finest)
+            record.columns |= s_columns(short_name(return_vias), two.s, grid)
+            record.write()  # after every case: the next one may take 40 min
+    print(f"failed: {sum(row[-1] == 'FAIL' for row in record.tests)}")
+
+
+def via():
+    record = Record("via", "--via")
+    board = stackup.load_stackup(BOARD)
+    gap = measured_gap()
+    record.check("via", "gap g from --lines (T23a)", "mm", gap / MM)
+    runs = {}
+    for return_vias in (True, False):
+        runs[return_vias, G56] = run_via(record, board, gap, return_vias, G56)
+    grids = production_grids(record, board, gap, {r: runs[r, G56] for r in (True, False)})
+    if grids is None:
+        record.write()
+        sys.exit("STOP: rule 3 of the plan's section 6; the lead must decide")
+    for return_vias, case_grids in grids.items():
+        for finest in case_grids:
+            if (return_vias, finest) not in runs:
+                runs[return_vias, finest] = run_via(record, board, gap, return_vias, finest)
+    for return_vias, case_grids in grids.items():
+        for finest in case_grids:
+            dc_rows(record, return_vias, finest, runs[return_vias, finest].s)
+    d2 = {r: convergence_rows(record, r, grids[r], runs) for r in grids}
+
+    z0 = z0_published()
+    columns = {"frequency_ghz": BAND / 1e9}
+    waveforms = {}
+    for return_vias, case_grids in grids.items():
+        finest = case_grids[-1]
+        two = runs[return_vias, finest]
+        power, delay = published_rows(record, return_vias, finest, two)
+        name = short_name(return_vias)
+        columns |= s_columns(name, two.s)
+        columns[f"{name}_s11_db"] = 20 * np.log10(abs(two.s[:, 0, 0]))
+        columns[f"{name}_s21_db"] = 20 * np.log10(abs(two.s[:, 1, 0]))
+        columns[f"{name}_power_pp"] = power
+        columns[f"{name}_delay_ps"] = delay / 1e-12
+        columns[f"{name}_d2"] = d2[return_vias]  # the change of S of T28
+        for coarser in case_grids[:-1]:
+            columns |= s_columns(name, runs[return_vias, coarser].s, f"{coarser / MM * 1000:.1f}um")
+        t, z, z_held = tdr(two.s, z0)
+        tdr_rows(record, return_vias, finest, t, z, z_held)
+        waveforms["time_ns"] = t / 1e-9
+        waveforms[f"{name}_z"] = z
+        waveforms[f"{name}_z_held"] = z_held
+    finest = grids[True][-1]
+    line_rows_of_via(record, finest, runs[True, finest], phase3_l1())
+    lc_rows(record, finest, runs[True, finest], board)
+    record.columns, record.waveforms = columns, waveforms
+    for return_vias in DOUBLED:
+        finest = grids[return_vias][-1]
+        doubled_rows(record, return_vias, finest, runs[return_vias, finest])
+    record.write()
+    print(f"failed: {sum(row[-1] == 'FAIL' for row in record.tests)}")
+
+
 def main():
     if sys.argv[1:] == ["--lines"]:
         lines()
+    elif sys.argv[1:] == ["--via"]:
+        via()
+    elif sys.argv[1:] == ["--refine"]:
+        refine()
     else:
         sys.exit(__doc__.split("Usage: ")[1].strip())
 
