@@ -22,7 +22,7 @@ BOUNDARIES = {
     "mixed": (("cpml", "pmc"), ("pec", "cpml"), ("pmc", "pec")),
 }
 
-# Options of the CUDA solver that only change how the kernels are launched. The grid of busy_model
+# Options of the CUDA solver that do not change the results. The grid of busy_model
 # has 22 planes along x, so the last slab of 3, 4 or 16 is cut short, and slabs end inside layers.
 LAUNCH_OPTIONS = [
     {"block_z": 64, "block_y": 4},
@@ -34,6 +34,8 @@ LAUNCH_OPTIONS = [
     {"slab": 4},
     {"slab": 16},
     {"slab": 3, "block_z": 1, "block_y": 128},
+    {"join_probes": True},
+    {"join_probes": True, "slab": 4},
 ]
 
 
@@ -108,8 +110,15 @@ def test_launch_options_do_not_change_the_result(gpu, boundaries, dtype, steps):
     T30a for the plain version comes first. Otherwise kernels that do nothing would pass. And each
     solver has to say that it launches what was asked for. Otherwise one that ignores its options
     would pass, and a benchmark would compare the plain version with itself.
+
+    The probes of busy_model cover all six fields with 5 points each. The two added here have other
+    numbers of points, so that mixed up columns show. One shares points with the probe "Ez", the
+    other one needs two blocks of 128 threads.
     """
     model = fdtd_cases.busy_model(BOUNDARIES[boundaries])
+    model.add_probe("shared points", "Ez", (slice(9, 12), 8, 9), weights=[1, 2, 4])
+    plane = np.arange(22 * 10).reshape(22, 10)
+    model.add_probe("plane", "Hy", (slice(None), slice(4, 14), 9), weights=plane)
     problem = CompiledProblem(model, dtype)
 
     def run(solver):
@@ -136,10 +145,30 @@ def test_launch_options_do_not_change_the_result(gpu, boundaries, dtype, steps):
         block = (options.get("block_z", 32), options.get("block_y", 4), 1)
         assert {launch[2] for launch in launches} == {block}, options
         assert launches[0][1][2] == options.get("slab", model.shape[0]), options
+        launches_per_step = 1 if options.get("join_probes") else len(model.probes)
+        assert solver.probe_launches() == launches_per_step * steps[-1], options
         for name in FIELDS:
             np.testing.assert_array_equal(solver.field(name), plain.field(name), str(options))
         for name in model.probes:
             np.testing.assert_array_equal(solver.probe(name), plain.probe(name), str(options))
+
+
+@pytest.mark.cuda
+def test_joined_probes(gpu):
+    """Their memory, and that a model without probes does not launch a kernel for nothing."""
+    model = fdtd_cases.busy_model()
+    plain, joined = (CompiledFdtd(model, "cuda", join_probes=join) for join in (False, True))
+    for count in (3, 2):
+        plain.run(count)
+        joined.run(count)
+        expected = plain.device_bytes()
+        expected["probes"] *= 2  # 4 more bytes per point, for the number of its field
+        assert joined.device_bytes() == expected
+    model.probes.clear()
+    without = CompiledFdtd(model, "cuda", join_probes=True)
+    without.run(5)
+    assert without.probe_launches() == 0
+    np.testing.assert_array_equal(without.field("Ez"), plain.field("Ez"))
 
 
 def test_options_that_make_no_sense_are_refused(cuda_module):

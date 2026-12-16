@@ -66,6 +66,8 @@ struct CudaOptions {
     // Update h and then E on this many planes along x at a time, so that the kernel for E can find its
     // inputs in the cache. 0 means all planes at once.
     int slab = 0;
+    // Record all probes with one launch per time step instead of one launch per probe.
+    bool join_probes = false;
 };
 
 // One launch of the kernel for h and then of the one for E, on some planes along x.
@@ -90,9 +92,12 @@ public:
     virtual std::vector<Real> samples(int probe) const = 0;
     // Counted from the lengths of the arrays, in the memory of the CPU or the GPU.
     virtual DeviceBytes device_bytes() const = 0;
-    // What the solver launches in every step, so that a test or a benchmark can check that it got the
-    // options it asked for. Their results are the same. The CPU solver has no launches.
+    // What the solver launches in every step to update the fields, so that a test or a benchmark can
+    // check that it got the options it asked for. Their results are the same. The CPU solver has no
+    // launches.
     virtual std::vector<Launch> launches() const { return {}; }
+    // How many launches recorded the probes during the last run, for the same reason.
+    virtual std::size_t probe_launches() const { return 0; }
 };
 
 // The solver copies what it needs, so one problem can be used for several solvers. Real is float or

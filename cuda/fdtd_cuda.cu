@@ -1,5 +1,5 @@
 // FDTD on the GPU. This is the plain version: one kernel per field update, one thread per grid point.
-// CudaOptions only choose how the threads are grouped and in which order the planes are updated.
+// CudaOptions only choose how the work is split into launches and blocks.
 #include <algorithm>
 #include <stdexcept>
 
@@ -16,6 +16,24 @@ int blocks(int points, int per_block) {
 }
 
 dim3 to_dim3(const std::array<int, 3>& n) { return dim3(n[0], n[1], n[2]); }
+
+// The points of all probes, one probe after the other.
+struct JoinedPoints {
+    std::vector<int> field;  // of each point
+    std::vector<int> index;
+    std::vector<std::size_t> first;  // the first point of each probe, then the number of all points
+};
+
+JoinedPoints join(const std::vector<Probe>& probes) {
+    JoinedPoints points;
+    for (const Probe& probe : probes) {
+        points.first.push_back(points.index.size());
+        points.index.insert(points.index.end(), probe.index.begin(), probe.index.end());
+        points.field.resize(points.index.size(), probe.field);
+    }
+    points.first.push_back(points.index.size());
+    return points;
+}
 
 }  // namespace
 
@@ -59,18 +77,38 @@ __global__ void record_kernel(const Real* field, const int* index, int count, Re
     }
 }
 
+// Pointers to E and h, numbered as in Probe.
+template <typename Real>
+struct FieldPointers {
+    const Real* numbered[6];
+};
+
+// Does the same for points of different fields: field[p] is the number of the field of point p.
+template <typename Real>
+__global__ void record_joined_kernel(FieldPointers<Real> fields, const int* field, const int* index,
+                                     int count, Real* samples) {
+    const int p = blockIdx.x * blockDim.x + threadIdx.x;
+    if (p < count) {
+        samples[p] = fields.numbered[field[p]][index[p]];
+    }
+}
+
 namespace {
 
 template <typename Real>
 class CudaFdtd : public Fdtd<Real> {
 public:
-    CudaFdtd(const Problem<Real>& problem, const std::vector<Launch>& launches)
+    CudaFdtd(const Problem<Real>& problem, const std::vector<Launch>& launches, bool join_probes)
         : storage_(problem), launches_(launches) {
         for (const PointSource<Real>& s : problem.sources) {
             sources_.push_back(std::make_unique<DeviceSource>(s));
         }
-        for (const Probe& p : problem.probes) {
-            probes_.push_back(std::make_unique<DeviceProbe>(p));
+        if (join_probes && !problem.probes.empty()) {
+            joined_ = std::make_unique<JoinedProbes>(join(problem.probes));
+        } else {
+            for (const Probe& p : problem.probes) {
+                probes_.push_back(std::make_unique<DeviceProbe>(p));
+            }
         }
     }
 
@@ -79,11 +117,21 @@ public:
             const std::size_t count = probe->index.size() * static_cast<std::size_t>(steps);
             probe->samples = std::make_unique<DeviceArray<Real>>(count);
         }
+        if (joined_) {
+            const std::size_t count = joined_->index.size() * static_cast<std::size_t>(steps);
+            joined_->samples = std::make_unique<DeviceArray<Real>>(count);
+            joined_->downloaded.clear();
+        }
+        probe_launches_ = 0;
         // Launches only queue a kernel; the GPU runs them one after another, in this order.
         for (int s = 0; s < steps; ++s) {
             update_fields();
             apply_sources();
-            record_probes(s);
+            if (joined_) {
+                record_joined_probes(s);
+            } else {
+                record_probes(s);
+            }
             ++step_;
         }
         check(cudaDeviceSynchronize(), "running the FDTD kernels");
@@ -100,6 +148,9 @@ public:
     }
 
     std::vector<Real> samples(int probe) const override {
+        if (joined_) {
+            return joined_samples(probe);
+        }
         const auto& samples = probes_.at(probe)->samples;
         return samples ? download(samples->data(), samples->size()) : std::vector<Real>();
     }
@@ -115,10 +166,17 @@ public:
                 bytes.records += bytes_of(*probe->samples);
             }
         }
+        if (joined_) {
+            bytes.probes += bytes_of(joined_->field) + bytes_of(joined_->index);
+            if (joined_->samples) {
+                bytes.records += bytes_of(*joined_->samples);
+            }
+        }
         return bytes;
     }
 
     std::vector<Launch> launches() const override { return launches_; }
+    std::size_t probe_launches() const override { return probe_launches_; }
 
 private:
     struct DeviceSource {
@@ -134,6 +192,15 @@ private:
         int field;
         DeviceArray<int> index;
         std::unique_ptr<DeviceArray<Real>> samples;
+    };
+    struct JoinedProbes {
+        explicit JoinedProbes(const JoinedPoints& points)
+            : first(points.first), field(points.field), index(points.index) {}
+        std::vector<std::size_t> first;
+        DeviceArray<int> field;
+        DeviceArray<int> index;
+        std::unique_ptr<DeviceArray<Real>> samples;  // one row with all points per time step
+        std::vector<Real> downloaded;  // copy of the samples on the CPU, empty until it is needed
     };
 
     void update_fields() {
@@ -167,7 +234,37 @@ private:
             record_kernel<<<blocks(count, 128), 128>>>(
                 static_cast<const Real*>(storage_.field(p->field)), p->index.data(), count, row);
             check(cudaGetLastError(), "launching record_kernel");
+            ++probe_launches_;
         }
+    }
+
+    void record_joined_probes(int step_of_run) {
+        FieldPointers<Real> fields;
+        for (int number = 0; number < 6; ++number) {
+            fields.numbered[number] = storage_.field(number);
+        }
+        const int count = static_cast<int>(joined_->index.size());
+        Real* row = joined_->samples->data() + static_cast<std::size_t>(step_of_run) * count;
+        record_joined_kernel<<<blocks(count, 128), 128>>>(fields, joined_->field.data(),
+                                                          joined_->index.data(), count, row);
+        check(cudaGetLastError(), "launching record_joined_kernel");
+        ++probe_launches_;
+    }
+
+    // Picks the columns of one probe. Python asks for one probe after the other, so the samples are
+    // copied from the GPU only for the first one.
+    std::vector<Real> joined_samples(int probe) const {
+        const std::size_t begin = joined_->first.at(probe);
+        const std::size_t end = joined_->first.at(probe + 1);
+        std::vector<Real>& all = joined_->downloaded;
+        if (joined_->samples && all.empty()) {
+            all = download(joined_->samples->data(), joined_->samples->size());
+        }
+        std::vector<Real> values;
+        for (std::size_t row = 0; row < all.size(); row += joined_->index.size()) {
+            values.insert(values.end(), all.begin() + row + begin, all.begin() + row + end);
+        }
+        return values;
     }
 
     static std::vector<Real> download(const Real* data, std::size_t count) {
@@ -180,7 +277,9 @@ private:
     Storage<Real, DeviceArray> storage_;
     std::vector<Launch> launches_;
     std::vector<std::unique_ptr<DeviceSource>> sources_;
-    std::vector<std::unique_ptr<DeviceProbe>> probes_;
+    std::vector<std::unique_ptr<DeviceProbe>> probes_;  // empty if they are joined
+    std::unique_ptr<JoinedProbes> joined_;              // null if they are not
+    std::size_t probe_launches_ = 0;
     std::size_t step_ = 0;
 };
 
@@ -212,7 +311,8 @@ std::vector<Launch> make_launches(const std::array<int, 3>& size, const CudaOpti
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cuda_fdtd(const Problem<Real>& problem,
                                            const CudaOptions& options) {
-    return std::make_unique<CudaFdtd<Real>>(problem, make_launches(problem.size, options));
+    return std::make_unique<CudaFdtd<Real>>(problem, make_launches(problem.size, options),
+                                            options.join_probes);
 }
 template std::unique_ptr<Fdtd<float>> make_cuda_fdtd(const Problem<float>&, const CudaOptions&);
 template std::unique_ptr<Fdtd<double>> make_cuda_fdtd(const Problem<double>&, const CudaOptions&);

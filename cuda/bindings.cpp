@@ -72,6 +72,7 @@ void bind_fdtd(py::module_& m, const std::string& suffix) {
                  return py::array_t<Real>(values.size(), values.data());
              })
         .def("launches", &Fdtd<Real>::launches)
+        .def("probe_launches", &Fdtd<Real>::probe_launches)
         .def("device_bytes", [](const Fdtd<Real>& f) {
             const pcbfield::DeviceBytes bytes = f.device_bytes();
             py::dict result;
@@ -140,7 +141,8 @@ PYBIND11_MODULE(_cuda, m) {
         .def(py::init<>())
         .def_readwrite("block_z", &pcbfield::CudaOptions::block_z)
         .def_readwrite("block_y", &pcbfield::CudaOptions::block_y)
-        .def_readwrite("slab", &pcbfield::CudaOptions::slab);
+        .def_readwrite("slab", &pcbfield::CudaOptions::slab)
+        .def_readwrite("join_probes", &pcbfield::CudaOptions::join_probes);
     py::class_<pcbfield::Launch>(m, "Launch", "See cuda/fdtd.h.")
         .def_readonly("first", &pcbfield::Launch::first)
         .def_readonly("grid", &pcbfield::Launch::grid)

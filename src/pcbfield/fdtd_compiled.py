@@ -97,5 +97,12 @@ class CompiledFdtd:
         return self.solver.device_bytes()
 
     def launches(self):
-        """The kernel launches of one time step, see Launch in cuda/fdtd.h. None on the CPU."""
+        """The launches that update the fields in one time step, see Launch in cuda/fdtd.h.
+
+        None on the CPU.
+        """
         return self.solver.launches()
+
+    def probe_launches(self):
+        """How many kernel launches recorded the probes during the last run. None on the CPU."""
+        return self.solver.probe_launches()
