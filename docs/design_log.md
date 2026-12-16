@@ -2720,3 +2720,33 @@ profile and the first four changes; then the new kernels and their combination; 
 curves and both vias from the model to S. Only the last session feeds the main table of the README, and only the
 first two the verdicts on single changes. A ratio is never formed across sessions, because two sessions can run on
 different machines. All data go to `results/phase5/`.
+
+### D-037: what `bench_fdtd.py` does where D-036 leaves a choice (2026-12-16)
+
+`scripts/bench_fdtd.py` does all timing of Phase 5. It replaces `bench_line.py`, whose last version is in commit
+0a2f694. These choices were made before any measurement on a GPU.
+
+- **The sources of the via stop after 50 steps,** before the first timed run. In a real run the pulse lasts 2634 of
+  the 14000 steps at 80 µm and 7125 of the 32000 steps at 20 µm, and the two sources cost two launches per step for
+  as long. In a pair the plain solver is older than the variant, because it has already been compared with others.
+  It would pass the end of the pulse first and then launch fewer kernels than the variant it is compared with. With
+  all probes in one launch, that is three launches per step against five. So the times are those of the steps after
+  the pulse, which are about four fifths of a real run.
+- **N is chosen per case and precision,** again from the plain solver and the same for all variants. The steps that
+  find it are not timed results.
+- **A timed run includes fetching the probe records,** since a user waits for them too. That is 60 copies per run
+  for the plain via and one copy with all probes joined.
+- **Untimed steps come right before every timed run,** a tenth of N. `nvidia-smi` is asked for the state of the GPU
+  between two runs, and the GPU has nothing to do meanwhile. For the same reason the clocks in a row are those of a
+  GPU that is waiting, read before the untimed steps and after the timed run, and not those under load.
+- **T33 also compares the probe records,** not only the fields. A change of how probes are recorded cannot change
+  the fields, so the fields alone would always pass.
+- **The boxes** have cells of 1 mm, with eps_r = 4.2 in the lower half. `rows` has electric walls and no layers,
+  so that only the length of the rows differs.
+- **The second half of T34,** plain at the end of a session over plain at its start, compares two processes: the
+  stage `steady` runs first and last, and finds the first result in `throughput.csv`.
+- **The memory on the host** is the peak of a process that makes one model and one solver, less what the process
+  held before the model. It includes the arrays in double from which the solver is made, also for a solver in single.
+- **What a solver launched** is in every row, as the solver itself reports it, so that a row shows which variant it
+  belongs to. The C++ solver has no launch options. In a rehearsal on the CPU plain runs in place of every variant,
+  and the rows say so.

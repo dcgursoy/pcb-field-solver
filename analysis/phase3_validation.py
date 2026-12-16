@@ -94,7 +94,7 @@ class TimedSolver:
     def __init__(self, model, dtype):
         self.solver = CompiledFdtd(model, "cpu", dtype)
         self.cells = model.cells
-        self.points = int(np.prod(model.shape))  # what bench_line.py counts per Mcell
+        self.points = int(np.prod(model.shape))  # what a Mcell counts
         self.seconds, self.steps = 0.0, 0
 
     def run(self, steps):
