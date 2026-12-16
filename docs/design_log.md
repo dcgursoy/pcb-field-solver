@@ -2477,3 +2477,246 @@ What this does and does not change:
   frequency of the README's table.
 - B-020 is closed as an accepted miss, not as fixed. Until a finer grid is run, the error of the 20 µm grid is
   estimated and not measured.
+
+## Phase 5: performance
+
+### D-036: how speed is measured, what is expected, and the limits of T30 to T35, fixed before any measurement (2026-12-16)
+
+Phase 5 measures throughput, speedup and memory of the three solvers against grid size, finds out with hardware
+counters what limits the plain CUDA kernels (D-010), and then tries one optimization at a time. This entry fixes
+the method, the predictions and the limits. No speed of the CUDA solver has been measured when it is written.
+
+Not part of Phase 5: new physics, another grid for T28, several GPUs, a hand-vectorized CPU solver. The published
+results of Phases 3 and 4 stay those of the double precision C++ runs.
+
+**What the numbers below are:**
+- *Counted* numbers follow from the code of the plain kernels, by the rule given next to them.
+- *Trials, not kept in the repo*, are scratch runs on the laptop, without a GPU. They were used to choose the cases
+  and the limits and are not results.
+- *Predictions* are marked as such. They are there to be refuted, and no table of results may quote them.
+
+A *point* is a grid point: all six field components, one full time step. This is what the Mcell/s of Phases 3 and 4
+count. Phase 5 writes it as Mpt/s.
+
+**Counted: bytes per point.** The kernel for h reads three E and three h and writes three h, nine values. The
+kernel for E reads three h, three E, three ca and three cb and writes three E, fifteen values. Values of
+neighboring points belong to those points and cost nothing if a cache still holds them. A psi value in an absorbing
+layer is read and written once per step.
+
+| | Single | Double |
+|---|---|---|
+| kernel for h | 36 B | 72 B |
+| kernel for E | 60 B | 120 B |
+| both | **96 B** | **192 B** |
+| each psi value | 8 B | 16 B |
+
+The bandwidth of the memory divided by these bytes is an upper limit for the throughput. The figures will show it.
+
+**Trials, not kept in the repo:**
+
+| Trial, not kept in the repo | What follows |
+|---|---|
+| The via with return vias has 731320 points at 80 µm and 3031950 at 20 µm. Both have 60 probes, with 180 and 380 points together, and two sources. So a step launches 2 update kernels, 60 probe kernels and, during the pulse, 2 source kernels | A box without probes would hide the cost of the launches. Boxes and real cases are both measured |
+| The via has 1.16 psi values per point at 20 µm and 2.21 at 80 µm, and 4 different pairs (ca, cb) in single and 11 in double at either size | The bytes of the via, and the material table below |
+| Compiled with `--fmad=false`, the PTX of `fdtd_cuda.cu` has no fused multiply-add and every floating point operation in it is rounded by itself. By default it has 32 fused ones | The GPU then does the operations of NumPy, so the results should be identical (T31) |
+| A C++ solver built with fused multiply-adds, as a stand-in for the GPU's rounding, differed after 200 steps from the normal one by at most 1.0e-5 in single and 1.7e-14 in double, on boxes of 64, 128 and 160 points per edge. On a box of 64 the difference in single was 6.7e-5 after 1000 steps and 1.8e-4 after 5000 | Fields are compared after 200 steps, not at the end of a long timed run |
+| Model and C++ solver took at most 120 B of host memory per point in single and 193 B in double, up to 256³; 218 B in double with noise and six fields held at once | 320³ points is the largest box, about 7 GB of host memory in double (calculated) |
+| The same C++ build reached medians of 160, 64 and 58 to 66 Mpt/s in three trials, all on AC, with other programs running at least part of the time. Windows reported 28 to 54 % load when nothing of this project ran in WSL | AC power is not enough. The laptop has to be idle, and Windows has to be asked |
+
+**Cases:**
+
+| Name | Grid points | For |
+|---|---|---|
+| `box-cpml` | 64³, 128³, 192³, 256³, 320³, absorbing layers of 10 cells on all faces | throughput and memory against size |
+| `box-pec` | 64³, 128³, 256³, electric walls | the layers fill 68 % of a 64³ box and 22 % of a 256³ box; without them only the size changes |
+| `rows` | 128 x 128 x 255, 256 and 257 | alignment of the rows |
+| `via80`, `via20` | the via with return vias on cells of 80 and 20 µm (D-033, D-035) | real cases, each with and without its 60 probes |
+
+| Solver | Grids | Machine |
+|---|---|---|
+| NumPy | 64³, 128³ | laptop, Colab's CPU |
+| C++, 1 thread and all threads | `box-cpml` up to 256³ (on Colab 128³), `via80` | laptop, Colab's CPU |
+| CUDA, plain kernels and the final ones | all | Colab, Tesla T4 |
+| CUDA, one change against plain | `box-cpml` 256³, `via20` and the case the change is about | Colab, Tesla T4 |
+
+**How one number is made:**
+
+1. The model is built once and converted once per precision. All solvers of a case get the same arrays and start
+   from the same noise.
+2. 200 steps, then the fields are compared with those of the plain kernels (T33). A variant that fails is not
+   timed. Then 50 steps that are not timed, because reading the fields back lets the GPU go idle.
+3. `run(N)` is timed with `time.perf_counter`. It ends with `cudaDeviceSynchronize`, so the clock measures the
+   kernels and not only their launches. N is chosen once per case from the plain kernels, for about 1 s on the GPU
+   and 2 s on a CPU, and is the same for all variants of the case.
+4. The median of five runs is reported, with the smallest and the largest. Never the best run alone.
+
+**A change is measured as a pair.** The plain solver and one variant exist at the same time. Five rounds run both,
+and the order is swapped from round to round. The ratio of a round is t(plain) / t(variant), and the result is the
+median of the five. One pair per case is plain against a second plain solver: the range of its five ratios is the
+*noise band*. The two runs of a ratio are next to each other in time, so a GPU that slowly gets warmer affects
+both.
+
+**Verdict on a change:**
+
+| Verdict | Median ratio | The five ratios |
+|---|---|---|
+| helped | at least 1.03 | all above the noise band |
+| hurt | at most 0.97 | all below the noise band |
+| no measurable effect | everything else | |
+
+**What stays in the code.** A change stays if it gains at least 10 % on `via80`, `via20` (both with their probes)
+or `box-cpml` 256³, in single or double, and loses no more than 3 % on any of them. A change of more than about 30
+extra lines needs 15 %. The gain that counts is the one in the final combination of changes: the time of the
+combination without this change over the time of the combination. One exception is made in advance. The material
+table also stays if the speed is only unchanged, because in single it takes 27 B per point for fields and
+coefficients in place of 48, 44 % less (counted).
+
+**Recorded with each run:** commit, session, machine, precision, case, points, variant, N, round, order and
+seconds; on the GPU also the clocks, temperature, power and reasons for throttling before and after, and the ECC
+mode; on a CPU the model, threads, power source and load. Each row is written to the file at once.
+
+**Speedup** compares equal precision, grid, equations and starting fields, and names both machines. The T4 is
+compared with the laptop (Intel Core Ultra 7 258V, 8 threads) and with the CPU of the same Colab machine. NumPy is
+a row of its own. The C++ solver is called what it is: plain multithreaded C++, one point at a time, not
+hand-vectorized. A vectorized CPU code would narrow the gap, and the README has to say so.
+
+**A trial of compiler flags for the C++ solver:** `-march=x86-64-v3 -ffp-contract=off`, on the idle laptop. The
+flags are adopted for all CPU numbers if they gain at least 20 % on both `box-cpml` 128³ and `via80`, and the
+solver stays identical to NumPy.
+
+**The laptop has to be idle.** The benchmark refuses to write CPU results unless the laptop is on AC, the
+one-minute load in WSL is below 0.5, and Windows reports less than 10 % load in three samples. It records the power
+plan. The first case is repeated at the end. If it moved by more than 10 %, the results are marked "machine not
+steady" and the whole run is repeated once.
+
+**Memory** is given three ways: *counted*, the bytes of all arrays on the GPU; *measured*, `cudaMemGetInfo` before
+and after the solver is made; and on the host the peak memory of a process of its own. The table gives bytes per
+point and the largest grid that ran. A grid that would only fit by calculation is labelled so.
+
+**Profiling.** Nsight Compute explains, the clock measures. By default `ncu` holds the GPU at its base clock and
+empties the caches before each kernel (`ncu --help`), so no time or speed in a table comes from it. It is run with
+`--clock-control none`.
+
+- **Calibration first.** In V-002 the counter of written bytes was 10.7 % above what the kernel wrote, and 10.6 %
+  in the run of V-007 (`results/phase2/colab_t4/profiler.txt`). V-002 asks for the cause before the counter is
+  used; traffic for error correction (ECC) is a candidate. A new kernel, a[i] = b[i] + s c[i] on three arrays of
+  256 MiB (a "triad"), moves a known number of bytes. Read over written bytes must be 2 within 5 %, and counted
+  over known bytes at most 1.15. Otherwise bytes are only compared between variants, not with the 96 and 192 above.
+- **The bandwidth.** The triad, timed with the clock, gives the bandwidth that a simple kernel reaches. So far
+  there is only the kernel of that same profiler run: 67108864 bytes in 288.7 µs, 232 GB/s, for writes only and
+  under the profiler.
+- **Plain kernels.** `box-cpml` 256³ and `via20` in both precisions: limits, memory traffic, what the threads wait
+  for, instructions, occupancy. `box-cpml` 192³, 256³ and 320³: bytes read and written, and cache hit rates.
+- **Reuse between launches.** What one kernel leaves in the cache for the next is invisible when the caches are
+  emptied before each kernel, and it is all that updates in slabs (below) can save. So for the plain kernels and the
+  slabs, the bytes read and written on `box-cpml` 192³ are also collected with `--replay-mode application
+  --cache-control none` and summed over all kernels of a step. `ncu` then runs the whole program again for each
+  group of counters, which is slow, so this is done for one case and these two counters only.
+
+*Prediction: what limits the plain kernels.* In single it is the memory. This counts as confirmed if the plain
+kernels reach at least 50 % of the bandwidth of the triad divided by the bytes per point. Below that the prediction
+is wrong, and the list of changes is reconsidered before any new kernel is written. In double the 64-bit units of
+the T4 may limit as well. The recorded clock and the use of these units decide.
+
+*Prediction: the neighbors along x.* They are one plane of the grid away in memory. They cost nothing only while
+one plane of all arrays that a kernel uses fits in the 4 MiB L2 cache: six arrays for h, twelve for E. Counted,
+without psi:
+
+| One plane of all arrays | 192² | 256² | 320² |
+|---|---|---|---|
+| E, single | 1.7 MiB | 3.0 MiB | **4.7 MiB** |
+| E, double | 3.4 MiB | **6.0 MiB** | **9.4 MiB** |
+| h, single | 0.8 MiB | 1.5 MiB | 2.3 MiB |
+| h, double | 1.7 MiB | 3.0 MiB | **4.7 MiB** |
+
+A kernel whose plane does not fit (bold) reads two values per point once more. So the bytes per point, less those
+of psi, should go up by 8 B in single from 256³ to 320³, and by 16 B in double from 192³ to 256³ and again to 320³.
+With both kernels affected that is 17 % of 96 or 192 B. It is also the most that a scheme which walks along x could
+save on these boxes, so none is written.
+
+**The changes and what is expected of them.** Each change is an option of the CUDA solver and is compared alone
+with the plain kernels, whose behavior stays the default. The one exception is the build without fused
+multiply-adds. All expectations in this table are predictions, and "bound" is the ratio of the counted bytes: the
+gain if the memory alone limits both.
+
+| Change | Prediction | Refuted if |
+|---|---|---|
+| **One launch for all probes** in place of 60 | the largest gain on `via80`, nothing on boxes | `via80` gains less than 10 % in single |
+| **Memory coalescing.** The 32 threads of a warp are already neighbors along z, which is contiguous in memory. Blocks of 64 x 4 and 128 x 1 points (z, y) against today's 32 x 4; a block of 1 x 128, wrong on purpose, to show what the layout is worth; rows of 255, 256 and 257 points. Single only | other blocks along z and unpadded rows matter by less than 5 % | 1 x 128 takes less than 1.5 times as long, or rows of 256 are more than 5 % faster per point than both others |
+| **Fused updates in slabs:** h, then E, on 1, 2, 4 or 16 planes at a time, so that E finds its inputs in the cache. `box-cpml` 192³ and `via20` | up to 24 of 96 B saved in single, but more launches: little or no gain in time | the bytes per step, with the caches kept between launches, do not fall for any slab |
+| **No fused multiply-adds** (`--fmad=false`). Two builds do not fit in one process, so four processes run on, off, off, on; the two "on" must agree within 3 %. `box-cpml` 192³ and `via20` | memory limits, so it loses less than 3 % | a case loses 3 % or more |
+| **Material table:** one byte per E component and a small table in place of ca and cb | 75 B in place of 96, 147 in place of 192: bound 1.28 and 1.31, on `via20` 1.25 and 1.27 | `via20` gains less than 10 % in both precisions, or its bytes fall by less than 15 % |
+| **Shared memory:** the kernel for h copies E of its block, 32 x 8 points and one more row and column, and takes the differences along y and z there. Compared with the plain kernel on blocks of 32 x 8 | no gain: the repeated reads already hit the L1 cache, and the bytes from memory stay the same | it helped, by the verdict above. Then the kernel for E gets the same |
+| **Mixed precision:** fields in double, ca and cb in single. Compared with plain in double | 168 B in place of 192, bound 1.14, on `via20` 1.13: less than the table, which loses no accuracy | it beats the table on `via20` |
+| **Single against double**, from the curves of the plain kernels | where memory limits both, the ratio of the bytes per point: on `box-cpml` 2.0 up to 192³ and, if the prediction for the neighbors along x holds, 2.15 at 256³ and 320³ (counted, with psi). Down to 1.8 where a fixed cost per launch adds to both | well above the ratio of the bytes: then the 64-bit units limit double |
+
+The first four need no new update kernel and come first, with the profile of the plain kernels.
+
+- **If leaving out fused multiply-adds costs less than 3 % everywhere** and T31 passes, it becomes the only build.
+  The CUDA solver is then identical to NumPy, and every later variant except mixed precision is held to a limit of
+  0.
+- **Why slabs are correct.** For planes a to b - 1 the kernel for h needs the old E on planes a to b. Only planes
+  below a have their new E. The kernel for E needs the new h on planes a - 1 to b - 1, and all of them are done. A
+  psi value belongs to one point. Sources and probes act after the last slab. So every operation gets the same
+  operands as before, and the results must be identical.
+- **The other mix,** fields in single and arithmetic in double, saves no bytes and keeps the rounding of what is
+  stored. It is not built.
+
+Three more changes are written only if the first measurements ask for them. If not, the log says why.
+
+| Change | Written only if |
+|---|---|
+| rows padded to a multiple of 32 points | rows of 256 are more than 5 % faster per point than rows of 255 and 257 |
+| h and E of a point in one kernel, out of place | plain in single reaches at least 50 % of the bandwidth limit, and slabs lower the bytes from memory by at least 10 %, with the caches kept between launches |
+| a kernel of its own for the points outside the layers | `box-cpml` 128³ is slower than `box-pec` 128³ by more than 15 % beyond what its extra bytes explain |
+
+The single kernel for h and E would need a second copy of E, h and the psi of E, and would compute six values of h
+per point again: 75 operations in place of 39 (counted, a fused multiply-add as one). It would be the hardest to
+explain, so it needs the strongest reason.
+
+After the measurements the options that lost are deleted. The log names the last commit that has them. At most one
+kernel for h and one for E remain next to the plain ones, which stay as the baseline.
+
+**Tests and limits.** A missed limit is reported, not widened.
+
+| Test | What | Limit |
+|---|---|---|
+| T30a | every CUDA variant against NumPy on `busy_model`, the four sets of boundaries of V-007, both precisions, 1000 steps in two runs, all fields and probes | 1e-4 single, 1e-12 double, as in Phase 2 |
+| T30b | the same cases: changes that only move launches or data (probes, blocks, slabs, padding) against the plain kernels | identical |
+| T30c | the same cases: mixed precision against NumPy in double | 1e-4 |
+| T31 | the build without fused multiply-adds, plain and every variant except mixed, against NumPy on the cases of T30 | identical, both precisions |
+| T32 | S of `via80` on CUDA, both ports, 0.25 to 20 GHz: largest \|change\| of an entry against the published S of the C++ solver in double (`results/phase4/via_frequencies.csv`, the columns ending in `_80.0um`) | double 1e-8 and the same 14000 steps; single 3e-4 |
+| T32b | the same for `via20` in double (`via_converge_return_frequencies.csv`) | 1e-8 and the same 32000 steps |
+| T33 | in every benchmark: fields after 200 steps against the plain kernels | 2e-5 single, 5e-14 double, 2e-5 mixed; identical for the changes of T30b, and for all but mixed if the build without fused multiply-adds is chosen |
+| T34 | the timing itself, plain kernels, 256³: time of 2N steps over N steps; plain at the end of a session over plain at its start | 2 within 3 %; 1 within 5 % |
+| T35 | memory of the GPU, measured against counted, 256³ | 2 % |
+
+Differences of fields are the largest of any value, relative to the largest field value, as in V-007. If T34 fails,
+the speeds of that session are not published. If T31 fails where T30 passes, the cause is found and logged before
+any speed is published.
+
+**Why correct code can meet these limits, and wrong code should not:**
+- **T30a:** the plain kernels reached 2.2e-5 and 3.6e-14 on the T4 after 1000 steps (V-007).
+- **T30c:** rounding ca and cb to single changed the result of the NumPy solver in double by 5e-6 to 1.8e-5 in
+  these four cases (trial, not kept in the repo). A limit of 1e-6 would fail correct code.
+- **T31** does not pass by accident: with fused multiply-adds the same comparison is not zero (V-007).
+- **T32:** the C++ solver in single took the same 14000 steps as in double and changed S by at most 7.3e-5, at 0.25
+  GHz (trial, not kept in the repo). 3e-4 is the limit of T2 for single precision. In double, a repeated run
+  differs from the published file by at most 6.8e-10, the rounding of the file (D-035), and the rounding of the GPU
+  in double is smaller than that of single by a factor of about 5e8.
+- **T33:** the differences after 200 steps in the table of trials, 1.0e-5 and 1.7e-14, with a factor of 2 to 3. For
+  mixed precision, the trial under T30c stayed below 2e-5 even after 1000 steps.
+- **T34:** the first ratio falls below 2 if a fixed cost is in the time.
+- **T35:** the limit leaves little room in single. If the driver hands out memory in pieces of 2 MiB, which is an
+  assumption, the twelve psi arrays of 5 MiB each take 6 MiB, the small tables share one more piece, and the total is
+  1.7 % above the 828 MiB counted.
+
+`via20` in single is reported, not tested. On cells of 80 µm its probes fell to 7.7e-7 of their peak (trial, not
+kept in the repo), just below the 1e-6 at which a run ends (B-019). On a finer grid, rounding may keep them above
+it. If the run then stops at its cap on steps, the README says so.
+
+**Where the numbers will come from.** The GPU runs are three sessions on Colab: the plain kernels with their
+profile and the first four changes; then the new kernels and their combination; then the final code again, all
+curves and both vias from the model to S. Only the last session feeds the main table of the README, and only the
+first two the verdicts on single changes. A ratio is never formed across sessions, because two sessions can run on
+different machines. All data go to `results/phase5/`.

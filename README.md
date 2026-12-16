@@ -12,7 +12,7 @@ ports, frequency-dependent impedance and S-parameters, checked against exact ref
 openEMS; all Phase 3 tests (T1 to T14) pass. Phase 4 adds crosstalk between two traces and a via with and
 without return vias. Of its tests (T15 to T29), T28 fails: the via still changes too much between the two
 finest grids of the test, also on a second, finer set of grids. The via's results are therefore given with an
-estimated uncertainty, and Phase 4 is closed with that failure on record. Phase 5, performance, is next.
+estimated uncertainty, and Phase 4 is closed with that failure on record. Phase 5, performance, is in progress.
 
 | Phase | Content | State |
 |---|---|---|
@@ -21,7 +21,7 @@ estimated uncertainty, and Phase 4 is closed with that failure on record. Phase 
 | 2 | 3D FDTD core in NumPy and CUDA | done |
 | 3 | Ports, S-parameters, comparison with openEMS | done |
 | 4 | Crosstalk and vias | done, except that test T28 fails (below) |
-| 5 | Performance | not started |
+| 5 | Performance | in progress |
 | 6 | Results and figures | not started |
 
 ## Motivation
