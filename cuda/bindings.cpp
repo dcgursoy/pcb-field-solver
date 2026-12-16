@@ -136,6 +136,20 @@ PYBIND11_MODULE(_cuda, m) {
     m.def("write_past_the_end", &pcbfield::write_past_the_end,
           "Make a memory error on purpose, to check that compute-sanitizer finds it.");
 
+    py::class_<pcbfield::Triad>(m, "Triad", "See cuda/smoke.h.")
+        .def("run", &pcbfield::Triad::run, py::call_guard<py::gil_scoped_release>())
+        .def("values", [](const pcbfield::Triad& triad) {
+            const std::vector<float> values = triad.values();
+            return py::array_t<float>(values.size(), values.data());
+        });
+    m.def(
+        "make_triad",
+        [](const Array<float>& b, const Array<float>& c, float s) {
+            return pcbfield::make_triad(to_vector(b), to_vector(c), s);
+        },
+        py::arg("b"), py::arg("c"), py::arg("s"),
+        "Put b and c on the GPU for the kernel a[i] = b[i] + s * c[i].");
+
     m.def("free_device_bytes", &pcbfield::free_device_bytes,
           "Memory of GPU 0 that nobody has allocated.");
 

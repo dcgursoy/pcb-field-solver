@@ -1,4 +1,4 @@
-"""Phase 0 smoke test: the CUDA code compiles, loads, launches kernels and returns data."""
+"""Smoke test: the CUDA code compiles, loads, launches kernels and returns data. And the triad."""
 
 import os
 
@@ -36,6 +36,12 @@ def test_fill_index_rejects_an_empty_array(cuda_module, n):
         cuda_module.fill_index(n)
 
 
+@pytest.mark.parametrize("sizes", [(0, 0), (4, 3), (3, 4)])
+def test_triad_rejects_empty_and_unequal_arrays(cuda_module, sizes):
+    with pytest.raises(ValueError, match="same length"):
+        cuda_module.make_triad(np.ones(sizes[0]), np.ones(sizes[1]), 0.5)
+
+
 @pytest.mark.cuda
 def test_empty_kernel_runs(gpu):
     gpu.run_empty_kernel()
@@ -47,6 +53,25 @@ def test_kernel_writes_every_element(gpu, n):
     result = gpu.fill_index(n)
     assert result.dtype == np.int32
     np.testing.assert_array_equal(result, np.arange(n, dtype=np.int32))
+
+
+@pytest.mark.cuda
+@pytest.mark.parametrize("n", [1, 255, 256, 257, 1_000_003])  # around the block size of 256
+def test_triad_values_after_one_and_three_launches(gpu, n):
+    """A wrong number of launches would give a wrong bandwidth, so the values have to show it.
+
+    b and c are small integers and s is 1/2, so no operation rounds and the values are exact.
+    """
+    b = np.arange(n, dtype=np.float32) % 1000 + 1
+    expected = np.arange(n, dtype=np.float32) % 7 + 3  # the first c
+    triad = gpu.make_triad(b, expected, 0.5)
+    for launches in (1, 2):
+        triad.run(launches)
+        for _ in range(launches):
+            expected = b + 0.5 * expected
+        result = triad.values()
+        assert result.dtype == np.float32
+        np.testing.assert_array_equal(result, expected)
 
 
 @pytest.mark.cuda

@@ -1,9 +1,12 @@
 // Smoke test for the CUDA toolchain: the smallest calls that show a kernel can be launched and
-// that data comes back from the GPU. Plain C++, so the bindings do not need nvcc.
+// that data comes back from the GPU. Also the triad, a kernel for measuring the bandwidth of the
+// memory. Plain C++, so the bindings do not need nvcc.
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace pcbfield {
 
@@ -36,5 +39,24 @@ void fill_index(std::int32_t* host_out, int n);
 // Deliberately writes one element past the end of an array. Only for checking that compute-sanitizer
 // would find such a mistake in the other kernels; nothing else calls it.
 void write_past_the_end();
+
+// The kernel a[i] = b[i] + s * c[i] on arrays of n floats. Each launch has to read 8 n bytes and
+// write 4 n bytes, and computes almost nothing. So on arrays much larger than the caches its time
+// gives the bandwidth that a simple kernel reaches, and its known bytes show how far the counters
+// of the profiler can be trusted.
+class Triad {
+public:
+    virtual ~Triad() = default;
+    // Launches the kernel this many times and waits for the last one. After each launch a and c
+    // change places. The next one then reads the result as its c, so values() shows how often the
+    // kernel ran.
+    virtual void run(int launches) = 0;
+    // The result of the last launch, or the c it was made with if there was none.
+    virtual std::vector<float> values() const = 0;
+};
+
+// Copies b and c to the GPU. Throws std::invalid_argument if they are empty or differ in length.
+// For many launches s should lie between -1 and 1, or the values grow without limit.
+std::unique_ptr<Triad> make_triad(const std::vector<float>& b, const std::vector<float>& c, float s);
 
 }  // namespace pcbfield

@@ -1,5 +1,7 @@
 #include "smoke.h"
 
+#include <utility>
+
 #include "device.h"
 
 namespace pcbfield {
@@ -14,6 +16,52 @@ __global__ void fill_index_kernel(std::int32_t* out, unsigned n) {
 }
 
 __global__ void write_past_the_end_kernel(std::int32_t* out, int n) { out[n] = 1; }
+
+__global__ void triad_kernel(float* a, const float* b, const float* c, float s, unsigned n) {
+    const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        a[i] = b[i] + s * c[i];
+    }
+}
+
+namespace {
+
+class CudaTriad : public Triad {
+public:
+    CudaTriad(const std::vector<float>& b, const std::vector<float>& c, float s)
+        : a_(std::make_unique<DeviceArray<float>>(c.size())),
+          b_(b),
+          c_(std::make_unique<DeviceArray<float>>(c)),
+          s_(s) {}
+
+    void run(int launches) override {
+        const unsigned n = static_cast<unsigned>(b_.size());
+        const unsigned threads_per_block = 256;
+        const unsigned blocks = (n + threads_per_block - 1) / threads_per_block;  // rounded up
+        for (int launch = 0; launch < launches; ++launch) {
+            triad_kernel<<<blocks, threads_per_block>>>(a_->data(), b_.data(), c_->data(), s_, n);
+            check(cudaGetLastError(), "launching triad_kernel");
+            std::swap(a_, c_);  // swaps the pointers, copies nothing
+        }
+        check(cudaDeviceSynchronize(), "running triad_kernel");
+    }
+
+    std::vector<float> values() const override {
+        std::vector<float> result(c_->size());
+        check(cudaMemcpy(result.data(), c_->data(), result.size() * sizeof(float),
+                         cudaMemcpyDeviceToHost),
+              "copying from the GPU");
+        return result;
+    }
+
+private:
+    std::unique_ptr<DeviceArray<float>> a_;
+    DeviceArray<float> b_;
+    std::unique_ptr<DeviceArray<float>> c_;
+    float s_;
+};
+
+}  // namespace
 
 DeviceStatus device_status() {
     int count = 0;
@@ -66,6 +114,14 @@ void write_past_the_end() {
     write_past_the_end_kernel<<<1, 1>>>(device.data(), 100);
     check(cudaGetLastError(), "launching write_past_the_end_kernel");
     check(cudaDeviceSynchronize(), "running write_past_the_end_kernel");
+}
+
+std::unique_ptr<Triad> make_triad(const std::vector<float>& b, const std::vector<float>& c,
+                                  float s) {
+    if (b.empty() || b.size() != c.size()) {
+        throw std::invalid_argument("b and c must have the same length, at least 1");
+    }
+    return std::make_unique<CudaTriad>(b, c, s);
 }
 
 }  // namespace pcbfield
