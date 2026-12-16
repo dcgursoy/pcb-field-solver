@@ -30,6 +30,7 @@ cmake.build-type = "Release"
 # installed (design log, B-001).
 [tool.scikit-build.cmake.define]
 PCBFIELD_CUDA = { env = "PCBFIELD_CUDA", default = "OFF" }
+PCBFIELD_FMAD = { env = "PCBFIELD_FMAD", default = "ON" }
 
 # Without this, uv only rebuilds when pyproject.toml changes and would keep a stale CUDA module.
 [tool.uv]
@@ -38,6 +39,7 @@ cache-keys = [
     { file = "CMakeLists.txt" },
     { file = "cuda/*" },
     { env = "PCBFIELD_CUDA" },
+    { env = "PCBFIELD_FMAD" },
 ]
 
 [tool.pytest.ini_options]

@@ -1,5 +1,7 @@
 """Phase 0 smoke test: the CUDA code compiles, loads, launches kernels and returns data."""
 
+import os
+
 import numpy as np
 import pytest
 
@@ -8,6 +10,12 @@ def test_module_loads_and_reports_device_status(cuda_module):
     count, message = cuda_module.device_status()
     assert count >= 0
     assert (count > 0) == message.startswith("cudaSuccess")
+
+
+def test_kernels_were_compiled_as_the_environment_asks(cuda_module):
+    """The same variable steers the build. A reused build with the other setting must be noticed."""
+    wanted = os.environ.get("PCBFIELD_FMAD", "ON")
+    assert cuda_module.fused_multiply_adds == (wanted == "ON")
 
 
 def test_kernel_launch_without_a_gpu_raises(cuda_module):

@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(pcbfield LANGUAGES NONE)
 
 option(PCBFIELD_CUDA "Build the CUDA module (needs nvcc, but no GPU)" OFF)
+option(PCBFIELD_FMAD "Let nvcc fuse a multiplication and an addition into one operation" ON)
 if(NOT PCBFIELD_CUDA)
   message(STATUS "pcbfield: building without the CUDA module")
   return()
@@ -26,10 +27,16 @@ set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 add_library(pcbfield_kernels STATIC cuda/smoke.cu cuda/fdtd_cuda.cu)
 set_target_properties(pcbfield_kernels PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(pcbfield_kernels PRIVATE -Xcompiler=-Wall,-Wextra)
+# A fused multiply-add rounds once. Without it the GPU rounds after every operation, as NumPy does, so
+# the two should give identical numbers (design log, T31 in D-036).
+if(NOT PCBFIELD_FMAD)
+  target_compile_options(pcbfield_kernels PRIVATE --fmad=false)
+endif()
 
 find_package(OpenMP REQUIRED)
 find_package(pybind11 CONFIG REQUIRED)
 pybind11_add_module(_cuda cuda/bindings.cpp cuda/fdtd_cpu.cpp)
 target_compile_options(_cuda PRIVATE -Wall -Wextra)
+target_compile_definitions(_cuda PRIVATE PCBFIELD_FMAD=$<BOOL:${PCBFIELD_FMAD}>) # 0 or 1
 target_link_libraries(_cuda PRIVATE pcbfield_kernels OpenMP::OpenMP_CXX)
 install(TARGETS _cuda LIBRARY DESTINATION pcbfield)

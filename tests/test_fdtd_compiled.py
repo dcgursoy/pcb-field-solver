@@ -8,35 +8,13 @@ import numpy as np
 import pytest
 
 from pcbfield import fdtd_cases
+from pcbfield.fdtd_cases import BOUNDARIES, LAUNCH_OPTIONS
 from pcbfield.fdtd_compiled import CompiledFdtd, CompiledProblem
 from pcbfield.fdtd_numpy import FIELDS, NumpyFdtd
 
 # Allowed difference relative to the largest value, after 200 steps. The GPU rounds a multiplication
 # and an addition once where the CPU rounds twice, so the results cannot be identical.
 TOLERANCE = {np.float32: 2e-5, np.float64: 5e-14}
-
-BOUNDARIES = {
-    "cpml": "cpml",
-    "pec": "pec",
-    "pmc": "pmc",
-    "mixed": (("cpml", "pmc"), ("pec", "cpml"), ("pmc", "pec")),
-}
-
-# Options of the CUDA solver that do not change the results. The grid of busy_model
-# has 22 planes along x, so the last slab of 3, 4 or 16 is cut short, and slabs end inside layers.
-LAUNCH_OPTIONS = [
-    {"block_z": 64, "block_y": 4},
-    {"block_z": 128, "block_y": 1},
-    {"block_z": 1, "block_y": 128},
-    {"block_z": 32, "block_y": 8},
-    {"slab": 1},
-    {"slab": 2},
-    {"slab": 4},
-    {"slab": 16},
-    {"slab": 3, "block_z": 1, "block_y": 128},
-    {"join_probes": True},
-    {"join_probes": True, "slab": 4},
-]
 
 
 @pytest.fixture(params=["cpu", pytest.param("cuda", marks=pytest.mark.cuda)])
@@ -110,15 +88,8 @@ def test_launch_options_do_not_change_the_result(gpu, boundaries, dtype, steps):
     T30a for the plain version comes first. Otherwise kernels that do nothing would pass. And each
     solver has to say that it launches what was asked for. Otherwise one that ignores its options
     would pass, and a benchmark would compare the plain version with itself.
-
-    The probes of busy_model cover all six fields with 5 points each. The two added here have other
-    numbers of points, so that mixed up columns show. One shares points with the probe "Ez", the
-    other one needs two blocks of 128 threads.
     """
-    model = fdtd_cases.busy_model(BOUNDARIES[boundaries])
-    model.add_probe("shared points", "Ez", (slice(9, 12), 8, 9), weights=[1, 2, 4])
-    plane = np.arange(22 * 10).reshape(22, 10)
-    model.add_probe("plane", "Hy", (slice(None), slice(4, 14), 9), weights=plane)
+    model = fdtd_cases.busy_model_with_more_probes(BOUNDARIES[boundaries])
     problem = CompiledProblem(model, dtype)
 
     def run(solver):
