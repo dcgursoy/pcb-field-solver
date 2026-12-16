@@ -1,10 +1,10 @@
 """Cross-check of the via with openEMS: test T29 of the validation plan of Phase 4.
 
-The via of analysis/phase4_via.py on the middle grid of T28, 56.6 um, 0.25 to 20 GHz in steps of
-0.05 GHz. openEMS v0.37.0 runs the full width of the board in single precision, excited by its own
-MSLPort on the L1 line in one run and on the L6 line in the other. It records V and I at the planes
-of our ports, and transmission.fit_port and s_from_runs give S from its records as from ours (the
-strict evaluation of D-026; the case is that of design log D-034).
+The via of analysis/phase4_via.py on the middle grid of T28's first set, 56.6 um, 0.25 to 20 GHz in
+steps of 0.05 GHz. openEMS v0.37.0 runs the full width of the board in single precision, excited by
+its own MSLPort on the L1 line in one run and on the L6 line in the other. It records V and I at the
+planes of our ports, and transmission.fit_port and s_from_runs give S from its records as from ours
+(the strict evaluation of D-026; the case is that of design log D-034).
 
 openEMS's port drives the field under the trace only, not the line's mode, so its planes lie GAP
 from the source instead of the 1 mm of the production runs. The lines are longer by the difference;
@@ -45,7 +45,7 @@ from phase4_via import BAND, BOARD, CAP, G56, LINE, MM, at, gain, largest, recip
 from pcbfield import line3d, line_cases, openems_export, stackup, via3d
 from pcbfield.transmission import s_from_runs
 
-GRID = G56  # the middle grid of T28
+GRID = G56  # the middle grid of T28's first set
 GAP = 3 * MM  # from openEMS's source to the planes of set F (design log, D-034)
 # openEMS stops when its estimate of the energy in the grid is this fraction of its peak. The 1e-8
 # of Phase 3 took three times the steps on a small via, with records quiet long before (D-034).

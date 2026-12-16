@@ -11,7 +11,8 @@ validated in NumPy, and its CUDA version agrees with NumPy on a Tesla T4. Lines 
 ports, frequency-dependent impedance and S-parameters, checked against exact references and against
 openEMS; all Phase 3 tests (T1 to T14) pass. Phase 4 adds crosstalk between two traces and a via with and
 without return vias. Of its tests (T15 to T29), T28 fails: the via still changes too much between the two
-finest grids of the test. The via's results are therefore given with an estimated uncertainty.
+finest grids of the test, also on a second, finer set of grids. The via's results are therefore given with an
+estimated uncertainty.
 
 | Phase | Content | State |
 |---|---|---|
@@ -105,7 +106,7 @@ electric wall in the middle.
   model's own lines, with both reference planes at the axis of the via.
 - **TDR:** the step response of S11, converted to an impedance over time.
 
-The details are in the [design log](docs/design_log.md), D-029 to D-034.
+The details are in the [design log](docs/design_log.md), D-029 to D-035.
 
 ## Validation
 
@@ -260,15 +261,19 @@ GHz for the other via tests.
 | T24 | via, both cases, every grid | reciprocity | \|S12 - S21\| | 1e-3 | 6.62e-6 |
 | T25 | same | no gain | largest singular value of S, minus 1 | 1e-3 | 1.43e-4 |
 | T26 | same | planes 1.5 mm nearer to the via | S | 2e-3 | 1.94e-4 |
-| T27 | via with return vias, three grids | a perfect wire | S extrapolated to f = 0 | 5e-3 | 1.75e-4 |
-| T28 | via with return vias | cells of 40 µm against 56.6 µm | S | 1e-2 | **1.61e-2, fails** |
-| T28 | via without return vias | same | S | 1e-2 | **1.25e-2, fails** |
+| T27 | via with return vias, four grids | a perfect wire | S extrapolated to f = 0 | 5e-3 | 1.75e-4 |
+| T28, first grids | via with return vias | cells of 40 µm against 56.6 µm | S | 1e-2 | **1.61e-2, fails** |
+| T28, first grids | via without return vias | same | S | 1e-2 | **1.25e-2, fails** |
+| T28, second grids | via with return vias | cells of 20 µm against 40 µm | S | 1e-2 | **1.38e-2, fails** |
+| T28, second grids | via without return vias | same | S | 1e-2 | **1.02e-2, fails** |
 | T29 | via with return vias | openEMS, same mesh, our fit of its records | S | 5e-3 | 3.23e-5 |
 
-T28 fails in S11 at 20 GHz, in both cases. With return vias, runs that refined only the height (y), or only
-x and z, trace it to the cells between the trace and its plane, of which there are 2 at 56.6 µm and 4 at 40 µm
-([design log](docs/design_log.md), B-020). The limit was not changed. T23 first failed as well and passed with
-longer records (B-019).
+T28 fails in S11 at 20 GHz, in both cases and on both sets of grids. The first set was 80, 56.6 and 40 µm. Its
+last step adds cells between the trace and its plane (2 at 56.6 µm, 4 at 40 µm) but none in x and z at the
+copper, so it could not show convergence ([design log](docs/design_log.md), B-020). The second set, 80, 40 and 20
+µm, was chosen after that miss and before its runs, with the same limit. Its last step refines every direction
+at the copper, and it misses the limit as well (D-035, V-014). Up to 10 GHz the change from 40 to 20 µm is below
+7e-3 in both cases. T23 first failed too and passed with longer records (B-019).
 
 What these tests do not cover: no published reference was used for how the two modes of a microstrip pair
 change with frequency. openEMS gets the same boxes and the same mesh, so T29 confirms the
@@ -329,45 +334,51 @@ The model has no losses. Their effect on long lines was not computed.
 
 ## Results: a via with and without return vias
 
-A through via from the microstrip on L1 to the one on L6, from `analysis/phase4_via.py`, on cells of 40 µm.
+A through via from the microstrip on L1 to the one on L6, from `analysis/phase4_via.py`, on cells of 20 µm.
 The sizes are assumptions, not those of a board maker: a square barrel of 0.25 mm, pads of 0.50 mm on L1 and L6,
 openings of 0.80 mm in the planes L2, L4 and L5. "With return vias" adds two equal vias that join the planes,
 1.0 mm to either side.
 
-S is referred to the impedance of the model's own lines, 48.1 ohm at 1 GHz on this grid, and not to 50 ohm, in
+S is referred to the impedance of the model's own lines, 49.1 ohm at 1 GHz on this grid, and not to 50 ohm, in
 which the small reflections would have other values. Both reference planes are at the axis of the via. Port 1 is
 the line on L1, port 2 the one on L6. The power lost between the planes is 1 - |S11|² - |S21|², for a wave
 that comes in on L1.
 
-Because T28 fails, every value has an uncertainty u, estimated from the changes of S between grids (B-020).
-It is an estimate, not a bound, and it covers the grid only. The ranges in brackets are the
-value plus and minus u. "Below" means that the reflection is smaller than u, so that only an upper limit is known.
+Because T28 fails, every value has an uncertainty u: twice the change of S from cells of 40 µm to 20 µm, the
+error left if it shrinks in proportion to the cells. That rule was fixed before the runs (D-035). It is an
+estimate, not a bound, and it covers the grid only. With return vias the changes of S11 and S22 do not shrink in
+this way at any frequency, and between about 5 and 19 GHz they even grew from one step to the next. So for these
+two u may be too small in the whole table. Much of that comes from the impedance of the model's line, to which S
+is referred and which changes with the grid too (B-020). The ranges in brackets are the value plus and minus u.
+"Below" means that the reflection is smaller than u, so that only an upper limit is known.
 
 | Quantity | Return vias | 1 GHz | 5 GHz | 10 GHz | 20 GHz |
 |---|---|---|---|---|---|
-| \|S21\| in dB | with | -0.00 (-0.02 to 0.01) | -0.05 (-0.12 to 0.01) | -0.19 (-0.31 to -0.06) | -0.89 (-1.12 to -0.67) |
-| \|S21\| in dB | without | -0.21 (-0.23 to -0.18) | -0.95 (-1.03 to -0.86) | -1.68 (-1.83 to -1.54) | -3.06 (-3.30 to -2.84) |
-| \|S11\| in dB | with | below -51.0 | below -38.0 | below -31.8 | -27.9 (-35.5 to -23.9) |
-| \|S11\| in dB | without | -26.6 (-27.1 to -26.1) | -18.1 (-18.7 to -17.5) | -15.6 (-16.3 to -14.9) | -13.6 (-14.5 to -12.9) |
-| \|S22\| in dB | with | below -50.8 | -40.6 (-53.5 to -35.6) | -30.5 (-36.0 to -27.2) | -19.2 (-21.3 to -17.5) |
-| \|S22\| in dB | without | -26.6 (-27.1 to -26.1) | -17.9 (-18.5 to -17.3) | -14.8 (-15.5 to -14.2) | -11.8 (-12.5 to -11.2) |
-| Power lost between the planes, % | with | 0.1 ± 0.3 | 1.2 ± 1.4 | 4.2 ± 2.8 | 18.4 ± 4.4 |
-| Power lost between the planes, % | without | 4.4 ± 0.5 | 18.0 ± 1.8 | 29.4 ± 2.7 | 46.3 ± 3.4 |
+| \|S21\| in dB | with | -0.00 (-0.02 to 0.01) | -0.05 (-0.11 to 0.00) | -0.19 (-0.31 to -0.07) | -0.88 (-1.15 to -0.62) |
+| \|S21\| in dB | without | -0.20 (-0.23 to -0.17) | -0.92 (-1.02 to -0.83) | -1.65 (-1.80 to -1.51) | -3.02 (-3.28 to -2.77) |
+| \|S11\| in dB | with | below -53.6 | below -39.6 | below -32.4 | -28.8 (-41.2 to -23.9) |
+| \|S11\| in dB | without | -26.9 (-27.6 to -26.3) | -18.4 (-19.1 to -17.8) | -15.8 (-16.6 to -15.1) | -13.7 (-14.7 to -12.9) |
+| \|S22\| in dB | with | below -53.2 | -41.5 (-55.3 to -36.4) | -30.7 (-36.2 to -27.4) | -19.3 (-21.9 to -17.4) |
+| \|S22\| in dB | without | -26.9 (-27.5 to -26.3) | -18.2 (-18.9 to -17.5) | -15.1 (-15.8 to -14.4) | -11.9 (-12.6 to -11.2) |
+| Power lost between the planes, % | with | 0.1 ± 0.3 | 1.2 ± 1.3 | 4.2 ± 2.7 | 18.3 ± 5.2 |
+| Power lost between the planes, % | without | 4.3 ± 0.7 | 17.7 ± 1.9 | 29.0 ± 2.8 | 45.9 ± 3.7 |
 
 ![The via with and without return vias](figures/phase4_via.png)
 
 Without return vias the return current has to cross from plane to plane through the space between them, which
 launches a wave there. The return vias give it a path through copper. The difference between the two cases is
 larger than the uncertainty at each frequency of the table. A TDR from L1 with an 80 ps edge peaks at
-56.9 ± 0.3 ohm without return vias. With them the peak is 50.2 ± 0.2 ohm, which these grids barely tell apart
+56.6 ± 0.5 ohm without return vias. With them the peak is 50.1 ± 0.2 ohm, which these grids do not tell apart
 from the line. The reflection is that on the model's line; it is converted to ohms with the published 49.9 ohm
 of the L1 line.
 
 The planes of the model are infinite. On a real board the wave between them comes back from the edges and from
 other vias, which this model leaves out. Without return vias S approaches that of a plain wire only slowly
 towards f = 0, as ω ln ω, and below 0.25 GHz the TDR uses a straight line between the two. All rows are
-in [results/phase4/via.md](results/phase4/via.md) and
-[results/phase4/via_uncertainty.md](results/phase4/via_uncertainty.md).
+in [via_converge_return.md](results/phase4/via_converge_return.md),
+[via_converge_none.md](results/phase4/via_converge_none.md) and, with the uncertainties,
+[via_converge_uncertainty.md](results/phase4/via_converge_uncertainty.md). Those of the first set of grids are in
+[via.md](results/phase4/via.md) and [via_uncertainty.md](results/phase4/via_uncertainty.md).
 
 ## Performance
 

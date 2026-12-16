@@ -1,0 +1,4 @@
+run,precision,cells,points,steps,solver_s,mcell_s
+"via without return vias, 0.02 mm",float64,81x86x424,3031950,82000,2892.1,86
+"via without return vias, 0.02 mm",float64,81x86x424,3031950,82000,2877.4,86
+"all runs, with setup and fits (wall time), on AC",,,,,5810,

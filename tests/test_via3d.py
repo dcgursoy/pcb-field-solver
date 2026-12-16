@@ -51,6 +51,25 @@ TOLERANCE = 1e-12  # m, for positions on grid lines
 FIELDS = ("Ex", "Ey", "Ez")
 
 
+# The intervals between the edges of the copper along each axis; in y that is every layer of the
+# board (D-035). The inner copper layers are left out: they are one cell thick on every grid.
+NEAR_COPPER = {
+    "x": [0, WIDTH / 2, *(side / 2 for side in SIDES.values())]
+    + [RETURN_X + sign * SIDES[part] / 2 for sign, part in ((-1, "pad"), (-1, "barrel"))]
+    + [RETURN_X + sign * SIDES[part] / 2 for sign, part in ((1, "barrel"), (1, "pad"))],
+    "y": sorted(height for heights in LAYER_Y.values() for height in heights),
+    "z": [0, *(side / 2 for side in SIDES.values())],
+}
+INNER_COPPER = [LAYER_Y[name] for name in ("L2", "L3", "L4", "L5")]
+# What stays at 2 cells from 80 to 40 um: x from the trace's edge to the barrel's, and the outer
+# copper in y.
+UNREFINED_80_TO_40 = [
+    ("x", WIDTH / 2, SIDES["barrel"] / 2),
+    ("y", *LAYER_Y["L1"]),
+    ("y", *LAYER_Y["L6"]),
+]
+
+
 @cache
 def build(finest, return_vias):
     return via3d.via_model(
@@ -216,6 +235,32 @@ def test_t22_the_grid(finest):
     expected = np.where(board, 4.2, 1.0)[None, :, None]
     assert np.array_equal(via.model.eps_r, np.broadcast_to(expected, via.model.eps_r.shape))
     assert via.model.boundaries == (("pmc", "cpml"), ("pmc", "pmc"), ("cpml", "cpml"))
+
+
+def cells_near_copper(finest):
+    """{(axis, low, high): number of cells} of every interval of NEAR_COPPER on a grid."""
+    cells = {}
+    for axis, lines in zip("xyz", build(finest, True).model.lines, strict=True):
+        edges = NEAR_COPPER[axis]
+        for low, high in zip(edges[:-1], edges[1:], strict=True):
+            if (low, high) not in INNER_COPPER:
+                cells[axis, low, high] = np.count_nonzero(inside(lines, low, high)) - 1
+    return cells
+
+
+def test_the_grids_of_t28_refine_every_axis():
+    """The second set of T28 (D-035): 40 to 20 um adds cells to every interval near the copper, in
+    x, y and z; 80 to 40 um does too, except in UNREFINED_80_TO_40.
+
+    The first set of grids changed only y under the traces in its last step (B-020), so its d2 said
+    nothing about x and z.
+    """
+    coarse, middle, fine = (cells_near_copper(g * MM) for g in (0.08, 0.04, 0.02))
+    assert [key for key in fine if fine[key] <= middle[key]] == []
+    unrefined = [key for key in fine if middle[key] <= coarse[key]]
+    assert sorted(unrefined) == sorted(UNREFINED_80_TO_40)
+    under_trace = ("y", LAYER_Y["L2"][1], LAYER_Y["L1"][0])
+    assert [cells[under_trace] for cells in (coarse, middle, fine)] == [2, 4, 6]
 
 
 @pytest.mark.parametrize("finest", GRIDS)

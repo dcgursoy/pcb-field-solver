@@ -56,13 +56,30 @@ T28's grids do not refine all axes in every step: near the via, 80 to 56.6 um re
 only y, or only x and z, refined: y as at 40 and at 20 um, x and z as at 20 um, which about halves
 the cells at the copper. The rows of T24 to T26 apply to these runs too. It writes
 results/phase4/via_refine.csv, via_refine_frequencies.csv (S), via_refine_runs.csv and
-via_refine.md. analysis/phase4_via_uncertainty.py makes the stated uncertainty and the figure
-from the files of --via and --refine, without a run.
+via_refine.md.
+
+With --converge the script runs both cases at 20 um and applies T28 again, on 80, 40 and 20 um with
+return vias and on 40 and 20 um without. This second set was chosen after the first one missed the
+limit, and before its runs; the limits of T28 are the same. From 40 to 20 um every interval next to
+the copper gets more cells in x, y and z (D-035, which names the two kinds that 80 to 40 um leaves
+alone). S at 80 and 40 um is read from via_frequencies.csv. The layout, the gap, the end of the runs
+and the rows are those of --via, without the rule for the grids and the runs of twice the length. It
+writes results/phase4/via_converge_return.csv and via_converge_none.csv, each with its
+_frequencies.csv, _tdr.csv, _runs.csv and .md, a case at a time.
+
+With --repeat80 the script runs the via with return vias at 80 um once more. --via kept S of that
+grid but not the Zc of its line, which the comparison of S with one fixed reference needs (B-020).
+It also compares S with the saved S, to show that later code gives the same S. It writes
+results/phase4/via_repeat80.csv, via_repeat80_runs.csv and via_repeat80.md.
+
+analysis/phase4_via_uncertainty.py makes the stated uncertainty and the figure from the files of
+--via, --refine, --converge and --repeat80, without a run.
 
 The limits were fixed before the runs (plan of Phase 4, section 5); a miss is reported as FAIL,
 never passed with a wider limit.
 
-Usage: uv run --no-sync python analysis/phase4_via.py --lines | --via | --refine
+Usage: uv run --no-sync python analysis/phase4_via.py MODE, with MODE one of
+--lines, --via, --refine, --converge, --repeat80
 """
 
 import sys
@@ -125,6 +142,8 @@ REFINED = {
     },
     False: {"xz20": (G20, G56, G20)},
 }
+# The grids of --converge, the second set of T28 (D-035). Without return vias 80 um was not run.
+GRIDS_20 = {True: (G80, G40, G20), False: (G40, G20)}
 DOUBLED = (False,)  # the case whose production runs are continued to twice their length (V-012)
 T27_TOP = 2e9  # Hz, the top of the fit a + b f + c f^2 of T27
 PI_TOP = 5e9  # Hz, the top of the fit of the pi network
@@ -523,15 +542,15 @@ def dc_rows(record, return_vias, finest, s):
         record.check("via", label, measure, largest(intercept - wire))
 
 
-def convergence_rows(record, return_vias, grids, runs):
+def convergence_rows(record, return_vias, grids, s):
     """T28: d1 between the coarse and the middle grid, d2 between the middle and the fine one.
 
-    Returns d2 at each frequency, the largest |change| over the entries of S, a part of the
-    uncertainty with which S is published (phase4_via_uncertainty.py). Where d2 comes from is
-    reported too: its frequency and entry, and the change of |S21| in dB and of its angle there.
+    s holds S on each of the grids. Returns d2 at each frequency, the largest |change| over the
+    entries of S, from which the uncertainty of the published S is made (phase4_via_uncertainty.py).
+    Where d2 comes from is reported too: its frequency and entry, and the change of |S21| in dB and
+    of its angle there.
     """
     label = f"via {case_name(return_vias)}, grids {', '.join(f'{g / MM:g}' for g in grids)} mm"
-    s = [runs[return_vias, finest].s for finest in grids]
     change = abs(s[-1] - s[-2])
     d2 = largest(change)
     record.check("T28", label, "d2 = largest |S(middle) - S(fine)|", d2, LIMITS["T28"])
@@ -709,6 +728,23 @@ def s_columns(name, s, grid=""):
     return columns
 
 
+def read_columns(name):
+    """The columns of a results file of this script, by their names."""
+    header, rows = read_csv(OUT / name)
+    return dict(zip(header, np.array(rows, dtype=float).T, strict=True))
+
+
+def read_s(columns, name, grid=""):
+    """S of a run from the columns that s_columns wrote; grid "" is the published one."""
+    suffix = f"_{grid}" if grid else ""
+    s = np.empty((len(BAND), 2, 2), dtype=complex)
+    for i in (0, 1):
+        for j in (0, 1):
+            entry = f"{name}_s{i + 1}{j + 1}"
+            s[:, i, j] = columns[f"{entry}_re{suffix}"] + 1j * columns[f"{entry}_im{suffix}"]
+    return s
+
+
 def short_name(return_vias):
     return "return" if return_vias else "none"
 
@@ -725,6 +761,68 @@ def refine():
             record.columns |= s_columns(short_name(return_vias), two.s, grid)
             record.write()  # after every case: the next one may take 40 min
     print(f"failed: {sum(row[-1] == 'FAIL' for row in record.tests)}")
+
+
+def publish(record, return_vias, finest, two, d2, z0):
+    """The results of a case on its published grid: rows, S per frequency with d2 of T28, Z(t)."""
+    power, delay = published_rows(record, return_vias, finest, two)
+    name = short_name(return_vias)
+    record.columns |= s_columns(name, two.s)
+    record.columns[f"{name}_s11_db"] = 20 * np.log10(abs(two.s[:, 0, 0]))
+    record.columns[f"{name}_s21_db"] = 20 * np.log10(abs(two.s[:, 1, 0]))
+    record.columns[f"{name}_power_pp"] = power
+    record.columns[f"{name}_delay_ps"] = delay / 1e-12
+    record.columns[f"{name}_d2"] = d2  # the change of S of T28
+    t, z, z_held = tdr(two.s, z0)
+    tdr_rows(record, return_vias, finest, t, z, z_held)
+    record.waveforms["time_ns"] = t / 1e-9
+    record.waveforms[f"{name}_z"] = z
+    record.waveforms[f"{name}_z_held"] = z_held
+
+
+def converge():
+    """Both cases at 20 um and T28 on GRIDS_20 (D-035), each case with its own files."""
+    board = stackup.load_stackup(BOARD)
+    gap = measured_gap()
+    saved = read_columns("via_frequencies.csv")
+    if not np.allclose(saved["frequency_ghz"], BAND / 1e9, rtol=0, atol=1e-9):
+        sys.exit("STOP: via_frequencies.csv has other frequencies")
+    failed = 0
+    for return_vias, grids in GRIDS_20.items():
+        name, finest = short_name(return_vias), grids[-1]
+        record = Record(f"via_converge_{name}", "--converge")
+        two = run_via(record, board, gap, return_vias, finest)
+        record.columns = {"frequency_ghz": BAND / 1e9} | s_columns(name, two.s)
+        record.write()  # the runs take long: keep S before anything else is computed from it
+        dc_rows(record, return_vias, finest, two.s)
+        # --via published 40 um, so its columns there carry no name of the grid.
+        s = [read_s(saved, name, "80.0um")] if len(grids) == 3 else []
+        s += [read_s(saved, name), two.s]
+        d2 = convergence_rows(record, return_vias, grids, s)
+        if len(grids) == 3:
+            ratio = d2.max() / largest(s[1] - s[0])
+            label = f"via {case_name(return_vias)}, grids 0.08, 0.04, 0.02 mm"
+            record.check("T28", label, "d2 / d1", ratio)
+        publish(record, return_vias, finest, two, d2, z0_published())
+        if return_vias:
+            line_rows_of_via(record, finest, two, phase3_l1())
+            lc_rows(record, finest, two, board)
+        record.write()
+        failed += sum(row[-1] == "FAIL" for row in record.tests)
+    print(f"failed: {failed}")
+
+
+def repeat80():
+    """The via with return vias at 80 um again, for the Zc of its line; S against the saved S."""
+    board = stackup.load_stackup(BOARD)
+    record = Record("via_repeat80", "--repeat80")
+    two = run_via(record, board, measured_gap(), True, G80)
+    line_rows_of_via(record, G80, two, phase3_l1())
+    saved = read_s(read_columns("via_frequencies.csv"), short_name(True), "80.0um")
+    label = f"via {case_name(True)}, {grid_name(G80)}"
+    # The file holds 9 digits, so a run that repeats exactly differs by less than 1e-9.
+    record.check("repeat", label, "largest |S - saved S| of --via", largest(two.s - saved))
+    record.write()
 
 
 def via():
@@ -746,33 +844,22 @@ def via():
     for return_vias, case_grids in grids.items():
         for finest in case_grids:
             dc_rows(record, return_vias, finest, runs[return_vias, finest].s)
-    d2 = {r: convergence_rows(record, r, grids[r], runs) for r in grids}
+    d2 = {
+        r: convergence_rows(record, r, grids[r], [runs[r, finest].s for finest in grids[r]])
+        for r in grids
+    }
 
     z0 = z0_published()
-    columns = {"frequency_ghz": BAND / 1e9}
-    waveforms = {}
+    record.columns = {"frequency_ghz": BAND / 1e9}
     for return_vias, case_grids in grids.items():
         finest = case_grids[-1]
-        two = runs[return_vias, finest]
-        power, delay = published_rows(record, return_vias, finest, two)
-        name = short_name(return_vias)
-        columns |= s_columns(name, two.s)
-        columns[f"{name}_s11_db"] = 20 * np.log10(abs(two.s[:, 0, 0]))
-        columns[f"{name}_s21_db"] = 20 * np.log10(abs(two.s[:, 1, 0]))
-        columns[f"{name}_power_pp"] = power
-        columns[f"{name}_delay_ps"] = delay / 1e-12
-        columns[f"{name}_d2"] = d2[return_vias]  # the change of S of T28
+        publish(record, return_vias, finest, runs[return_vias, finest], d2[return_vias], z0)
         for coarser in case_grids[:-1]:
-            columns |= s_columns(name, runs[return_vias, coarser].s, f"{coarser / MM * 1000:.1f}um")
-        t, z, z_held = tdr(two.s, z0)
-        tdr_rows(record, return_vias, finest, t, z, z_held)
-        waveforms["time_ns"] = t / 1e-9
-        waveforms[f"{name}_z"] = z
-        waveforms[f"{name}_z_held"] = z_held
+            s = runs[return_vias, coarser].s
+            record.columns |= s_columns(short_name(return_vias), s, f"{coarser / MM * 1000:.1f}um")
     finest = grids[True][-1]
     line_rows_of_via(record, finest, runs[True, finest], phase3_l1())
     lc_rows(record, finest, runs[True, finest], board)
-    record.columns, record.waveforms = columns, waveforms
     for return_vias in DOUBLED:
         finest = grids[return_vias][-1]
         doubled_rows(record, return_vias, finest, runs[return_vias, finest])
@@ -787,6 +874,10 @@ def main():
         via()
     elif sys.argv[1:] == ["--refine"]:
         refine()
+    elif sys.argv[1:] == ["--converge"]:
+        converge()
+    elif sys.argv[1:] == ["--repeat80"]:
+        repeat80()
     else:
         sys.exit(__doc__.split("Usage: ")[1].strip())
 

@@ -1955,13 +1955,57 @@ Where this differs from the plan:
   `analysis/phase4_via_uncertainty.py` computes it without a run. The limit of T28 stays and the test is still
   a FAIL. Open: a set of grids that refines y under the traces is a decision of the lead. The grid of 28.3 µm
   would not test it, since it has the same 4 cells there as the grid of 40 µm.
+- **The second set of grids misses the limit too** (2026-12-15; D-035, V-014). 80, 40 and 20 µm, whose last step
+  refines every axis at the copper: d2 = 1.38e-2 with return vias and 1.02e-2 without, against 1e-2, both in S11
+  at 20 GHz. So the cause above is not the whole of it: the grids up to 20 µm are too coarse for this limit
+  near 20 GHz. The limits were not changed, and no third set was run. The entry stays open.
+- **Entry by entry, S11 and S22 do not settle with return vias** (`results/phase4/via_converge_uncertainty.md`).
+  d1 is the \|change\| of one entry from 80 to 40 µm, d2 from 40 to 20 µm. For these grids d2 / d1 is 0.33 for a
+  first-order error and 0.58 for one that never settles (D-035):
+
+| With return vias | 1 GHz | 5 GHz | 10 GHz | 20 GHz |
+|---|---|---|---|---|
+| S11: d1 | 7.8e-4 | 3.30e-3 | 3.10e-3 | 1.51e-2 |
+| S11: d2 | 6.7e-4 | 3.34e-3 | 6.79e-3 | 1.38e-2 |
+| S11: d2 / d1 | 0.86 | 1.01 | 2.19 | 0.91 |
+| S21: d2 / d1 | 0.35 | 0.34 | 0.33 | 0.32 |
+| S22: d2 / d1 | 0.86 | 0.99 | 1.90 | 1.00 |
+
+  S21 changes as a first-order error would, and at 20 GHz almost only in angle, by 0.65 degrees and 0.0076 dB from
+  40 to 20 µm. For S11 and S22 the ratio is at least 0.72 at every frequency, so neither settles anywhere in the
+  band. The change even grows: d2 >= d1 from 4.9 to 19.4 GHz for S11 and from 5.15 to 20 GHz for S22. Near 13 GHz
+  d1 of S11 is almost zero, so the ratio has no meaning there (up to 99).
+- **Much of this is the reference impedance.** S is referred to the Zc of the model's own line, which changes with
+  the grid too: 46.62, 48.10 and 49.14 ohm at 1 GHz on 80, 40 and 20 µm, by 1.48 and then 1.04 ohm, a ratio of
+  0.70. Zc at 80 µm is from `analysis/phase4_via.py --repeat80`. With S on every grid referred to Phase 3's Z0
+  of 49.94 ohm instead (Zc taken as real and the same at every frequency):
+
+| Referred to 49.94 ohm | 1 GHz | 5 GHz | 10 GHz | 20 GHz |
+|---|---|---|---|---|
+| return vias, S11: d1 | 3.36e-3 | 1.57e-2 | 2.56e-2 | 1.32e-2 |
+| return vias, S11: d2 | 1.03e-3 | 4.88e-3 | 8.2e-3 | 5.7e-3 |
+| return vias, S11: d2 / d1 | 0.31 | 0.31 | 0.32 | 0.43 |
+| return vias, S21: d2 / d1 | 0.32 | 0.32 | 0.33 | 0.35 |
+| return vias, S22: d2 / d1 | 0.31 | 0.31 | 0.32 | 0.42 |
+| return vias, d2 of S21 | 5.5e-4 | 2.75e-3 | 5.6e-3 | 1.17e-2 |
+| no return vias, d2 of S21 | 6.0e-4 | 3.21e-3 | 6.4e-3 | 1.05e-2 |
+
+  Now every entry shrinks, at 0.31 to 0.33 from 1 to 10 GHz and at most 0.47 anywhere. At 10 GHz d1 of S11 is
+  2.56e-2 here and 3.1e-3 with the line's own Zc: from 80 to 40 µm the change of the reference cancels most of the
+  via's, and from 40 to 20 µm much less of it. So the part that does not settle like a first-order error is the Zc
+  of the line, and with it S11 and S22 as published. The reference does not rescue T28: with the fixed one the
+  largest change is 1.17e-2 with and 1.05e-2 without return vias, both in the transmission at 20 GHz and above
+  1e-2. These rows are a report made after the miss, not a test.
 
 ### V-012: the via's production runs (2026-12-14)
+
+(The published result is now that of V-014, on cells of 20 µm. This entry is the first set of grids, as it was
+published. By the rule of D-035 its uncertainty was too small, see V-014.)
 
 `analysis/phase4_via.py --via` on the C++ CPU solver in double precision, on AC power, from 22:20 to 23:36,
 4528 s with setup and fits. The rows are in `results/phase4/via.md`, S, d2 and the results per frequency of
 every grid in `results/phase4/via_frequencies.csv`, Z(t) in `results/phase4/via_tdr.csv`, the runs in
-`results/phase4/via_runs.csv`. The stated uncertainty and the figure `figures/phase4_via.png` come from
+`results/phase4/via_runs.csv`. The stated uncertainty and the first version of the figure come from
 `analysis/phase4_via_uncertainty.py`, which reads these files and those of `--refine` (B-020). The model is
 that of D-032 and the runs those of D-033 with the gap g = 1 mm of T23, `quiet` 1e-6 (B-019), 0.25 to 20 GHz
 in steps of 0.05 GHz. The published S is that of set F on the production grid.
@@ -2223,6 +2267,159 @@ Where this differs from the plan:
   back from an XML file, it differs by rounding (1.65e-15).
 - openEMS's own port evaluation is reported, which the plan does not ask for.
 
+### D-035: a second set of grids for T28, 80, 40 and 20 µm, and the uncertainty 2 d2 (2026-12-15)
+
+T28 missed its limit on the grids of the plan (80, 56.6 and 40 µm with return vias, 56.6 and 40 µm without),
+whose steps do not refine all axes (B-020). The second set was chosen by the lead after that miss. The grids, the
+limits and the uncertainty below were fixed before its runs; the results are in V-014.
+
+- **The grids:** 80, 40 and 20 µm with return vias, 40 and 20 µm without. One set, not a choice of several: no
+  other set was to be tried if this one failed. The limits of T28 stay: d2 <= 1e-2, and d2 < d1 with three
+  grids. The plan's limit of 15 min per run (section 6) is lifted for these runs only.
+- **What each step refines.** The number of cells between neighbouring edges of the copper
+  (`test_the_grids_of_t28_refine_every_axis`):
+
+| Interval | 80 µm | 40 µm | 20 µm |
+|---|---|---|---|
+| y, 92 µm of dielectric under the trace | 2 | 4 | 6 |
+| y, outer copper, 70 µm | 2 | 2 | 4 |
+| y, each of the three dielectrics between L2 and L5 | 6 | 8 | 12 |
+| x, half the trace | 1 | 2 | 3 |
+| x, trace's edge to barrel's edge, 53 µm | 2 | 2 | 4 |
+| x, barrel to pad; pad to antipad | 2; 2 | 4; 4 | 6; 8 |
+| x, antipad to the return via's pad | 4 | 8 | 12 |
+| x, return via: pad to barrel; barrel; barrel to pad | 2; 4; 2 | 4; 6; 4 | 6; 10; 6 |
+| z, barrel; barrel to pad; pad to antipad (half) | 2; 2; 2 | 4; 4; 4 | 6; 6; 8 |
+
+  From 40 to 20 µm, the step of d2, every interval gets more cells in x, y and z. From 80 to 40 µm, the step of
+  d1, all do but two kinds: x between the edges of the trace and the barrel, and the outer copper in y. Not refined
+  by any step are the inner copper layers, one cell on every grid (D-032), and z beyond 1 mm from the axis, cells
+  of 0.1 mm. So T28 says nothing about these.
+- **d2 < d1 alone does not show convergence here**, because the steps are unequal: under the trace the cells
+  shrink by 2 and then by 1.5. An error that grew forever, as the logarithm of the cell, would still give
+  d2 / d1 = ln 1.5 / ln 2 = 0.58; a first-order error gives (1/4 - 1/6) / (1/2 - 1/4) = 0.33. V-014 reports the
+  ratio.
+- **The uncertainty of the published S is u = 2 d2 at each frequency**, d2 the largest \|change\| of S from 40 to
+  20 µm over its four entries at that frequency. For an error in proportion to the cell and cells 1.5 times
+  smaller, the error left on the finer grid is (1 / 1.5) / (1 - 1 / 1.5) = 2 times the change. It is an estimate,
+  not a bound: refining y alone, S21 at 20 GHz changed by 4.4e-3 from 2 to 4 cells under the trace and by 2.2e-3
+  from 4 to 6, a ratio of 2.0 where a first-order error gives 3 (`results/phase4/via_converge_uncertainty.md`). An
+  error in proportion to the square root of the cell gives 2.26, and then 4.45 d2 would be left. The argument
+  of B-020, the change by halving the cells, is not used: the last step does not halve the cells under the trace.
+- **S at 80 and 40 µm is read from `results/phase4/via_frequencies.csv`**, not run again. Checked: in `src/` and
+  `cuda/`, only `via3d.py` and the export to openEMS changed since the commit before those runs (8ff0321). A
+  scratch script (not kept) built both cases at 80 and 40 µm, with the source on either line, with `via3d.py` of
+  that commit, of the commit with the results (e0a2f4c) and of today: all arrays of the models (grid, materials,
+  conductors, sources, probes), the ports and the constants are the same. `analysis/phase4_via.py --repeat80` also
+  runs the via with return vias at 80 µm again: S differs from the saved S by at most 6.8e-10, the rounding
+  of the file (`results/phase4/via_repeat80.md`, 387 s).
+- **The run:** `analysis/phase4_via.py --converge`, the layout, the gap, the band and the end of the runs of
+  `--via` (D-033). The check with records twice as long is left out at 20 µm, decided before the runs: without
+  return vias it would take as long again as the runs (5770 s of solver time, V-014). At 40 µm it changed S by at
+  most 2.15e-4 (V-012).
+- **Broken on purpose** (scratch script, patched in memory), the test of the grids fails: x, y or z at 20 µm
+  as at 40 µm, y at 20 µm as at 28.3 µm, only the dielectrics under the traces left at 4 cells, x at 40 µm as at
+  80 µm, the first set of grids, and the outer copper refined at 40 µm.
+
+### V-014: the via at 20 µm, T28 on the second set of grids (2026-12-15)
+
+`analysis/phase4_via.py --converge` (D-035) on the C++ CPU solver in double precision, on AC power, from 21:31 to
+23:48. The rows are in `results/phase4/via_converge_return.md` and `via_converge_none.md`, S, d2 and the results
+per frequency in their `_frequencies.csv`, Z(t) in `_tdr.csv`, the runs in `_runs.csv`. The uncertainty, the
+steps of T28 entry by entry and the figure `figures/phase4_via.png` come from
+`analysis/phase4_via_uncertainty.py` (`results/phase4/via_converge_uncertainty.md`), which runs nothing. The
+script also writes the files of the first set again; they came out byte for byte as they were published.
+
+| Test | Case | With return vias | Without | Limit |
+|---|---|---|---|---|
+| T24 | largest \|S12 - S21\| at 20 µm, set F; set N | 5.3e-6; 1.7e-6 | 4.1e-6; 1.3e-6 | 1e-3 |
+| T25 | largest singular value of S - 1 at 20 µm, set F; set N | 1.4e-5; 1.0e-5 | 1.4e-4; 1.4e-4 | 1e-3 |
+| T26 | largest \|S(N) - S(F)\| at 20 µm | 1.56e-4 | 4.9e-5 | 2e-3 |
+| T27 | S at DC from a + b f + c f^2 over 0.25 to 2 GHz, against [[0, 1], [1, 0]] | 1.59e-4 | 6.5e-3, a report | 5e-3 |
+| T28 | d2 from 40 to 20 µm | 1.38e-2 | 1.02e-2 | 1e-2: **FAIL**, both |
+| T28 | d1 from 80 to 40 µm; d2 < d1 | 3.17e-2; yes, pass | not run | d2 < d1 |
+
+**T28 fails again**, in S11 at 20 GHz in both cases, with return vias by a factor of 1.38 and without by 2 %. The
+limit was not changed. d2 grows with the frequency; it is above 1e-2 from 14.5 GHz with and from 19.3 GHz without
+return vias:
+
+| d2 at | 0.25 GHz | 1 GHz | 5 GHz | 10 GHz | 20 GHz |
+|---|---|---|---|---|---|
+| return vias | 1.6e-4 | 6.7e-4 | 3.3e-3 | 6.8e-3 | 1.38e-2 |
+| no return vias | 5.0e-4 | 1.6e-3 | 4.8e-3 | 7.0e-3 | 1.02e-2 |
+
+d2 / d1 is 0.43 with return vias, between the 0.33 of a first-order error and the 0.58 of an error that never
+settles (D-035). The two maxima are in different entries, d1 in S21 and d2 in S11, so this ratio hides S11 and
+S22: one by one, S21 shrinks like a first-order error at 1 GHz and above (0.32 to 0.35) and S11 and S22 do not at any
+frequency. Between about 5 and 19 GHz their change from 40 to 20 µm is even larger than from 80 to 40 µm, at 10 GHz
+by 2.2 and 1.9 times. B-020 has the numbers and looks at why.
+
+**Results at 20 µm** (set F), the published ones, with u = 2 d2 (D-035):
+
+| | 0.25 GHz | 1 GHz | 5 GHz | 10 GHz | 20 GHz |
+|---|---|---|---|---|---|
+| uncertainty u of S, return vias | 0.00032 | 0.0013 | 0.0067 | 0.0136 | 0.0275 |
+| uncertainty u of S, no return vias | 0.0010 | 0.0032 | 0.0096 | 0.0139 | 0.0205 |
+| \|S21\| in dB, return vias | -0.0013 | -0.0044 | -0.053 | -0.185 | -0.884 |
+| \|S21\| in dB, no return vias | -0.049 | -0.201 | -0.924 | -1.651 | -3.022 |
+| \|S21\| - u to \|S21\| + u, return vias | -0.004 to 0.002 | -0.016 to 0.007 | -0.112 to 0.005 | -0.306 to -0.066 | -1.152 to -0.623 |
+| \|S21\| - u to \|S21\| + u, no return vias | -0.058 to -0.040 | -0.229 to -0.173 | -1.017 to -0.832 | -1.799 to -1.506 | -3.277 to -2.774 |
+| \|S11\| in dB, return vias | -68.5 | -62.6 | -48.5 | -39.5 | -28.8 |
+| \|S11\| in dB, no return vias | -35.9 | -26.9 | -18.4 | -15.8 | -13.7 |
+| \|S11\| - u to \|S11\| + u, return vias | -85.6 to -63.1 | n.r. to -53.6 | n.r. to -39.6 | n.r. to -32.4 | -41.2 to -23.9 |
+| \|S11\| - u to \|S11\| + u, no return vias | -36.4 to -35.3 | -27.6 to -26.3 | -19.1 to -17.8 | -16.6 to -15.1 | -14.7 to -12.9 |
+| \|S22\| in dB, return vias | -68.4 | -61.3 | -41.5 | -30.7 | -19.3 |
+| \|S22\| in dB, no return vias | -35.9 | -26.9 | -18.2 | -15.1 | -11.9 |
+| \|S22\| - u to \|S22\| + u, return vias | -85.0 to -63.0 | n.r. to -53.2 | -55.3 to -36.4 | -36.2 to -27.4 | -21.9 to -17.4 |
+| \|S22\| - u to \|S22\| + u, no return vias | -36.4 to -35.3 | -27.5 to -26.3 | -18.9 to -17.5 | -15.8 to -14.4 | -12.6 to -11.2 |
+| power into the plane pairs / incident, return vias | 0.000289 ± 0.00065 | 0.00100 ± 0.0027 | 0.0122 ± 0.013 | 0.0416 ± 0.027 | 0.183 ± 0.052 |
+| power into the plane pairs / incident, no return vias | 0.0109 ± 0.0020 | 0.0432 ± 0.0065 | 0.177 ± 0.019 | 0.290 ± 0.028 | 0.459 ± 0.037 |
+| excess delay -angle(S21) / omega, ps, return vias | 12.53 ± 0.21 | 12.49 ± 0.21 | 12.45 ± 0.21 | 12.50 ± 0.22 | 12.78 ± 0.24 |
+| excess delay -angle(S21) / omega, ps, no return vias | 21.80 ± 0.64 | 18.65 ± 0.52 | 14.80 ± 0.34 | 13.36 ± 0.27 | 12.31 ± 0.23 |
+
+n.r.: not resolved, the value is at most u. How to read it:
+- u is an estimate, not a bound (D-035). With return vias the changes of S11 and S22 do not shrink as the
+  first-order rule behind 2 d2 assumes, at any frequency (B-020). So u may be too small for them over the whole band,
+  and so may the upper limits \|S\| + u. For S21 the rule fits. Without return vias there is no run at 80 µm, so
+  this was not checked.
+- u at 20 GHz is larger than the one first published at 40 µm (0.0235 and 0.0187), because the rule is another one;
+  the grid is finer. The change from 40 to 20 µm is at most 0.58 and 0.62 of that first u, at any frequency. But by
+  the rule of D-035 the error at 40 µm is this change and the 2 d2 left after it, 3 d2. That is up to 1.75 and
+  1.86 times the first u, and larger than it at 99.5 and 100 % of the frequencies. So by this estimate the first u
+  was too small.
+- With return vias \|S11\| is at most u from 0.3 to 14.65 GHz and \|S22\| from 0.35 to 3.5 GHz: there only
+  \|S\| + u is known, as an upper limit. The power into the plane pairs is below its uncertainty up to 5.65 GHz.
+- The difference between the two cases is far larger than u: at 10 GHz \|S21\| is -0.19 dB with and -1.65 dB without
+  return vias, the power into the plane pairs 4.2 ± 2.7 % and 29.0 ± 2.8 %.
+
+**TDR from L1** (80 ps edge, Z0 = 49.937 ohm as in V-012). The peak of Z(t) in ohm, and its uncertainty, 2 times
+the change of Z(t) from 40 to 20 µm at that time:
+
+| | 80 µm | 40 µm | 20 µm, published |
+|---|---|---|---|
+| return vias | 50.07 | 50.18 | 50.09 ± 0.15 |
+| no return vias | not run | 56.86 | 56.61 ± 0.50 |
+
+With return vias the peak lies 0.149 ohm above Z0 with an uncertainty of 0.154 ohm, so it is not resolved. Over the
+first 0.6 ns the uncertainty of Z(t) is at most 0.27 ohm with and 0.53 ohm without return vias. Holding the lowest
+measured S down to DC changes Z(t) by at most 0.014 and 0.61 ohm.
+
+**Report rows.**
+- The pi network with return vias: C = 0.2545 pF, L = 0.6044 nH, largest \|S - S of the network\| 9.1e-3; at 40 µm it
+  was 0.2596 pF and 0.6006 nH. Johnson and Graham's estimates do not depend on the grid (V-012).
+- The L1 line in the via model at 1 GHz: Zc 49.139 ohm and corrected eps_eff 2.8880, against 48.096 and 2.9179 at
+  40 µm. Against Phase 3's L1 on its own grid of 0.02 mm: +1.95e-2 and +4.6e-3.
+- The wave that the +z absorbing layer sends back into the L6 port is at most -79.7 dB with and -81.4 dB without
+  return vias. The largest residual of the fits is 4.2e-5.
+
+| Runs | Cells | dt | Steps | Solver time per run | With setup and fits |
+|---|---|---|---|---|---|
+| return vias | 81 x 86 x 424 | 2.443e-14 s | 32000 | 1094 and 1201 s | 2314 s |
+| no return vias | 81 x 86 x 424 | 2.443e-14 s | 82000 | 2892 and 2877 s | 5810 s |
+
+Not done: a run at 80 µm without return vias, so that case has no d1 (plan, section 6), and the check with records
+twice as long at 20 µm (D-035).
+
 ### Phase 4: summary, not closed because T28 fails (2026-12-15)
 
 Phase 4 gives the crosstalk between two of the board's 50 ohm traces and the S-parameters and TDR of a through via
@@ -2237,21 +2434,23 @@ D-028 is closed without lumped resistors.
 | T18 to T21 | modes of the pairs, crosstalk | pass (V-011) |
 | T22 | geometry of the via model | pass (pytest; D-032) |
 | T23 | the board's lines without the via | pass after the fix of B-019 (D-033) |
-| T24 to T27 | reciprocity, passivity, port planes, DC | pass (V-012) |
-| T28 | convergence of the via's grid | **FAIL**: d2 = 1.61e-2 with and 1.25e-2 without return vias against 1e-2 (B-020) |
+| T24 to T27 | reciprocity, passivity, port planes, DC | pass on every grid (V-012, V-014) |
+| T28 | convergence of the via's grid, first set (80, 56.6, 40 µm) | **FAIL**: d2 = 1.61e-2 with and 1.25e-2 without return vias against 1e-2 (B-020) |
+| T28 | the same, second set (80, 40, 20 µm) | **FAIL**: d2 = 1.38e-2 with and 1.02e-2 without return vias against 1e-2 (V-014) |
 | T29 | openEMS on the same mesh | pass (V-013) |
 
-No limit was changed. The README gives the via's results with the uncertainty u of B-020 and says that T28 fails,
-so Phase 4 is not marked done there.
+No limit was changed. The README gives the via's results on cells of 20 µm with the uncertainty u = 2 d2 of D-035
+and says that T28 fails, so Phase 4 is not marked done there.
 
 Bugs in committed code: B-019 (records too short at low frequencies), B-020 (T28, open) and B-021 (openEMS's
 magnetic wall).
 
-**Open, for a decision:** T28. Its three grids were fixed by the plan and refine y under the traces only in the last
-step. A set that refines every direction in each step would be a new test set, not a rerun. The runs of B-020 show
-smaller changes on finer cells with return vias: 6.7e-3 for y alone from 40 to 20 µm and 7.4e-3 for x and z alone
-from 56.6 to 20 µm. Both are below 1e-2, but they are two separate changes on mixed grids, not a T28. Without
-return vias the step in y was not run.
+**Open, for a decision:** T28. The first set of grids, fixed by the plan, refines y under the traces only in its
+last step, and there not x and z at the copper. It missed the limit, and the second set was chosen after that
+miss, with the same limits and before its runs (D-035). It refines every axis in its last step and misses the limit
+too, by a factor of 1.38 with return vias and by 2 % without. The changes are largest at 20 GHz and stay below 7e-3
+up to 10 GHz. With return vias S11 and S22, which are referred to the Zc of the model's own line, do not settle on
+these grids. Referred to a fixed impedance they do, but T28 would still miss its limit, in S21 (B-020, V-014).
 
 **Limits of the results:** the stackup is lossless. The planes have no edges, so there are no resonances between
 them. The via is square and its sizes are assumptions. The traces run straight up to the ends of the coupled
