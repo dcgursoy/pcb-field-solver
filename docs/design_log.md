@@ -1958,7 +1958,8 @@ Where this differs from the plan:
 - **The second set of grids misses the limit too** (2026-12-15; D-035, V-014). 80, 40 and 20 µm, whose last step
   refines every axis at the copper: d2 = 1.38e-2 with return vias and 1.02e-2 without, against 1e-2, both in S11
   at 20 GHz. So the cause above is not the whole of it: the grids up to 20 µm are too coarse for this limit
-  near 20 GHz. The limits were not changed, and no third set was run. The entry stays open.
+  near 20 GHz. The limits were not changed, and no third set was run. Closed on 2026-12-16 as an accepted
+  miss: T28 stays a FAIL (see the closing entry of Phase 4).
 - **Entry by entry, S11 and S22 do not settle with return vias** (`results/phase4/via_converge_uncertainty.md`).
   d1 is the \|change\| of one entry from 80 to 40 µm, d2 from 40 to 20 µm. For these grids d2 / d1 is 0.33 for a
   first-order error and 0.58 for one that never settles (D-035):
@@ -2459,3 +2460,20 @@ C++ CPU solver; the CUDA solver has not run a Phase 4 case. Speed is Phase 5.
 
 Where this differs from the plan: the plan calls the lossless crosstalk of long lines optimistic. Loss weakens and
 slows the edges, and which way that moves the peaks was not computed, so the README says only that.
+
+### Phase 4 closed with T28 as a documented failure (2026-12-16)
+
+The rule of the project is that a phase starts only when the tests of the one before it pass. T28 does not pass, so
+closing Phase 4 is an exception to that rule, decided by the project's owner after both sets of grids had missed
+the limit. The alternative was a third, finer set, with runs several times longer and no certainty of passing.
+
+What this does and does not change:
+
+- T28 stays a FAIL in the README and in this log, with its limit of 1e-2 and the results of both sets. All other
+  tests of Phase 4 pass.
+- The via's results stay published with u = 2 d2, and with the note that u may be too small for S11 and S22 with
+  return vias (V-014).
+- The comparison the via cases were run for holds: with and without return vias differ by more than u at each
+  frequency of the README's table.
+- B-020 is closed as an accepted miss, not as fixed. Until a finer grid is run, the error of the 20 µm grid is
+  estimated and not measured.

@@ -5,14 +5,14 @@ implementation that serves as the reference, and a CUDA C++ implementation of th
 The goal is to compute characteristic impedance, S-parameters, crosstalk and via behavior from a real
 PCB stackup, and to validate the results against analytical solutions and an independent solver.
 
-**Status: Phase 3 done; Phase 4 has its results but is not done, because one test misses its limit.**
+**Status: Phases 0 to 4 done. One Phase 4 test, T28, fails and was accepted as a documented failure.**
 The 2D solver computes the impedance of microstrips, striplines and edge-coupled pairs. The 3D solver is
 validated in NumPy, and its CUDA version agrees with NumPy on a Tesla T4. Lines from a YAML stackup get
 ports, frequency-dependent impedance and S-parameters, checked against exact references and against
 openEMS; all Phase 3 tests (T1 to T14) pass. Phase 4 adds crosstalk between two traces and a via with and
 without return vias. Of its tests (T15 to T29), T28 fails: the via still changes too much between the two
 finest grids of the test, also on a second, finer set of grids. The via's results are therefore given with an
-estimated uncertainty.
+estimated uncertainty, and Phase 4 is closed with that failure on record. Phase 5, performance, is next.
 
 | Phase | Content | State |
 |---|---|---|
@@ -20,7 +20,7 @@ estimated uncertainty.
 | 1 | 2D quasi-static impedance solver | done |
 | 2 | 3D FDTD core in NumPy and CUDA | done |
 | 3 | Ports, S-parameters, comparison with openEMS | done |
-| 4 | Crosstalk and vias | results below; not done, test T28 fails |
+| 4 | Crosstalk and vias | done, except that test T28 fails (below) |
 | 5 | Performance | not started |
 | 6 | Results and figures | not started |
 
