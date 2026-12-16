@@ -71,6 +71,7 @@ void bind_fdtd(py::module_& m, const std::string& suffix) {
                  const std::vector<Real> values = f.samples(probe);
                  return py::array_t<Real>(values.size(), values.data());
              })
+        .def("launches", &Fdtd<Real>::launches)
         .def("device_bytes", [](const Fdtd<Real>& f) {
             const pcbfield::DeviceBytes bytes = f.device_bytes();
             py::dict result;
@@ -134,6 +135,18 @@ PYBIND11_MODULE(_cuda, m) {
 
     m.def("free_device_bytes", &pcbfield::free_device_bytes,
           "Memory of GPU 0 that nobody has allocated.");
+
+    py::class_<pcbfield::CudaOptions>(m, "CudaOptions", "See cuda/fdtd.h.")
+        .def(py::init<>())
+        .def_readwrite("block_z", &pcbfield::CudaOptions::block_z)
+        .def_readwrite("block_y", &pcbfield::CudaOptions::block_y)
+        .def_readwrite("slab", &pcbfield::CudaOptions::slab);
+    py::class_<pcbfield::Launch>(m, "Launch", "See cuda/fdtd.h.")
+        .def_readonly("first", &pcbfield::Launch::first)
+        .def_readonly("grid", &pcbfield::Launch::grid)
+        .def_readonly("block", &pcbfield::Launch::block);
+    m.def("make_launches", &pcbfield::make_launches,
+          "Launches of one time step for a grid of this size. Works without a GPU.");
 
     bind_fdtd<float>(m, "32");
     bind_fdtd<double>(m, "64");

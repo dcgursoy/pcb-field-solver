@@ -57,6 +57,28 @@ struct DeviceBytes {
     std::size_t records = 0;       // values at the probes during the last run
 };
 
+// How the GPU solver launches its kernels. The defaults are the plain version, which the others are
+// measured against. No option here changes the results, not even in the last bit.
+struct CudaOptions {
+    // Points along z and y that one block of threads updates. Along x it is always one point.
+    int block_z = 32;
+    int block_y = 4;
+    // Update h and then E on this many planes along x at a time, so that the kernel for E can find its
+    // inputs in the cache. 0 means all planes at once.
+    int slab = 0;
+};
+
+// One launch of the kernel for h and then of the one for E, on some planes along x.
+struct Launch {
+    int first;                 // the first plane
+    std::array<int, 3> grid;   // blocks along z, y and x; a block has one plane, so grid[2] planes
+    std::array<int, 3> block;  // points of a block along z, y and x
+};
+
+// The launches of one time step, in order, for a grid with this many points per axis. Needs no GPU.
+// Throws std::invalid_argument if an option has an impossible value.
+std::vector<Launch> make_launches(const std::array<int, 3>& size, const CudaOptions& options);
+
 template <typename Real>
 class Fdtd {
 public:
@@ -68,14 +90,18 @@ public:
     virtual std::vector<Real> samples(int probe) const = 0;
     // Counted from the lengths of the arrays, in the memory of the CPU or the GPU.
     virtual DeviceBytes device_bytes() const = 0;
+    // What the solver launches in every step, so that a test or a benchmark can check that it got the
+    // options it asked for. Their results are the same. The CPU solver has no launches.
+    virtual std::vector<Launch> launches() const { return {}; }
 };
 
 // The solver copies what it needs, so one problem can be used for several solvers. Real is float or
-// double. The CUDA version throws std::runtime_error if a CUDA call fails.
+// double. The CUDA version throws std::runtime_error if a CUDA call fails, and std::invalid_argument
+// if an option has an impossible value.
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem);
 template <typename Real>
-std::unique_ptr<Fdtd<Real>> make_cuda_fdtd(const Problem<Real>& problem);
+std::unique_ptr<Fdtd<Real>> make_cuda_fdtd(const Problem<Real>& problem, const CudaOptions& options);
 
 // Memory of the GPU that nobody has allocated. Its change when a solver is made is what the solver
 // really takes. That may be more than device_bytes if the driver hands out memory in larger pieces.

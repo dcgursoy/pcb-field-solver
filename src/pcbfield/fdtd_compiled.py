@@ -43,10 +43,11 @@ def _index(points, shape):
 
 
 class CompiledFdtd:
-    def __init__(self, model, device, dtype=np.float32, problem=None):
+    def __init__(self, model, device, dtype=np.float32, problem=None, **options):
         """device is "cuda" for the GPU or "cpu" for all cores of the CPU.
 
         problem is CompiledProblem(model, dtype) if it already exists.
+        options are those of CudaOptions in cuda/fdtd.h, for example slab=4. Only "cuda" has any.
         """
         from pcbfield import _cuda
 
@@ -58,8 +59,17 @@ class CompiledFdtd:
         self.shape = model.shape
         self.probes = problem.probes
         self.records = {name: [] for name in self.probes}
-        make = {"cpu": _cuda.make_cpu_fdtd, "cuda": _cuda.make_cuda_fdtd}[device]
-        self.solver = make(problem.arrays)
+        if device == "cuda":
+            cuda_options = _cuda.CudaOptions()
+            for name, value in options.items():
+                setattr(cuda_options, name, value)  # AttributeError if there is no such option
+            self.solver = _cuda.make_cuda_fdtd(problem.arrays, cuda_options)
+        elif device == "cpu":
+            if options:
+                raise TypeError(f"the CPU solver has no options, but got {', '.join(options)}")
+            self.solver = _cuda.make_cpu_fdtd(problem.arrays)
+        else:
+            raise ValueError(f"unknown device {device!r}")
 
     def run(self, steps):
         self.solver.run(steps)
@@ -85,3 +95,7 @@ class CompiledFdtd:
         "records" belongs to the last run, the others do not change after the solver is made.
         """
         return self.solver.device_bytes()
+
+    def launches(self):
+        """The kernel launches of one time step, see Launch in cuda/fdtd.h. None on the CPU."""
+        return self.solver.launches()

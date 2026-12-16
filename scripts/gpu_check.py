@@ -104,9 +104,11 @@ def check_memory():
     """Run the GPU tests under compute-sanitizer, which reports accesses outside of allocations.
 
     First make sure that it finds a deliberate one. Otherwise its silence would mean nothing.
+    The sanitizer slows every launch down, so the tests marked many_launches are left out. Each has
+    a short version that launches the same kernels in the same way.
     """
     sanitizer = ["compute-sanitizer", "--error-exitcode", "86"]
-    tests = [sys.executable, "-m", "pytest", "-q", "-m", "cuda"]
+    tests = [sys.executable, "-m", "pytest", "-q", "-m", "cuda and not many_launches"]
     # The sanitizer returns 86 only if the program itself succeeds. But by default it ends the CUDA
     # context after a mistake, and the next call fails. So end only the kernel, and catch errors.
     end_kernel_only = ["--destroy-on-device-error", "kernel"]

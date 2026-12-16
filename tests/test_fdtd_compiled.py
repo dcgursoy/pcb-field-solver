@@ -22,6 +22,20 @@ BOUNDARIES = {
     "mixed": (("cpml", "pmc"), ("pec", "cpml"), ("pmc", "pec")),
 }
 
+# Options of the CUDA solver that only change how the kernels are launched. The grid of busy_model
+# has 22 planes along x, so the last slab of 3, 4 or 16 is cut short, and slabs end inside layers.
+LAUNCH_OPTIONS = [
+    {"block_z": 64, "block_y": 4},
+    {"block_z": 128, "block_y": 1},
+    {"block_z": 1, "block_y": 128},
+    {"block_z": 32, "block_y": 8},
+    {"slab": 1},
+    {"slab": 2},
+    {"slab": 4},
+    {"slab": 16},
+    {"slab": 3, "block_z": 1, "block_y": 128},
+]
+
 
 @pytest.fixture(params=["cpu", pytest.param("cuda", marks=pytest.mark.cuda)])
 def device(request):
@@ -49,6 +63,101 @@ def test_solver_matches_numpy(device, boundaries, dtype):
         assert expected.shape == (200,)
         difference = np.abs(solver.probe(name) - expected).max()
         assert difference <= 10 * TOLERANCE[dtype] * np.abs(expected).max(), name
+
+
+def as_tuples(launches):
+    return [(launch.first, tuple(launch.grid), tuple(launch.block)) for launch in launches]
+
+
+def test_launches_of_one_step(cuda_module):
+    """Blocks along z, y, x and points per block along z, y, x, for 22 x 18 x 20 points."""
+
+    def launches(**options):
+        cuda_options = cuda_module.CudaOptions()
+        for name, value in options.items():
+            setattr(cuda_options, name, value)
+        return as_tuples(cuda_module.make_launches((22, 18, 20), cuda_options))
+
+    assert launches() == [(0, (1, 5, 22), (32, 4, 1))]
+    assert launches(block_z=1, block_y=128) == [(0, (20, 1, 22), (1, 128, 1))]
+    assert launches(block_z=128, block_y=1) == [(0, (1, 18, 22), (128, 1, 1))]
+    assert launches(block_z=10, block_y=6) == [(0, (2, 3, 22), (10, 6, 1))]  # fits exactly
+    assert launches(slab=8) == [
+        (0, (1, 5, 8), (32, 4, 1)),
+        (8, (1, 5, 8), (32, 4, 1)),
+        (16, (1, 5, 6), (32, 4, 1)),
+    ]
+    assert [first for first, _, _ in launches(slab=1)] == list(range(22))
+    assert launches(slab=11) == [(0, (1, 5, 11), (32, 4, 1)), (11, (1, 5, 11), (32, 4, 1))]
+    assert launches(slab=22) == launches(slab=1000) == launches()
+
+
+@pytest.mark.cuda
+@pytest.mark.parametrize(
+    "steps",
+    [
+        pytest.param((10, 10), id="short"),
+        pytest.param((400, 600), id="full", marks=pytest.mark.many_launches),
+    ],
+)
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("boundaries", BOUNDARIES)
+def test_launch_options_do_not_change_the_result(gpu, boundaries, dtype, steps):
+    """T30b: every operation gets the same operands as in the plain version, so nothing may differ.
+
+    T30a for the plain version comes first. Otherwise kernels that do nothing would pass. And each
+    solver has to say that it launches what was asked for. Otherwise one that ignores its options
+    would pass, and a benchmark would compare the plain version with itself.
+    """
+    model = fdtd_cases.busy_model(BOUNDARIES[boundaries])
+    problem = CompiledProblem(model, dtype)
+
+    def run(solver):
+        fdtd_cases.start_from_noise(solver, model)
+        for count in steps:
+            solver.run(count)
+        return solver
+
+    reference = run(NumpyFdtd(model, dtype))
+    plain = run(CompiledFdtd(model, "cuda", dtype, problem=problem))
+    limit = {np.float32: 1e-4, np.float64: 1e-12}[dtype]
+    scale = max(np.abs(reference.field(name)).max() for name in FIELDS)
+    for name in FIELDS:
+        difference = np.abs(plain.field(name) - reference.field(name)).max()
+        assert difference <= limit * scale, name
+    for name in model.probes:
+        expected = reference.probe(name)
+        difference = np.abs(plain.probe(name) - expected).max()
+        assert difference <= limit * np.abs(expected).max(), name
+
+    for options in LAUNCH_OPTIONS:
+        solver = run(CompiledFdtd(model, "cuda", dtype, problem=problem, **options))
+        launches = as_tuples(solver.launches())
+        block = (options.get("block_z", 32), options.get("block_y", 4), 1)
+        assert {launch[2] for launch in launches} == {block}, options
+        assert launches[0][1][2] == options.get("slab", model.shape[0]), options
+        for name in FIELDS:
+            np.testing.assert_array_equal(solver.field(name), plain.field(name), str(options))
+        for name in model.probes:
+            np.testing.assert_array_equal(solver.probe(name), plain.probe(name), str(options))
+
+
+def test_options_that_make_no_sense_are_refused(cuda_module):
+    """Without an error, a benchmark would compare the plain version with itself and not notice."""
+    model = fdtd_cases.busy_model()
+    with pytest.raises(AttributeError, match="slabs"):
+        CompiledFdtd(model, "cuda", slabs=4)
+    with pytest.raises(TypeError, match="slab"):
+        CompiledFdtd(model, "cpu", slab=4)
+    for options in ({"block_z": 0}, {"block_y": -1}, {"block_z": 1, "block_y": 1025}):
+        with pytest.raises(ValueError, match="block"):
+            CompiledFdtd(model, "cuda", **options)
+    with pytest.raises(ValueError, match="block"):
+        CompiledFdtd(model, "cuda", block_z=64, block_y=32)
+    with pytest.raises(ValueError, match="slab"):
+        CompiledFdtd(model, "cuda", slab=-1)
+    with pytest.raises(ValueError, match="gpu"):
+        CompiledFdtd(model, "gpu")
 
 
 def test_every_feature_of_the_busy_model_matters():

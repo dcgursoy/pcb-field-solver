@@ -43,7 +43,10 @@ cache-keys = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
-markers = ["cuda: needs an NVIDIA GPU"]
+markers = [
+    "cuda: needs an NVIDIA GPU",
+    "many_launches: about 180000 kernel launches; too slow under compute-sanitizer",
+]
 
 [tool.ruff]
 line-length = 100
