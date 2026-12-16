@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from pcbfield import fdtd_cases
-from pcbfield.fdtd_compiled import CompiledFdtd
+from pcbfield.fdtd_compiled import CompiledFdtd, CompiledProblem
 from pcbfield.fdtd_numpy import FIELDS, NumpyFdtd
 
 # Allowed difference relative to the largest value, after 200 steps. The GPU rounds a multiplication
@@ -92,3 +92,87 @@ def test_grid_sizes_around_the_block_size(device, shape):
         s.run(20)
     for name in FIELDS:
         np.testing.assert_allclose(solver.field(name), reference.field(name), atol=1e-12)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_solvers_of_one_problem_do_not_affect_each_other(device, dtype):
+    """Benchmarks compare solvers made from one problem. Each has to behave as if it were alone."""
+    model = fdtd_cases.busy_model()
+    problem = CompiledProblem(model, dtype)
+    first, second = (CompiledFdtd(model, device, dtype, problem=problem) for _ in range(2))
+    for solver, seed in ((first, 2), (second, 3)):
+        fdtd_cases.start_from_noise(solver, model, seed)
+    first.run(30)
+    second.run(40)
+    first.run(10)
+    late = CompiledFdtd(model, device, dtype, problem=problem)  # after the others have run
+    fdtd_cases.start_from_noise(late, model, seed=2)
+    late.run(40)
+
+    for solver, seed in ((first, 2), (second, 3), (late, 2)):
+        alone = CompiledFdtd(model, device, dtype)
+        fdtd_cases.start_from_noise(alone, model, seed)
+        alone.run(40)
+        for name in FIELDS:
+            np.testing.assert_array_equal(solver.field(name), alone.field(name))
+        for name in model.probes:
+            np.testing.assert_array_equal(solver.probe(name), alone.probe(name))
+
+
+def test_solver_uses_the_arrays_of_the_given_problem(cuda_module):
+    """If the model were converted again, the new permittivity would change the fields."""
+    model = fdtd_cases.busy_model()
+    problem = CompiledProblem(model, np.float64)
+    expected = CompiledFdtd(model, "cpu", np.float64)
+    model.eps_r[:] = 2.0
+    solver = CompiledFdtd(model, "cpu", np.float64, problem=problem)
+    changed = CompiledFdtd(model, "cpu", np.float64)
+    for s in (expected, solver, changed):
+        s.run(40)
+    np.testing.assert_array_equal(solver.field("Ez"), expected.field("Ez"))
+    assert not np.array_equal(changed.field("Ez"), expected.field("Ez"))
+
+
+def test_problem_of_another_model_or_precision_is_refused(cuda_module):
+    model, other = fdtd_cases.busy_model(), fdtd_cases.busy_model()
+    problem = CompiledProblem(model, np.float64)
+    with pytest.raises(ValueError, match="another"):
+        CompiledFdtd(other, "cpu", np.float64, problem=problem)
+    with pytest.raises(ValueError, match="another"):
+        CompiledFdtd(model, "cpu", np.float32, problem=problem)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_counted_bytes(device, dtype):
+    model = fdtd_cases.busy_model(BOUNDARIES["mixed"])  # layers of 5 cells along x and y, not z
+    solver = CompiledFdtd(model, device, dtype)
+    real = np.dtype(dtype).itemsize
+    nx, ny, nz = model.shape
+    points = nx * ny * nz
+    expected = {
+        "fields": 6 * points * real,
+        # ca and cb per E component; three factors at every grid line and between the lines
+        "coefficients": (6 * points + 3 * sum(2 * n - 1 for n in model.shape)) * real,
+        # per axis, two components of E and two of h have a derivative along it
+        "psi": 4 * 2 * 5 * (ny * nz + nx * nz) * real,
+        "sources": (5 + 1) * (4 + real),  # an index of 4 bytes and a weight per point
+        "probes": 7 * 5 * 4,
+        "records": 0,
+    }
+    assert solver.device_bytes() == expected
+    solver.run(3)
+    solver.run(2)
+    assert solver.device_bytes() == expected | {"records": 2 * 7 * 5 * real}  # the last run only
+
+
+@pytest.mark.cuda
+def test_counted_bytes_are_what_the_gpu_hands_out(gpu):
+    """The arrays are 16 MiB each, so it hardly matters how the driver rounds up the small ones."""
+    from pcbfield.fdtd_model import FdtdModel
+
+    model = FdtdModel(*[np.arange(128) * 1e-3] * 3, boundaries="pec")
+    problem = CompiledProblem(model, np.float64)
+    before = gpu.free_device_bytes()
+    solver = CompiledFdtd(model, "cuda", np.float64, problem=problem)
+    measured = before - gpu.free_device_bytes()
+    assert measured == pytest.approx(sum(solver.device_bytes().values()), rel=0.05)

@@ -105,6 +105,20 @@ public:
         return samples ? download(samples->data(), samples->size()) : std::vector<Real>();
     }
 
+    DeviceBytes device_bytes() const override {
+        DeviceBytes bytes = storage_.bytes();
+        for (const auto& source : sources_) {
+            bytes.sources += bytes_of(source->index) + bytes_of(source->weights);
+        }
+        for (const auto& probe : probes_) {
+            bytes.probes += bytes_of(probe->index);
+            if (probe->samples) {  // there are none before the first run
+                bytes.records += bytes_of(*probe->samples);
+            }
+        }
+        return bytes;
+    }
+
 private:
     struct DeviceSource {
         explicit DeviceSource(const PointSource<Real>& s)
@@ -164,5 +178,12 @@ std::unique_ptr<Fdtd<Real>> make_cuda_fdtd(const Problem<Real>& problem) {
 }
 template std::unique_ptr<Fdtd<float>> make_cuda_fdtd(const Problem<float>&);
 template std::unique_ptr<Fdtd<double>> make_cuda_fdtd(const Problem<double>&);
+
+std::size_t free_device_bytes() {
+    std::size_t free_bytes = 0;
+    std::size_t total_bytes = 0;
+    check(cudaMemGetInfo(&free_bytes, &total_bytes), "cudaMemGetInfo");
+    return free_bytes;
+}
 
 }  // namespace pcbfield

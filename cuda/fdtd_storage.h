@@ -9,7 +9,13 @@
 
 namespace pcbfield {
 
-// Array<T> has to have a constructor from std::vector<T> that copies, and data().
+// Works for std::vector and DeviceArray.
+template <typename Array>
+std::size_t bytes_of(const Array& array) {
+    return array.size() * sizeof(*array.data());
+}
+
+// Array<T> has to have a constructor from std::vector<T> that copies, data() and size().
 template <typename Real, template <typename> class Array>
 class Storage {
 public:
@@ -21,17 +27,17 @@ public:
         for (int a = 0; a < 3; ++a) {
             view_.size[a] = size[a];
             view_.stride[a] = stride[a];
-            view_.e[a] = zeros(points_);
-            view_.h[a] = zeros(points_);
-            view_.ca[a] = copy(problem.ca[a]);
-            view_.cb[a] = copy(problem.cb[a]);
+            view_.e[a] = zeros(points_, bytes_.fields);
+            view_.h[a] = zeros(points_, bytes_.fields);
+            view_.ca[a] = copy(problem.ca[a], bytes_.coefficients);
+            view_.cb[a] = copy(problem.cb[a], bytes_.coefficients);
             view_.e_axis[a] = copy(problem.e_axis[a], problem.pml_cells[a]);
             view_.h_axis[a] = copy(problem.h_axis[a], problem.pml_cells[a]);
             for (int f = 0; f < 3; ++f) {
                 const int layers = f == a ? 0 : 2 * problem.pml_cells[a];
                 const int count = points_ / size[a] * layers;
-                view_.psi_e[f][a] = count > 0 ? zeros(count) : nullptr;
-                view_.psi_h[f][a] = count > 0 ? zeros(count) : nullptr;
+                view_.psi_e[f][a] = count > 0 ? zeros(count, bytes_.psi) : nullptr;
+                view_.psi_h[f][a] = count > 0 ? zeros(count, bytes_.psi) : nullptr;
             }
         }
     }
@@ -39,20 +45,29 @@ public:
     const View<Real>& view() const { return view_; }
     int points() const { return points_; }
     Real* field(int number) const { return number < 3 ? view_.e[number] : view_.h[number - 3]; }
+    // Only the arrays in here. A solver adds its sources and probes.
+    const DeviceBytes& bytes() const { return bytes_; }
 
 private:
-    Real* copy(const std::vector<Real>& values) {
+    // Adds the size of the new array to `bytes`.
+    Real* copy(const std::vector<Real>& values, std::size_t& bytes) {
         arrays_.push_back(std::make_unique<Array<Real>>(values));
+        bytes += bytes_of(*arrays_.back());
         return arrays_.back()->data();
     }
-    Real* zeros(int count) { return copy(std::vector<Real>(count, Real(0))); }
+    Real* zeros(int count, std::size_t& bytes) {
+        return copy(std::vector<Real>(count, Real(0)), bytes);
+    }
     AxisView<Real> copy(const AxisTable<Real>& table, int layer) {
         const int points = static_cast<int>(table.factor.size());
-        return {points, layer, copy(table.factor), copy(table.b), copy(table.c)};
+        std::size_t& bytes = bytes_.coefficients;
+        return {points, layer, copy(table.factor, bytes), copy(table.b, bytes),
+                copy(table.c, bytes)};
     }
 
     View<Real> view_;
     int points_;
+    DeviceBytes bytes_;
     std::vector<std::unique_ptr<Array<Real>>> arrays_;
 };
 

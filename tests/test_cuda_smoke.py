@@ -18,6 +18,8 @@ def test_kernel_launch_without_a_gpu_raises(cuda_module):
         cuda_module.run_empty_kernel()
     with pytest.raises(RuntimeError, match="cudaMalloc"):
         cuda_module.fill_index(4)
+    with pytest.raises(RuntimeError, match="cudaMemGetInfo"):
+        cuda_module.free_device_bytes()
 
 
 @pytest.mark.parametrize("n", [0, -1])

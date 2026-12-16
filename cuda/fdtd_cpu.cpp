@@ -39,6 +39,20 @@ public:
 
     std::vector<Real> samples(int probe) const override { return samples_.at(probe); }
 
+    DeviceBytes device_bytes() const override {
+        DeviceBytes bytes = storage_.bytes();
+        for (const PointSource<Real>& source : sources_) {
+            bytes.sources += bytes_of(source.index) + bytes_of(source.weights);
+        }
+        for (const Probe& probe : probes_) {
+            bytes.probes += bytes_of(probe.index);
+        }
+        for (const std::vector<Real>& samples : samples_) {
+            bytes.records += bytes_of(samples);
+        }
+        return bytes;
+    }
+
 private:
     template <typename Update>
     void for_all_points(Update update) {

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <vector>
 
@@ -46,6 +47,16 @@ struct Problem {
     std::vector<Probe> probes;
 };
 
+// Memory that the arrays of a solver take, by what they hold.
+struct DeviceBytes {
+    std::size_t fields = 0;        // E and h
+    std::size_t coefficients = 0;  // ca, cb and the tables of the axes
+    std::size_t psi = 0;           // E and h in the absorbing layers
+    std::size_t sources = 0;       // points and weights; the GPU never holds the waveform
+    std::size_t probes = 0;        // points
+    std::size_t records = 0;       // values at the probes during the last run
+};
+
 template <typename Real>
 class Fdtd {
 public:
@@ -55,12 +66,19 @@ public:
     virtual void set_field(int field, const std::vector<Real>& values) = 0;
     // Values at the points of a probe during the last run, one row of points per time step.
     virtual std::vector<Real> samples(int probe) const = 0;
+    // Counted from the lengths of the arrays, in the memory of the CPU or the GPU.
+    virtual DeviceBytes device_bytes() const = 0;
 };
 
-// Real is float or double. The CUDA version throws std::runtime_error if a CUDA call fails.
+// The solver copies what it needs, so one problem can be used for several solvers. Real is float or
+// double. The CUDA version throws std::runtime_error if a CUDA call fails.
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem);
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cuda_fdtd(const Problem<Real>& problem);
+
+// Memory of the GPU that nobody has allocated. Its change when a solver is made is what the solver
+// really takes. That may be more than device_bytes if the driver hands out memory in larger pieces.
+std::size_t free_device_bytes();
 
 }  // namespace pcbfield

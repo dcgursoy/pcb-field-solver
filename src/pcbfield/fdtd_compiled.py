@@ -6,15 +6,19 @@ from pcbfield.fdtd_model import C0
 from pcbfield.fdtd_numpy import FIELDS
 
 
-class CompiledFdtd:
-    def __init__(self, model, device, dtype=np.float32):
-        """device is "cuda" for the GPU or "cpu" for all cores of the CPU."""
+class CompiledProblem:
+    """The arrays of a model in one precision, in the form that the C++ code takes.
+
+    Any number of solvers can be made from them. So a comparison of solvers computes them only once,
+    and all solvers get the same numbers. Later changes to the model have no effect.
+    """
+
+    def __init__(self, model, dtype=np.float32):
         from pcbfield import _cuda  # only there if the package was built with PCBFIELD_CUDA=ON
 
+        self.model = model
         self.dtype = np.dtype(dtype)
-        self.shape = model.shape
-        self.probes = model.probes
-        self.records = {name: [] for name in model.probes}
+        self.probes = dict(model.probes)
         suffix = {"float32": "32", "float64": "64"}[self.dtype.name]
         problem = getattr(_cuda, "Problem" + suffix)(model.shape, model.pml_cells, C0 * model.dt)
 
@@ -27,16 +31,35 @@ class CompiledFdtd:
                 problem.set_axis(letter, axis, 1 / spacing, layer.b, layer.c / spacing)
         for source in model.sources:
             component = FIELDS.index(source.points.field)
-            index = self._index(source.points)
+            index = _index(source.points, model.shape)
             problem.add_source(component, index, source.points.weights, source.waveform)
         for points in model.probes.values():
-            problem.add_probe(FIELDS.index(points.field), self._index(points))
+            problem.add_probe(FIELDS.index(points.field), _index(points, model.shape))
+        self.arrays = problem
 
+
+def _index(points, shape):
+    return np.ravel_multi_index((points.i, points.j, points.k), shape)
+
+
+class CompiledFdtd:
+    def __init__(self, model, device, dtype=np.float32, problem=None):
+        """device is "cuda" for the GPU or "cpu" for all cores of the CPU.
+
+        problem is CompiledProblem(model, dtype) if it already exists.
+        """
+        from pcbfield import _cuda
+
+        if problem is None:
+            problem = CompiledProblem(model, dtype)
+        elif problem.model is not model or problem.dtype != np.dtype(dtype):
+            raise ValueError("the problem belongs to another model or another precision")
+        self.dtype = problem.dtype
+        self.shape = model.shape
+        self.probes = problem.probes
+        self.records = {name: [] for name in self.probes}
         make = {"cpu": _cuda.make_cpu_fdtd, "cuda": _cuda.make_cuda_fdtd}[device]
-        self.solver = make(problem)
-
-    def _index(self, points):
-        return np.ravel_multi_index((points.i, points.j, points.k), self.shape)
+        self.solver = make(problem.arrays)
 
     def run(self, steps):
         self.solver.run(steps)
@@ -55,3 +78,10 @@ class CompiledFdtd:
     def set_field(self, name, values):
         values = np.broadcast_to(values, self.shape)
         self.solver.set_field(FIELDS.index(name), values)
+
+    def device_bytes(self):
+        """Bytes of the solver's arrays by what they hold, counted from their lengths.
+
+        "records" belongs to the last run, the others do not change after the solver is made.
+        """
+        return self.solver.device_bytes()

@@ -66,9 +66,21 @@ void bind_fdtd(py::module_& m, const std::string& suffix) {
              })
         .def("set_field", [](Fdtd<Real>& f, int field,
                              const Array<Real>& values) { f.set_field(field, to_vector(values)); })
-        .def("samples", [](const Fdtd<Real>& f, int probe) {
-            const std::vector<Real> values = f.samples(probe);
-            return py::array_t<Real>(values.size(), values.data());
+        .def("samples",
+             [](const Fdtd<Real>& f, int probe) {
+                 const std::vector<Real> values = f.samples(probe);
+                 return py::array_t<Real>(values.size(), values.data());
+             })
+        .def("device_bytes", [](const Fdtd<Real>& f) {
+            const pcbfield::DeviceBytes bytes = f.device_bytes();
+            py::dict result;
+            result["fields"] = bytes.fields;
+            result["coefficients"] = bytes.coefficients;
+            result["psi"] = bytes.psi;
+            result["sources"] = bytes.sources;
+            result["probes"] = bytes.probes;
+            result["records"] = bytes.records;
+            return result;
         });
 
     m.def("make_cpu_fdtd", &pcbfield::make_cpu_fdtd<Real>);
@@ -119,6 +131,9 @@ PYBIND11_MODULE(_cuda, m) {
 
     m.def("write_past_the_end", &pcbfield::write_past_the_end,
           "Make a memory error on purpose, to check that compute-sanitizer finds it.");
+
+    m.def("free_device_bytes", &pcbfield::free_device_bytes,
+          "Memory of GPU 0 that nobody has allocated.");
 
     bind_fdtd<float>(m, "32");
     bind_fdtd<double>(m, "64");
