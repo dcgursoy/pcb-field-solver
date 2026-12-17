@@ -3,6 +3,7 @@
 #pragma once
 
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include "fdtd.h"
@@ -20,11 +21,22 @@ std::size_t bytes_of(const Array& array) {
 template <typename Real, template <typename> class Array>
 class Storage {
 public:
-    // With material_table, the table takes the place of the arrays ca and cb.
-    Storage(const Problem<Real>& problem, bool material_table) {
+    // With material_table, the table takes the place of the arrays ca and cb. With mixed_precision,
+    // copies of them in single do.
+    Storage(const Problem<Real>& problem, bool material_table, bool mixed_precision) {
+        if (mixed_precision && std::is_same_v<Real, float>) {
+            throw std::invalid_argument(
+                "mixed_precision needs fields in double: in single, ca and cb are in single anyway");
+        }
+        if (mixed_precision && material_table) {
+            throw std::invalid_argument(
+                "mixed_precision and material_table exclude each other: with the table there are no "
+                "arrays ca and cb to shrink");
+        }
         if (material_table && problem.materials.empty()) {
             throw std::invalid_argument("the problem has no material table");
         }
+        const bool plain = !material_table && !mixed_precision;
         const std::array<int, 3>& size = problem.size;
         const int stride[3] = {size[1] * size[2], size[2], 1};
         points_ = size[0] * stride[0];
@@ -34,8 +46,12 @@ public:
             view_.stride[a] = stride[a];
             view_.e[a] = zeros(points_, bytes_.fields);
             view_.h[a] = zeros(points_, bytes_.fields);
-            view_.ca[a] = material_table ? nullptr : copy(problem.ca[a], bytes_.coefficients);
-            view_.cb[a] = material_table ? nullptr : copy(problem.cb[a], bytes_.coefficients);
+            view_.ca[a] = plain ? copy(problem.ca[a], bytes_.coefficients) : nullptr;
+            view_.cb[a] = plain ? copy(problem.cb[a], bytes_.coefficients) : nullptr;
+            if (mixed_precision) {
+                single_.ca[a] = copy_in_single(problem.ca[a]);
+                single_.cb[a] = copy_in_single(problem.cb[a]);
+            }
             view_.e_axis[a] = copy(problem.e_axis[a], problem.pml_cells[a]);
             view_.h_axis[a] = copy(problem.h_axis[a], problem.pml_cells[a]);
             for (int f = 0; f < 3; ++f) {
@@ -61,6 +77,8 @@ public:
     const View<Real>& view() const { return view_; }
     const MaterialView<Real>& table() const { return table_; }  // only if materials() is not 0
     std::size_t materials() const { return materials_ ? materials_->size() : 0; }
+    const SingleCoefficients& single() const { return single_; }  // only if mixed_precision()
+    bool mixed_precision() const { return !single_arrays_.empty(); }
     int points() const { return points_; }
     Real* field(int number) const { return number < 3 ? view_.e[number] : view_.h[number - 3]; }
     // Only the arrays in here. A solver adds its sources and probes.
@@ -76,6 +94,12 @@ private:
     Real* zeros(int count, std::size_t& bytes) {
         return copy(std::vector<Real>(count, Real(0)), bytes);
     }
+    const float* copy_in_single(const std::vector<Real>& values) {
+        const std::vector<float> rounded(values.begin(), values.end());
+        single_arrays_.push_back(std::make_unique<Array<float>>(rounded));
+        bytes_.coefficients += bytes_of(*single_arrays_.back());
+        return single_arrays_.back()->data();
+    }
     AxisView<Real> copy(const AxisTable<Real>& table, int layer) {
         const int points = static_cast<int>(table.factor.size());
         std::size_t& bytes = bytes_.coefficients;
@@ -85,11 +109,13 @@ private:
 
     View<Real> view_;
     MaterialView<Real> table_{};
+    SingleCoefficients single_{};
     int points_;
     DeviceBytes bytes_;
     std::vector<std::unique_ptr<Array<Real>>> arrays_;
     std::unique_ptr<Array<Material<Real>>> materials_;  // null without the material table
     std::unique_ptr<Array<std::uint8_t>> numbers_[3];
+    std::vector<std::unique_ptr<Array<float>>> single_arrays_;  // empty without mixed precision
 };
 
 }  // namespace pcbfield

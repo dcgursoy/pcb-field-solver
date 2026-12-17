@@ -73,6 +73,19 @@ __global__ void update_e_table_kernel(View<Real> v, MaterialView<Real> table, in
     }
 }
 
+// Takes the place of update_e_kernel if ca and cb are in single and the fields in double. Again a kernel
+// of its own, and its name tells the profiler which one ran. A template only because CudaFdtd is one:
+// with fields in single it is compiled but never launched.
+template <typename Real>
+__global__ void update_e_mixed_kernel(View<Real> v, SingleCoefficients coefficients, int first) {
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    const int j = blockIdx.y * blockDim.y + threadIdx.y;
+    const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
+    if (i < v.size[0] && j < v.size[1] && k < v.size[2]) {
+        update_e(v, coefficients, i, j, k);
+    }
+}
+
 template <typename Real>
 __global__ void add_source_kernel(Real* e, const int* index, const Real* weights, int count,
                                   Real amplitude) {
@@ -113,7 +126,7 @@ class CudaFdtd : public Fdtd<Real> {
 public:
     CudaFdtd(const Problem<Real>& problem, const CudaOptions& options)
         : launches_(make_launches(problem.size, options)),
-          storage_(problem, options.material_table) {
+          storage_(problem, options.material_table, options.mixed_precision) {
         for (const PointSource<Real>& s : problem.sources) {
             sources_.push_back(std::make_unique<DeviceSource>(s));
         }
@@ -192,6 +205,7 @@ public:
     std::vector<Launch> launches() const override { return launches_; }
     std::size_t probe_launches() const override { return probe_launches_; }
     std::size_t materials() const override { return storage_.materials(); }
+    bool mixed_precision() const override { return storage_.mixed_precision(); }
 
 private:
     struct DeviceSource {
@@ -227,6 +241,8 @@ private:
             check(cudaGetLastError(), "launching update_h_kernel");
             if (storage_.materials() > 0) {
                 update_e_table_kernel<<<grid, block>>>(v, storage_.table(), launch.first);
+            } else if (storage_.mixed_precision()) {
+                update_e_mixed_kernel<<<grid, block>>>(v, storage_.single(), launch.first);
             } else {
                 update_e_kernel<<<grid, block>>>(v, launch.first);
             }

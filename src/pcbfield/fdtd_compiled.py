@@ -6,6 +6,8 @@ from pcbfield.fdtd_model import C0
 from pcbfield.fdtd_numpy import FIELDS
 
 MAX_MATERIALS = 256  # as many as one byte can tell apart
+# The options in cuda/fdtd.h that the C++ solver has too. The others are about launches.
+CPU_OPTIONS = {"material_table", "mixed_precision"}
 
 
 class CompiledProblem:
@@ -75,8 +77,8 @@ class CompiledFdtd:
         """device is "cuda" for the GPU or "cpu" for all cores of the CPU.
 
         problem is CompiledProblem(model, dtype) if it already exists.
-        options are those of CudaOptions in cuda/fdtd.h, for example slab=4. "cpu" has only one of
-        them, material_table=True.
+        options are those of CudaOptions in cuda/fdtd.h, for example slab=4. "cpu" has only two of
+        them, material_table=True and mixed_precision=True. These two exclude each other.
         """
         from pcbfield import _cuda
 
@@ -89,7 +91,8 @@ class CompiledFdtd:
         self.probes = problem.probes
         self.records = {name: [] for name in self.probes}
         material_table = options.get("material_table", False)
-        if material_table:
+        mixed_precision = options.get("mixed_precision", False)
+        if material_table and not mixed_precision:  # with both, the solver raises the error
             problem.add_material_table()
         if device == "cuda":
             cuda_options = _cuda.CudaOptions()
@@ -97,9 +100,9 @@ class CompiledFdtd:
                 setattr(cuda_options, name, value)  # AttributeError if there is no such option
             self.solver = _cuda.make_cuda_fdtd(problem.arrays, cuda_options)
         elif device == "cpu":
-            if unknown := options.keys() - {"material_table"}:
+            if unknown := options.keys() - CPU_OPTIONS:
                 raise TypeError(f"the CPU solver has no option {', '.join(sorted(unknown))}")
-            self.solver = _cuda.make_cpu_fdtd(problem.arrays, material_table)
+            self.solver = _cuda.make_cpu_fdtd(problem.arrays, material_table, mixed_precision)
         else:
             raise ValueError(f"unknown device {device!r}")
 
@@ -142,3 +145,7 @@ class CompiledFdtd:
     def materials(self):
         """How many pairs the solver's material table has, 0 if it uses the arrays ca and cb."""
         return self.solver.materials()
+
+    def mixed_precision(self):
+        """Whether the solver keeps ca and cb in single, with its fields in double."""
+        return self.solver.mixed_precision()

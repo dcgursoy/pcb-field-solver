@@ -70,8 +70,8 @@ SECTIONS = {
 RATIO_LIMIT = 0.05  # read over written bytes of the triad, which has to be 2
 COUNTED_OVER_KNOWN = (0.95, 1.15)
 
-UPDATES = "update_(h|e|e_table)_kernel"
-UPDATES_AND_PROBES = "(update_(h|e|e_table)|record|record_joined)_kernel"
+UPDATES = "update_(h|e|e_table|e_mixed)_kernel"
+UPDATES_AND_PROBES = "(update_(h|e|e_table|e_mixed)|record|record_joined)_kernel"
 
 
 @dataclass(frozen=True)
@@ -114,7 +114,11 @@ def launches_of_a_step(module, shape, points_of_probes, options):
     cuda_options = module.CudaOptions()
     for name, value in options.items():
         setattr(cuda_options, name, value)
-    kernel_for_e = "update_e_table_kernel" if options.get("material_table") else "update_e_kernel"
+    kernel_for_e = "update_e_kernel"
+    if options.get("material_table"):
+        kernel_for_e = "update_e_table_kernel"
+    if options.get("mixed_precision"):
+        kernel_for_e = "update_e_mixed_kernel"
     launches = []
     for launch in module.make_launches(shape, cuda_options):
         grid, block = tuple(launch.grid), tuple(launch.block)
@@ -140,9 +144,11 @@ def why_solver_differs(account, where, asked):
     asked_updates = [launch[1:] for launch in asked if launch[0] == "update_h_kernel"]
     if updates != asked_updates:
         reasons.append(f"the solver updated the fields with other launches: {updates}")
-    table_asked = any(kernel == "update_e_table_kernel" for kernel, *_ in asked)
-    if (account["materials"] > 0) != table_asked:
+    kernels = {kernel for kernel, *_ in asked}
+    if (account["materials"] > 0) != ("update_e_table_kernel" in kernels):
         reasons.append(f"the solver has a material table of {account['materials']} pairs")
+    if account["mixed_precision"] != ("update_e_mixed_kernel" in kernels):
+        reasons.append(f"the solver has mixed_precision={account['mixed_precision']}")
     probes = account["steps"] * sum(kernel.startswith("record") for kernel, *_ in asked)
     if account["probe_launches"] != probes:
         reasons.append(f"it launched {account['probe_launches']} kernels for probes, not {probes}")

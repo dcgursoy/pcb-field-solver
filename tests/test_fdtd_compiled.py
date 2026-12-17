@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from pcbfield import fdtd_cases
-from pcbfield.fdtd_cases import BOUNDARIES, LAUNCH_OPTIONS, TABLE_OPTIONS
+from pcbfield.fdtd_cases import BOUNDARIES, LAUNCH_OPTIONS, MIXED_OPTIONS, TABLE_OPTIONS
 from pcbfield.fdtd_compiled import CompiledFdtd, CompiledProblem
 from pcbfield.fdtd_numpy import FIELDS, NumpyFdtd
 
@@ -17,6 +17,8 @@ from pcbfield.fdtd_numpy import FIELDS, NumpyFdtd
 TOLERANCE = {np.float32: 2e-5, np.float64: 5e-14}
 # T30a: the same after 1000 steps.
 LATE_TOLERANCE = {np.float32: 1e-4, np.float64: 1e-12}
+# T30c: the same for fields in double with ca and cb in single.
+MIXED_TOLERANCE = 1e-4
 
 # Steps of two runs. On the GPU the many launches of the full test take a while.
 SHORT_AND_FULL = [
@@ -171,6 +173,7 @@ def test_material_table_on_the_gpu(gpu, boundaries, dtype, steps):
     for solver, options in zip(others, TABLE_OPTIONS[1:], strict=True):
         assert solver.materials() == alone.materials()
         assert len(solver.launches()) > 1 == len(alone.launches())
+        assert solver.probe_launches() == steps[-1]  # one for all probes in each step
         assert_identical(solver, alone, str(options))
 
 
@@ -223,14 +226,92 @@ def test_material_table_has_room_for_256_pairs(cuda_module):
     CompiledFdtd(model, "cpu", np.float64, problem=problem, material_table=False).run(1)
 
 
+def numpy_with_coefficients_in_single(model):
+    """The reference does what mixed precision is meant to do if it gets ca and cb in single."""
+    reference = NumpyFdtd(model, np.float64)
+    reference.e_coefficients = {
+        name: (ca.astype(np.float32), cb.astype(np.float32))
+        for name, (ca, cb) in reference.e_coefficients.items()
+    }
+    return reference
+
+
+@pytest.mark.parametrize("boundaries", BOUNDARIES)
+def test_mixed_precision_on_the_cpu(cuda_module, boundaries):
+    """T30c with the C++ solver, which runs the update function of the kernel.
+
+    The limit of T30c is so wide that a solver all in single would pass. So the numbers also have to
+    be those of NumPy with ca and cb in single, every one of them. The plain C++ solver in double
+    takes the place of NumPy in double, whose numbers it gives (test_phase5_identical.py), to save
+    time.
+    """
+    model = fdtd_cases.busy_model(BOUNDARIES[boundaries])
+    problem = CompiledProblem(model, np.float64)
+    rounded = numpy_with_coefficients_in_single(model)
+    in_double, mixed = (
+        CompiledFdtd(model, "cpu", np.float64, problem=problem, mixed_precision=use)
+        for use in (False, True)
+    )
+    for solver in (rounded, in_double, mixed):
+        run_from_noise(solver, model, (400, 600))
+    assert mixed.mixed_precision() and not in_double.mixed_precision()
+    assert mixed.field("Ez").dtype == np.float64
+    assert_close(mixed, in_double, MIXED_TOLERANCE)
+    assert_identical(mixed, rounded)
+    assert not np.array_equal(mixed.field("Ez"), in_double.field("Ez"))
+
+
+@pytest.mark.cuda
+@pytest.mark.parametrize("steps", SHORT_AND_FULL)
+@pytest.mark.parametrize("boundaries", BOUNDARIES)
+def test_mixed_precision_on_the_gpu(gpu, boundaries, steps):
+    """T30c. Apart from ca and cb it has to be as close to NumPy as a solver in double (T30a)."""
+    model = fdtd_cases.busy_model_with_more_probes(BOUNDARIES[boundaries])
+    problem = CompiledProblem(model, np.float64)
+    in_double, rounded = (
+        run_from_noise(solver, model, steps)
+        for solver in (NumpyFdtd(model, np.float64), numpy_with_coefficients_in_single(model))
+    )
+    alone, *others = (
+        run_from_noise(
+            CompiledFdtd(model, "cuda", np.float64, problem=problem, **options), model, steps
+        )
+        for options in MIXED_OPTIONS
+    )
+    assert alone.mixed_precision()
+    assert_close(alone, in_double, MIXED_TOLERANCE)
+    assert_close(alone, rounded, LATE_TOLERANCE[np.float64])
+    for solver, options in zip(others, MIXED_OPTIONS[1:], strict=True):
+        assert solver.mixed_precision()
+        assert len(solver.launches()) > 1 == len(alone.launches())
+        assert solver.probe_launches() == steps[-1]  # one for all probes in each step
+        assert_identical(solver, alone, str(options))
+
+
+@pytest.mark.parametrize("solver", ["cpu", "cuda"])
+def test_mixed_precision_that_makes_no_sense_is_refused(cuda_module, solver):
+    """In single nothing would change, and the material table has no arrays ca and cb.
+
+    A solver that ignored one of the options would be measured under the wrong name.
+    """
+    model = fdtd_cases.busy_model()
+    with pytest.raises(ValueError, match="needs fields in double"):
+        CompiledFdtd(model, solver, np.float32, mixed_precision=True)
+    with pytest.raises(ValueError, match="mixed_precision and material_table exclude each other"):
+        CompiledFdtd(model, solver, np.float64, mixed_precision=True, material_table=True)
+
+
 def test_solver_without_its_material_table_is_refused(cuda_module):
     """Python makes the table first. C++ code that forgets it would read from a null pointer."""
     problem = CompiledProblem(fdtd_cases.busy_model(), np.float32)
     options = cuda_module.CudaOptions()
     options.material_table = True
-    for make, option in ((cuda_module.make_cpu_fdtd, True), (cuda_module.make_cuda_fdtd, options)):
+    for make, arguments in (
+        (cuda_module.make_cpu_fdtd, (True, False)),
+        (cuda_module.make_cuda_fdtd, (options,)),
+    ):
         with pytest.raises(ValueError, match="no material table"):
-            make(problem.arrays, option)
+            make(problem.arrays, *arguments)
 
 
 def test_options_that_make_no_sense_are_refused(cuda_module):
@@ -344,18 +425,28 @@ def test_problem_of_another_model_or_precision_is_refused(cuda_module):
         CompiledFdtd(model, "cpu", np.float32, problem=problem)
 
 
-@pytest.mark.parametrize("material_table", [False, True])
-@pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_counted_bytes(device, dtype, material_table):
+@pytest.mark.parametrize(
+    ("dtype", "option"),
+    [
+        (np.float32, None),
+        (np.float64, None),
+        (np.float32, "material_table"),
+        (np.float64, "material_table"),
+        (np.float64, "mixed_precision"),
+    ],
+)
+def test_counted_bytes(device, dtype, option):
     model = fdtd_cases.busy_model(BOUNDARIES["mixed"])  # layers of 5 cells along x and y, not z
-    solver = CompiledFdtd(model, device, dtype, material_table=material_table)
+    solver = CompiledFdtd(model, device, dtype, **({option: True} if option else {}))
     real = np.dtype(dtype).itemsize
     nx, ny, nz = model.shape
     points = nx * ny * nz
     # ca and cb per E component; with the table, one byte per E component and ca and cb per pair
     ca_and_cb = 6 * points * real
-    if material_table:
+    if option == "material_table":
         ca_and_cb = 3 * points + solver.materials() * 2 * real
+    if option == "mixed_precision":
+        ca_and_cb = 6 * points * 4
     expected = {
         "fields": 6 * points * real,
         # besides them, three factors at every grid line and between the lines

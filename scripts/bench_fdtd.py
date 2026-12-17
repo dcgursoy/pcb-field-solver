@@ -1,4 +1,4 @@
-"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038, D-041, D-042).
+"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038, D-041 to D-043).
 
 Usage: uv run --no-sync python scripts/bench_fdtd.py STAGE --device DEVICE --output DIRECTORY
            [--session NAME] [--cases NAME ...] [--precisions float32 float64] [--threads N ...]
@@ -60,7 +60,7 @@ import numpy as np
 from gpu_check import describe_machine, run
 
 from pcbfield import fdtd_cases, via3d
-from pcbfield.fdtd_compiled import CompiledFdtd, CompiledProblem
+from pcbfield.fdtd_compiled import CPU_OPTIONS, CompiledFdtd, CompiledProblem
 from pcbfield.fdtd_model import FdtdModel
 from pcbfield.fdtd_numpy import FIELDS, NumpyFdtd
 from pcbfield.stackup import load_stackup
@@ -95,14 +95,19 @@ FMAD_AGREE = 0.03  # how far the two processes of the normal build may differ
 
 # T33 for a kernel that may round differently.
 T33_LIMIT = {SINGLE: 2e-5, DOUBLE: 5e-14}
+# T33 for mixed precision, the one change that is allowed to change the results.
+T33_MIXED = 2e-5
 
 
 def t33_limit(options, precision, fused_multiply_adds):
     """How far a variant may be off after the first steps, "identical" if it may not be off at all.
 
     Options that only move launches change no operation. The material table needs another kernel.
-    In that the compiler may fuse other multiplications and additions, if it fuses any.
+    In that the compiler may fuse other multiplications and additions, if it fuses any. Mixed
+    precision rounds ca and cb to single in every build.
     """
+    if options.get("mixed_precision"):
+        return T33_MIXED
     if options.get("material_table") and fused_multiply_adds:
         return T33_LIMIT[precision]
     return "identical"
@@ -258,6 +263,7 @@ CHANGES = (
     ),
     *(Change({"slab": n}, ("via20", "box-cpml-256", "box-cpml-192")) for n in (1, 2, 4, 16)),
     Change({"material_table": True}, ("via80", "via20", "box-cpml-256")),
+    Change({"mixed_precision": True}, ("via80", "via20", "box-cpml-256"), (DOUBLE,)),
 )
 
 STAGE_CASES = {
@@ -293,10 +299,10 @@ RUN = ["commit", "session", "started", "stage", "machine", "device", "threads"]
 # attempt is for CPU curves: 1, or 2 if the machine was not steady. "again" marks the repeated case.
 RUN += ["attempt", "fused_multiply_adds", "x86_64_v3", "case", "points", "precision"]
 TIMED = [*RUN, "variant", "steps", "round", "order", "seconds"]
-# What the solver says about itself: the pairs in its material table (0 without one), the launches
-# of each update kernel per step, the planes and the block of the first one, and the launches for
-# the probes during the whole run.
-TIMED += ["materials", "update_launches", "planes", "block", "probe_launches"]
+# What the solver says about itself: the pairs in its material table (0 without one), whether it has
+# ca and cb in single and the fields in double, the launches of each update kernel per step, the
+# planes and the block of the first one, and the launches for the probes during the whole run.
+TIMED += ["materials", "mixed_precision", "update_launches", "planes", "block", "probe_launches"]
 TIMED += [f"{name}_{when}" for when in ("before", "after") for name in STATE]
 COLUMNS = {
     "throughput.csv": TIMED,
@@ -511,7 +517,7 @@ def seconds_of(solver, steps):
 def variant_columns(solver):
     if not isinstance(solver, CompiledFdtd):  # NumPy or the triad
         return {}
-    columns = {"materials": solver.materials()}
+    columns = {"materials": solver.materials(), "mixed_precision": solver.mixed_precision()}
     launches = solver.launches()
     if not launches:  # not on the GPU
         return columns
@@ -789,7 +795,7 @@ def compare_with_plain(bench, model, noise, where, list_of_options):
     band = None
     for options in ({}, *list_of_options):
         name = label(options) if options else "plain again"
-        if bench.device == "cpu" and options.keys() - {"material_table"}:
+        if bench.device == "cpu" and options.keys() - CPU_OPTIONS:
             name, options = f"plain instead of {name}", {}
         variant = bench.make_solver(model, problem, where, options)
         noise.put_into(variant)

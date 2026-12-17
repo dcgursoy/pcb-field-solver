@@ -44,6 +44,13 @@ TABLE_OPTIONS = [
     {"material_table": True, "join_probes": True, "slab": 4},
 ]
 
+# Mixed precision, for solvers in double only. It rounds ca and cb to single, so it is compared with
+# NumPy within a limit of its own (T30c) and is no part of T31.
+MIXED_OPTIONS = [
+    {"mixed_precision": True},
+    {"mixed_precision": True, "join_probes": True, "slab": 4},
+]
+
 
 def plane_wave_speed(make_solver, frequencies, cell=MM, eps_r=1.0):
     """Phase velocity of a plane wave that travels along x, in m/s.

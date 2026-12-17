@@ -3064,3 +3064,56 @@ These are the 44 % less in single that D-036 counted, and 47 % less in double. T
   repo).
 
 **Open:** whether it is faster, and T30a, T31 and T33 on a GPU. That is for the second session on Colab.
+
+### D-043: mixed precision, an option of the CUDA and the C++ solver (2026-12-17)
+
+`mixed_precision=True` keeps the six arrays ca and cb in single. The fields, the psi values, the tables of the axes
+and all arithmetic stay in double (D-036). Plain double stays the default and the baseline. This was written before any
+GPU run of Phase 5. The choices that D-036 left open:
+
+- **Only for solvers in double.** In single the option would change nothing, and a benchmark would compare the plain
+  solver with itself. So it is an error.
+- **It does not combine with the material table.** With the table there are no arrays ca and cb to shrink. The table has
+  at most 11 pairs in the cases of D-042. Storing these in single would save 88 B in all and cost the accuracy that is
+  the advantage of the table. So asking for both is an error. Slabs, block shapes and joined probes combine with it.
+- **A kernel of its own,** `update_e_mixed_kernel`, like that of the table. D-036 and D-042 compare everything with the
+  plain kernels, so these must not change, and the profiler tells kernels apart by their names. Compiled before and
+  after this change, every kernel of ea1972a has the same PTX except for the numbers in its labels, and the same machine
+  code byte for byte, in single and double, with and without fused multiply-adds (trial, not kept in the repo).
+- **What is rounded.** ca and cb are rounded to the nearest number in single when the solver is made. The kernel
+  converts them back to double, which is exact. ca is at most 1 and cannot be rounded to more than 1, so rounding it
+  does not make a field grow.
+- **The limits are those of D-036:** 1e-4 against NumPy in double after 1000 steps (T30c), and 2e-5 against the plain
+  solver after 200 steps in the benchmark (T33). A build without fused multiply-adds does not make T33 stricter, because
+  ca and cb are rounded there too. The option is no part of T31.
+- **T30c alone would be a weak test.** The C++ solver with everything in single differs from double by at most 4.3e-5
+  in the same cases (trial, not kept in the repo), so it would pass 1e-4. But NumPy in double with ca and cb in single
+  does exactly what mixed precision is meant to do. The C++ solver has to give the same numbers as that, all of them,
+  and the GPU has to come as close to it as the plain kernels in double have to come to NumPy, 1e-12.
+- **`bench_fdtd.py` compares it** with plain in double, on the same cases as the table: `via80`, `via20` and `box-cpml`
+  256³. The ratios of both on `via20` then tell whether it beats the table, which would refute the prediction of D-036.
+  `profile_fdtd.py` collects its bytes on `via20`. A column of every timed run says whether the solver used the option.
+
+**Counted,** with `profile_target.py CASE --device cpu --precision float64 --options '{"mixed_precision": true}'
+--account FILE`, in the same way as in D-042. Memory per point for the fields, ca and cb or the table, and the small
+tables of the axes:
+
+| Case | Double, arrays | Double, mixed | Double, table |
+|---|---|---|---|
+| `via80` | 96.0 B | 72.0 B | 51.0 B |
+| `via20` | 96.0 B | 72.0 B | 51.0 B |
+| `box-cpml` 192³ | 96.0 B | 72.0 B | 51.0 B |
+| `box-cpml` 256³ | 96.0 B | 72.0 B | 51.0 B |
+
+**Checked so far, without a GPU:**
+- The C++ solver gives the numbers of NumPy with ca and cb in single, on the four sets of boundaries after 1000 steps.
+  CI repeats this, and T30c with it.
+- The differences that the limits have to allow (trial with the C++ solver, not kept in the repo): from NumPy in double
+  after 1000 steps at most 1.8e-5 in the fields and 1.4e-5 at the probes, as D-036 said. From the plain solver after 200
+  steps at most 3.3e-6, on `box-cpml` 64³, 128³ and 256³, `box-pec` 128³, `via80` and `via20`.
+- The PTX of the new kernel in double has no arithmetic in single, and the same sequence of floating point operations as
+  the plain kernel for E, besides the six conversions of ca and cb.
+- The CUDA code was compiled for the CPU again, as in D-042. It passed the GPU tests of this option there, alone and
+  together with slabs and joined probes, and the address sanitizer found nothing.
+
+**Open:** whether it is faster, and T30c and T33 on a GPU. That is for the second session on Colab.

@@ -32,13 +32,14 @@ JOIN = ["join_probes=True"]
 BLOCKS = ["block_z=64 block_y=4", "block_z=128 block_y=1", "block_z=1 block_y=128"]
 SLABS = ["slab=1", "slab=2", "slab=4", "slab=16"]
 TABLE = ["material_table=True"]
+MIXED = ["mixed_precision=True"]
 CHANGES = {
     ("via80", "float32"): JOIN + TABLE,
-    ("via80", "float64"): JOIN + TABLE,
+    ("via80", "float64"): JOIN + TABLE + MIXED,
     ("via20", "float32"): JOIN + BLOCKS + SLABS + TABLE,
-    ("via20", "float64"): JOIN + SLABS + TABLE,
+    ("via20", "float64"): JOIN + SLABS + TABLE + MIXED,
     ("box-cpml-256", "float32"): JOIN + BLOCKS + SLABS + TABLE,
-    ("box-cpml-256", "float64"): JOIN + SLABS + TABLE,
+    ("box-cpml-256", "float64"): JOIN + SLABS + TABLE + MIXED,
     ("box-cpml-192", "float32"): SLABS,
     ("box-cpml-192", "float64"): SLABS,
 }
@@ -135,6 +136,9 @@ class StandIn:
 
             def materials(self):
                 return 5 if self.options.get("material_table") else 0
+
+            def mixed_precision(self):
+                return self.options.get("mixed_precision", False)
 
             def device_bytes(self):
                 return {"fields": 600, "coefficients": 300, "psi": 60, "sources": 0} | {
@@ -238,6 +242,7 @@ def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
                 assert int(row["update_launches"]) == len(solver.launched)
                 assert int(row["probe_launches"]) == 7 * steps
                 assert int(row["materials"]) == (5 if solver.label == TABLE[0] else 0)
+                assert row["mixed_precision"] == str(solver.label == MIXED[0])
                 # The state of the GPU right before and right after this run, not of another one.
                 assert float(row["sm_mhz_after"]) - float(row["sm_mhz_before"]) == pytest.approx(
                     1.1 * float(row["seconds"])
@@ -296,12 +301,33 @@ def test_limit_of_t33_for_the_material_table(
     stand_in.wrong, stand_in.error = {"material_table=True": "Hz"}, error
     command = ["changes", "--device", "cuda", "--cases", "via80", "--output", str(tmp_path)]
     assert bench_fdtd.main([*command, "--precisions", precision]) == (0 if passes else 1)
-    row = read(tmp_path / "correctness.csv")[-1]
+    rows = {row["variant"]: row for row in read(tmp_path / "correctness.csv")}
     limit = {"float32": "2e-05", "float64": "5e-14"}[precision] if fused else "identical"
-    assert (row["variant"], row["limit"]) == ("material_table=True", limit)
-    assert row["result"] == ("pass" if passes else "FAIL")
+    assert rows[TABLE[0]]["limit"] == limit
+    assert rows[TABLE[0]]["result"] == ("pass" if passes else "FAIL")
     timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
-    assert timed == {"plain again", *JOIN, *(TABLE if passes else [])}
+    others = {"plain again", *JOIN, *(MIXED if precision == "float64" else [])}
+    assert timed == others | set(TABLE if passes else [])
+
+
+@pytest.mark.parametrize(
+    ("fused", "error", "passes"),
+    [(False, 1.9e-5, True), (True, 2.1e-5, False), (True, np.nan, False)],
+)
+def test_limit_of_t33_for_mixed_precision(
+    bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch, fused, error, passes
+):
+    """It rounds ca and cb in every build. The other changes are held to their own limits."""
+    monkeypatch.setattr(cuda_module, "fused_multiply_adds", fused)
+    stand_in.wrong, stand_in.error = {"mixed_precision=True": "Hz"}, error
+    command = ["changes", "--device", "cuda", "--cases", "via80", "--output", str(tmp_path)]
+    assert bench_fdtd.main([*command, "--precisions", "float64"]) == (0 if passes else 1)
+    limits = {row["variant"]: row["limit"] for row in read(tmp_path / "correctness.csv")}
+    assert limits.pop("mixed_precision=True") == "2e-05"
+    assert limits.pop("material_table=True") == ("5e-14" if fused else "identical")
+    assert set(limits.values()) == {"identical"}
+    timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
+    assert timed == {"plain again", *JOIN, *TABLE, *(MIXED if passes else [])}
 
 
 def test_nothing_is_compared_with_a_plain_solver_that_does_not_repeat(
@@ -317,18 +343,22 @@ def test_nothing_is_compared_with_a_plain_solver_that_does_not_repeat(
 
 
 def test_rehearsal_of_the_changes_says_that_plain_ran(bench_fdtd, tmp_path, capsys):
-    """Only the material table is an option of the C++ solver too, and has to run."""
+    """Only the last two changes are options of the C++ solver too, and have to run."""
     command = ["changes", "--device", "cpu", "--quick", "--cases", "box-cpml-256"]
     command += ["--precisions", "float64"]
     assert bench_fdtd.main([*command, "--output", str(tmp_path)]) == 0
     assert "Plain runs in place of each change" in capsys.readouterr().out
-    labels = ["plain again", *(f"plain instead of {change}" for change in JOIN + SLABS), *TABLE]
+    labels = ["plain again", *(f"plain instead of {change}" for change in JOIN + SLABS)]
+    labels += TABLE + MIXED
     rows = read(tmp_path / "pairs.csv")
     assert [row["change"] for row in rows] == [name for name in labels for _ in range(10)]
     assert {row["variant"] for row in rows} == {"plain", *labels}
     for row in rows:
         assert (int(row["materials"]) > 0) == (row["variant"] in TABLE)
-    assert {row["limit"] for row in read(tmp_path / "correctness.csv")} == {"identical"}
+        assert row["mixed_precision"] == str(row["variant"] in MIXED)
+    limits = {row["variant"]: row["limit"] for row in read(tmp_path / "correctness.csv")}
+    assert limits.pop(MIXED[0]) == "2e-05"
+    assert set(limits.values()) == {"identical"}
     assert {row["case"] for row in rows} == {"box-cpml-256 (quick)"}
     assert {row["session"] for row in rows} == {"trial (quick)"}
 

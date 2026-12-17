@@ -53,6 +53,12 @@ struct MaterialView {
     const std::uint8_t* numbers[3];  // per E component: the entry of materials for each grid point
 };
 
+// Pointers to ca and cb in single, for fields in double. Not in View for the same reason.
+struct SingleCoefficients {
+    const float* ca[3];
+    const float* cb[3];
+};
+
 // Turns a difference between neighbors into a derivative, modified in the absorbing layers.
 template <typename Real>
 HOST_DEVICE inline Real to_derivative(Real difference, const View<Real>& v,
@@ -138,6 +144,19 @@ HOST_DEVICE inline void update_e(const View<Real>& v, const MaterialView<Real>& 
         const Real curl = curl_of_h(v, a, n, at);
         const Material<Real> material = table.materials[table.numbers[a][n]];
         v.e[a][n] = material.ca * v.e[a][n] + material.cb * curl;
+    }
+}
+
+// The same, with ca and cb in single. With fields in double, C++ converts both to double before it
+// multiplies. That is exact, so nothing is rounded to single except ca and cb themselves.
+template <typename Real>
+HOST_DEVICE inline void update_e(const View<Real>& v, const SingleCoefficients& coefficients, int i,
+                                 int j, int k) {
+    const int at[3] = {i, j, k};
+    const int n = i * v.stride[0] + j * v.stride[1] + k;
+    for (int a = 0; a < 3; ++a) {
+        const Real curl = curl_of_h(v, a, n, at);
+        v.e[a][n] = coefficients.ca[a][n] * v.e[a][n] + coefficients.cb[a][n] * curl;
     }
 }
 

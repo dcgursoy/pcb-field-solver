@@ -74,7 +74,8 @@ def stages_of_session_1(device, quick, output):
     """The plain kernels with their profile, and the changes against them.
 
     It was planned for commit 7844b40, where no change needs a new kernel. The stages take all
-    changes that the scripts and the tests know, so from D-042 on also the material table.
+    changes that the scripts and the tests know, so from D-042 on also the material table, and from
+    D-043 on mixed precision.
     """
     rehearsal = device == "cpu"
     files = ["--output", str(output), "--session", output.name]
@@ -151,9 +152,9 @@ def stages_of_session_1(device, quick, output):
         Stage("ncu-bytes", "profile", 8, profile("bytes", "box-cpml-192")),
         Stage("ncu-reuse", "profile", 10, profile("reuse")),
         Stage("ncu-changes", "profile", 8, profile("changes")),
-        # Eight tests with about 220,000 launches each, and eight of the material table with about
-        # 24,000. How long a T4 takes for them is not known, so they come after everything that only
-        # this session can tell.
+        # Eight tests with about 220,000 launches each. Eight of the material table and four of
+        # mixed precision have about 24,000 each. How long a T4 takes for them is not known, so they
+        # come after everything that only this session can tell.
         Stage("T30b-full", "profile", 6, [*UV_RUN, *PYTEST, "-m", "cuda and many_launches"]),
         Stage("numpy", "cpu", 5, bench("curves", *one_numpy_curve, device="numpy")),
         Stage("cpu", "cpu", 10, bench("curves", *(one_curve or on_colab), device="cpu")),

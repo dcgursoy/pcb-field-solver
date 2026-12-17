@@ -87,6 +87,10 @@ struct CudaOptions {
     // place of 24 bytes per point in single. It is another kernel, in which nvcc fuses other
     // multiplications and additions, so the last bits may differ.
     bool material_table = false;
+    // Keep the six arrays ca and cb in single, the fields and the arithmetic in double. The kernel for
+    // E then reads 24 in place of 48 bytes of them per point. Rounding ca and cb changes the results far
+    // more than the rounding of double does. Only for problems in double and without the material table.
+    bool mixed_precision = false;
 };
 
 // One launch of the kernel for h and then of the one for E, on some planes along x.
@@ -119,14 +123,18 @@ public:
     virtual std::size_t probe_launches() const { return 0; }
     // How many pairs the material table of the solver has, 0 if it uses the arrays ca and cb.
     virtual std::size_t materials() const = 0;
+    // Whether the solver keeps ca and cb in single.
+    virtual bool mixed_precision() const = 0;
 };
 
 // The solver copies what it needs, so one problem can be used for several solvers. Real is float or
-// double. Both throw std::invalid_argument if the material table is asked for and the problem has none.
-// The CUDA version also throws it if an option has an impossible value, and std::runtime_error if a
-// CUDA call fails.
+// double. Both throw std::invalid_argument if the material table is asked for and the problem has none,
+// and if mixed precision is asked for together with the table or for a problem in single. The CUDA
+// version also throws it if an option has an impossible value, and std::runtime_error if a CUDA call
+// fails.
 template <typename Real>
-std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem, bool material_table);
+std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem, bool material_table,
+                                          bool mixed_precision);
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cuda_fdtd(const Problem<Real>& problem, const CudaOptions& options);
 
