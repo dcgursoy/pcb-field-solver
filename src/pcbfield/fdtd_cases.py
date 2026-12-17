@@ -36,6 +36,14 @@ LAUNCH_OPTIONS = [
     {"join_probes": True, "slab": 4},
 ]
 
+# The material table, alone and with options that move launches. On the GPU it needs another kernel
+# for E, which rounds differently from the plain one if operations are fused. So it is held to the
+# limits of T30a, and has to be identical only without fused operations (T31).
+TABLE_OPTIONS = [
+    {"material_table": True},
+    {"material_table": True, "join_probes": True, "slab": 4},
+]
+
 
 def plane_wave_speed(make_solver, frequencies, cell=MM, eps_r=1.0):
     """Phase velocity of a plane wave that travels along x, in m/s.

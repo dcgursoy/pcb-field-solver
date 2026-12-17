@@ -102,6 +102,7 @@ class StandIn:
             if not name.startswith(stand_in.ignored_options):
                 setattr(used, name, value)
         updates = stand_in.module.make_launches(model.shape, used)
+        kernel_for_e = "update_e_table_kernel" if used.material_table else "update_e_kernel"
         points = [len(probe.weights) for probe in model.probes.values()]
         if used.join_probes and points:
             probes = [("record_joined_kernel", ((sum(points) + 127) // 128, 1, 1))]
@@ -116,7 +117,7 @@ class StandIn:
             for step in range(1, steps + 1):
                 for u in updates:
                     launch(step, "update_h_kernel", tuple(u.grid), tuple(u.block))
-                    launch(step, "update_e_kernel", tuple(u.grid), tuple(u.block))
+                    launch(step, kernel_for_e, tuple(u.grid), tuple(u.block))
                 launch(step, "add_source_kernel", (1, 1, 1), (128, 1, 1))
                 for kernel, grid in probes:
                     launch(step, kernel, grid, (128, 1, 1))
@@ -128,6 +129,8 @@ class StandIn:
             set_field=lambda name, values: program["start"].add(name),
             launches=lambda: updates,
             probe_launches=lambda: len(probes) * program["steps"],
+            materials=lambda: 5 if used.material_table else 0,
+            device_bytes=dict,
         )
 
     def make_triad(self, b, c, s):
@@ -214,12 +217,13 @@ SINGLE, DOUBLE = "float32", "float64"
 JOIN = {"join_probes": True}
 BLOCKS = [{"block_z": z, "block_y": y} for z, y in ((64, 4), (128, 1), (1, 128))]
 SLABS = [{"slab": n} for n in (1, 2, 4, 16)]
+TABLE = {"material_table": True}
 # The profiles of D-036 and D-039: case, precision, options.
 PROFILES = {
     "limits": [(c, p, {}) for c in ("box-cpml-256", "via20") for p in (SINGLE, DOUBLE)],
     "bytes": [(f"box-cpml-{n}", p, {}) for n in (192, 256, 320) for p in (SINGLE, DOUBLE)],
-    "changes": [("via20", SINGLE, options) for options in ({}, JOIN, *BLOCKS)]
-    + [("via20", DOUBLE, options) for options in ({}, JOIN)],
+    "changes": [("via20", SINGLE, options) for options in ({}, JOIN, *BLOCKS, TABLE)]
+    + [("via20", DOUBLE, options) for options in ({}, JOIN, TABLE)],
     "reuse": [("box-cpml-192", p, options) for p in (SINGLE, DOUBLE) for options in ({}, *SLABS)],
 }
 
@@ -270,6 +274,7 @@ def test_every_launch_of_the_third_step_is_profiled(scripts, stand_in, tmp_path)
     assert profiled == {
         str({}): PLAIN,
         str(JOIN): [*PLAIN, ("record_joined_kernel", (2, 1, 1), (128, 1, 1))],
+        str(TABLE): [PLAIN[0], ("update_e_table_kernel", *PLAIN[1][1:]), *probes],
         str(BLOCKS[0]): updates((2, 2, 5), (64, 4, 1)) + probes,
         str(BLOCKS[1]): updates((1, 6, 5), (128, 1, 1)) + probes,
         str(BLOCKS[2]): updates((70, 1, 5), (1, 128, 1)) + probes,
@@ -386,7 +391,13 @@ def test_case_that_does_not_fit_is_a_failure(scripts, stand_in, tmp_path, monkey
 
 
 @pytest.mark.parametrize(
-    ("option", "stage"), [("block", "changes"), ("join_probes", "changes"), ("slab", "reuse")]
+    ("option", "stage"),
+    [
+        ("block", "changes"),
+        ("join_probes", "changes"),
+        ("material_table", "changes"),
+        ("slab", "reuse"),
+    ],
 )
 def test_solver_that_ignores_an_option_is_refused(scripts, stand_in, tmp_path, option, stage):
     """The other profiles are still made and kept."""
@@ -413,17 +424,22 @@ def test_account_of_the_solver_is_compared(scripts):
     where = {"points": 2100, "precision": SINGLE}
     asked = [*PLAIN, ("record_kernel", (1, 1, 1), (128, 1, 1))]
     account = where | {"steps": 10, "update_launches": [[[3, 2, 5], [32, 4, 1]]]}
-    account |= {"probe_launches": 10}
+    account |= {"probe_launches": 10, "materials": 0}
     assert scripts.profile_fdtd.why_solver_differs(account, where, asked) == []
     for name, value in {
         "points": 2101,
         "precision": DOUBLE,
         "update_launches": [[[3, 2, 5], [4, 32, 1]]],
         "probe_launches": 1,
+        "materials": 5,
     }.items():
         assert (
             len(scripts.profile_fdtd.why_solver_differs(account | {name: value}, where, asked)) == 1
         )
+    asked[1] = ("update_e_table_kernel", *PLAIN[1][1:])
+    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked)) == 1
+    account["materials"] = 5
+    assert scripts.profile_fdtd.why_solver_differs(account, where, asked) == []
 
 
 # ---- triad ---------------------------------------------------------------------------------------

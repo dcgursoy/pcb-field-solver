@@ -2,6 +2,7 @@
 // with DeviceArray on the GPU.
 #pragma once
 
+#include <stdexcept>
 #include <vector>
 
 #include "fdtd.h"
@@ -19,7 +20,11 @@ std::size_t bytes_of(const Array& array) {
 template <typename Real, template <typename> class Array>
 class Storage {
 public:
-    explicit Storage(const Problem<Real>& problem) {
+    // With material_table, the table takes the place of the arrays ca and cb.
+    Storage(const Problem<Real>& problem, bool material_table) {
+        if (material_table && problem.materials.empty()) {
+            throw std::invalid_argument("the problem has no material table");
+        }
         const std::array<int, 3>& size = problem.size;
         const int stride[3] = {size[1] * size[2], size[2], 1};
         points_ = size[0] * stride[0];
@@ -29,8 +34,8 @@ public:
             view_.stride[a] = stride[a];
             view_.e[a] = zeros(points_, bytes_.fields);
             view_.h[a] = zeros(points_, bytes_.fields);
-            view_.ca[a] = copy(problem.ca[a], bytes_.coefficients);
-            view_.cb[a] = copy(problem.cb[a], bytes_.coefficients);
+            view_.ca[a] = material_table ? nullptr : copy(problem.ca[a], bytes_.coefficients);
+            view_.cb[a] = material_table ? nullptr : copy(problem.cb[a], bytes_.coefficients);
             view_.e_axis[a] = copy(problem.e_axis[a], problem.pml_cells[a]);
             view_.h_axis[a] = copy(problem.h_axis[a], problem.pml_cells[a]);
             for (int f = 0; f < 3; ++f) {
@@ -40,9 +45,22 @@ public:
                 view_.psi_h[f][a] = count > 0 ? zeros(count, bytes_.psi) : nullptr;
             }
         }
+        if (material_table) {
+            materials_ = std::make_unique<Array<Material<Real>>>(problem.materials);
+            bytes_.coefficients += bytes_of(*materials_);
+            table_.materials = materials_->data();
+            for (int a = 0; a < 3; ++a) {
+                const std::vector<std::uint8_t>& numbers = problem.material_numbers[a];
+                numbers_[a] = std::make_unique<Array<std::uint8_t>>(numbers);
+                bytes_.coefficients += bytes_of(*numbers_[a]);
+                table_.numbers[a] = numbers_[a]->data();
+            }
+        }
     }
 
     const View<Real>& view() const { return view_; }
+    const MaterialView<Real>& table() const { return table_; }  // only if materials() is not 0
+    std::size_t materials() const { return materials_ ? materials_->size() : 0; }
     int points() const { return points_; }
     Real* field(int number) const { return number < 3 ? view_.e[number] : view_.h[number - 3]; }
     // Only the arrays in here. A solver adds its sources and probes.
@@ -66,9 +84,12 @@ private:
     }
 
     View<Real> view_;
+    MaterialView<Real> table_{};
     int points_;
     DeviceBytes bytes_;
     std::vector<std::unique_ptr<Array<Real>>> arrays_;
+    std::unique_ptr<Array<Material<Real>>> materials_;  // null without the material table
+    std::unique_ptr<Array<std::uint8_t>> numbers_[3];
 };
 
 }  // namespace pcbfield

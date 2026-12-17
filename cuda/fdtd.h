@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -35,12 +36,25 @@ struct Probe {
     std::vector<int> index;
 };
 
+// One of the different pairs (ca, cb) that occur in a problem. There are more of them than real
+// materials: edges between two materials have an average of both, and in double the averages of equal
+// materials can differ in their last bits.
+template <typename Real>
+struct Material {
+    Real ca;
+    Real cb;
+};
+
 template <typename Real>
 struct Problem {
     std::array<int, 3> size;       // grid points per axis
     std::array<int, 3> pml_cells;  // thickness of the absorbing layers at the ends of each axis
     Real c_dt;                     // speed of light times the time step
     std::array<std::vector<Real>, 3> ca, cb;  // E = ca * E + cb * curl h
+    // The same once more, for solvers with the option material_table: all different pairs, and for each
+    // E component which of them every grid point has. Empty until it is needed.
+    std::vector<Material<Real>> materials;
+    std::array<std::vector<std::uint8_t>, 3> material_numbers;
     std::array<AxisTable<Real>, 3> e_axis;    // derivatives of E, between the grid lines
     std::array<AxisTable<Real>, 3> h_axis;    // derivatives of h, on the grid lines
     std::vector<PointSource<Real>> sources;
@@ -50,15 +64,16 @@ struct Problem {
 // Memory that the arrays of a solver take, by what they hold.
 struct DeviceBytes {
     std::size_t fields = 0;        // E and h
-    std::size_t coefficients = 0;  // ca, cb and the tables of the axes
+    std::size_t coefficients = 0;  // ca, cb or the material table, and the tables of the axes
     std::size_t psi = 0;           // E and h in the absorbing layers
     std::size_t sources = 0;       // points and weights; the GPU never holds the waveform
     std::size_t probes = 0;        // points
     std::size_t records = 0;       // values at the probes during the last run
 };
 
-// How the GPU solver launches its kernels. The defaults are the plain version, which the others are
-// measured against. No option here changes the results, not even in the last bit.
+// Variants of the GPU solver. The defaults are the plain version, which the others are measured
+// against. The first four only choose how the kernels are launched. They do not change the results, not
+// even in the last bit.
 struct CudaOptions {
     // Points along z and y that one block of threads updates. Along x it is always one point.
     int block_z = 32;
@@ -68,6 +83,10 @@ struct CudaOptions {
     int slab = 0;
     // Record all probes with one launch per time step instead of one launch per probe.
     bool join_probes = false;
+    // Take ca and cb from the material table in place of six arrays. The kernel for E then reads 3 in
+    // place of 24 bytes per point in single. It is another kernel, in which nvcc fuses other
+    // multiplications and additions, so the last bits may differ.
+    bool material_table = false;
 };
 
 // One launch of the kernel for h and then of the one for E, on some planes along x.
@@ -98,13 +117,16 @@ public:
     virtual std::vector<Launch> launches() const { return {}; }
     // How many launches recorded the probes during the last run, for the same reason.
     virtual std::size_t probe_launches() const { return 0; }
+    // How many pairs the material table of the solver has, 0 if it uses the arrays ca and cb.
+    virtual std::size_t materials() const = 0;
 };
 
 // The solver copies what it needs, so one problem can be used for several solvers. Real is float or
-// double. The CUDA version throws std::runtime_error if a CUDA call fails, and std::invalid_argument
-// if an option has an impossible value.
+// double. Both throw std::invalid_argument if the material table is asked for and the problem has none.
+// The CUDA version also throws it if an option has an impossible value, and std::runtime_error if a
+// CUDA call fails.
 template <typename Real>
-std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem);
+std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem, bool material_table);
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cuda_fdtd(const Problem<Real>& problem, const CudaOptions& options);
 

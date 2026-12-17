@@ -49,7 +49,7 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 markers = [
     "cuda: needs an NVIDIA GPU",
-    "many_launches: about 220000 kernel launches; too slow under compute-sanitizer",
+    "many_launches: 24000 to 220000 kernel launches; too slow under compute-sanitizer",
 ]
 
 [tool.ruff]

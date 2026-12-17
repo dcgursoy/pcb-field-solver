@@ -7,7 +7,11 @@ WHAT is a case of bench_fdtd.py, "triad", or "fill_index", a kernel that writes 
 whether the profiler can read the counters at all (gpu_check.py).
 
 The solver writes its own account of what it launched into FILE. profile_fdtd.py compares that with
-what the profiler saw.
+what the profiler saw. The account also has the bytes of its arrays and the number of pairs in its
+material table, which need no GPU:
+
+    python scripts/profile_target.py via20 --device cpu --options '{"material_table": true}' \\
+        --account FILE
 """
 
 import argparse
@@ -27,7 +31,7 @@ STEPS = 10
 def run_triad(points):
     make_triad(points).run(STEPS)
     account = {"points": points, "precision": SINGLE, "steps": STEPS}
-    return account | {"update_launches": [], "probe_launches": 0}
+    return account | {"materials": 0, "update_launches": [], "probe_launches": 0}
 
 
 def run_solver(case, device, precision, options, quick):
@@ -40,6 +44,8 @@ def run_solver(case, device, precision, options, quick):
         "points": int(np.prod(solver.shape)),
         "precision": solver.dtype.name,
         "steps": STEPS,
+        "bytes": solver.device_bytes(),
+        "materials": solver.materials(),
         "update_launches": [[launch.grid, launch.block] for launch in solver.launches()],
         "probe_launches": solver.probe_launches(),
     }

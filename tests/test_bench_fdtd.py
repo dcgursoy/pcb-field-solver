@@ -31,13 +31,14 @@ VIAS = {"via80": 731320, "via80-no-probes": 731320, "via20": 3031950, "via20-no-
 JOIN = ["join_probes=True"]
 BLOCKS = ["block_z=64 block_y=4", "block_z=128 block_y=1", "block_z=1 block_y=128"]
 SLABS = ["slab=1", "slab=2", "slab=4", "slab=16"]
+TABLE = ["material_table=True"]
 CHANGES = {
-    ("via80", "float32"): JOIN,
-    ("via80", "float64"): JOIN,
-    ("via20", "float32"): JOIN + BLOCKS + SLABS,
-    ("via20", "float64"): JOIN + SLABS,
-    ("box-cpml-256", "float32"): JOIN + BLOCKS + SLABS,
-    ("box-cpml-256", "float64"): JOIN + SLABS,
+    ("via80", "float32"): JOIN + TABLE,
+    ("via80", "float64"): JOIN + TABLE,
+    ("via20", "float32"): JOIN + BLOCKS + SLABS + TABLE,
+    ("via20", "float64"): JOIN + SLABS + TABLE,
+    ("box-cpml-256", "float32"): JOIN + BLOCKS + SLABS + TABLE,
+    ("box-cpml-256", "float64"): JOIN + SLABS + TABLE,
     ("box-cpml-192", "float32"): SLABS,
     ("box-cpml-192", "float64"): SLABS,
 }
@@ -80,6 +81,7 @@ class StandIn:
         self.run_seconds = lambda solver, steps: 1e-3 * steps
         self.extra_bytes = 0  # what the GPU takes beyond the counted bytes
         self.wrong = {}  # label of a variant: the field or probe in which it is wrong
+        self.error = 0  # by how much, 0 for the next number
 
     def free_device_bytes(self):
         self.events.append(("free",))
@@ -116,6 +118,7 @@ class StandIn:
                 values = np.ones(shape, self.dtype)
                 if stand_in.wrong.get(self.label) == name:
                     values.flat[-1] = np.nextafter(values.flat[-1], values.dtype.type(2))
+                    values.flat[-1] += stand_in.error
                 return values
 
             def field(self, name):
@@ -129,6 +132,9 @@ class StandIn:
 
             def probe_launches(self):
                 return 7 * self.runs[-1]
+
+            def materials(self):
+                return 5 if self.options.get("material_table") else 0
 
             def device_bytes(self):
                 return {"fields": 600, "coefficients": 300, "psi": 60, "sources": 0} | {
@@ -231,6 +237,7 @@ def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
                 assert int(row["planes"]) == solver.launched[0].grid[2]
                 assert int(row["update_launches"]) == len(solver.launched)
                 assert int(row["probe_launches"]) == 7 * steps
+                assert int(row["materials"]) == (5 if solver.label == TABLE[0] else 0)
                 # The state of the GPU right before and right after this run, not of another one.
                 assert float(row["sm_mhz_after"]) - float(row["sm_mhz_before"]) == pytest.approx(
                     1.1 * float(row["seconds"])
@@ -254,16 +261,47 @@ def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
 
 
 @pytest.mark.parametrize("where", ["Hz", "a"])  # a field, and the probe of the via
-def test_wrong_variant_is_not_timed(bench_fdtd, stand_in, tmp_path, where):
-    """T33: one number that is wrong in its last bit is enough."""
+def test_wrong_variant_is_not_timed(
+    bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch, where
+):
+    """T33: one number that is wrong in its last bit is enough, also if operations are fused."""
+    monkeypatch.setattr(cuda_module, "fused_multiply_adds", True)
     stand_in.wrong = {"join_probes=True": where}
     command = ["changes", "--device", "cuda", "--cases", "via20", "--output", str(tmp_path)]
     assert bench_fdtd.main([*command, "--precisions", "float32"]) == 1
     results = {row["variant"]: row["result"] for row in read(tmp_path / "correctness.csv")}
     assert results.pop("join_probes=True") == "FAIL"
-    assert list(results) == ["plain again", *BLOCKS, *SLABS] and set(results.values()) == {"pass"}
+    assert list(results) == ["plain again", *BLOCKS, *SLABS, *TABLE]
+    assert set(results.values()) == {"pass"}
     timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
     assert timed == {row["change"] for row in read(tmp_path / "verdicts.csv")} == set(results)
+
+
+@pytest.mark.parametrize(
+    ("precision", "fused", "error", "passes"),
+    [
+        ("float32", True, 1.9e-5, True),
+        ("float32", True, 2.1e-5, False),
+        ("float32", True, np.nan, False),
+        ("float64", True, 4.9e-14, True),
+        ("float64", True, 5.1e-14, False),
+        ("float32", False, 0, False),
+    ],
+)
+def test_limit_of_t33_for_the_material_table(
+    bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch, precision, fused, error, passes
+):
+    """It is another kernel, so the GPU may round differently, but only if it fuses operations."""
+    monkeypatch.setattr(cuda_module, "fused_multiply_adds", fused)
+    stand_in.wrong, stand_in.error = {"material_table=True": "Hz"}, error
+    command = ["changes", "--device", "cuda", "--cases", "via80", "--output", str(tmp_path)]
+    assert bench_fdtd.main([*command, "--precisions", precision]) == (0 if passes else 1)
+    row = read(tmp_path / "correctness.csv")[-1]
+    limit = {"float32": "2e-05", "float64": "5e-14"}[precision] if fused else "identical"
+    assert (row["variant"], row["limit"]) == ("material_table=True", limit)
+    assert row["result"] == ("pass" if passes else "FAIL")
+    timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
+    assert timed == {"plain again", *JOIN, *(TABLE if passes else [])}
 
 
 def test_nothing_is_compared_with_a_plain_solver_that_does_not_repeat(
@@ -279,15 +317,19 @@ def test_nothing_is_compared_with_a_plain_solver_that_does_not_repeat(
 
 
 def test_rehearsal_of_the_changes_says_that_plain_ran(bench_fdtd, tmp_path, capsys):
-    command = ["changes", "--device", "cpu", "--quick", "--cases", "box-cpml-192"]
-    command += ["--precisions", "float32"]
+    """Only the material table is an option of the C++ solver too, and has to run."""
+    command = ["changes", "--device", "cpu", "--quick", "--cases", "box-cpml-256"]
+    command += ["--precisions", "float64"]
     assert bench_fdtd.main([*command, "--output", str(tmp_path)]) == 0
     assert "Plain runs in place of each change" in capsys.readouterr().out
-    labels = ["plain again", *(f"plain instead of {change}" for change in SLABS)]
+    labels = ["plain again", *(f"plain instead of {change}" for change in JOIN + SLABS), *TABLE]
     rows = read(tmp_path / "pairs.csv")
     assert [row["change"] for row in rows] == [name for name in labels for _ in range(10)]
     assert {row["variant"] for row in rows} == {"plain", *labels}
-    assert {row["case"] for row in rows} == {"box-cpml-192 (quick)"}
+    for row in rows:
+        assert (int(row["materials"]) > 0) == (row["variant"] in TABLE)
+    assert {row["limit"] for row in read(tmp_path / "correctness.csv")} == {"identical"}
+    assert {row["case"] for row in rows} == {"box-cpml-256 (quick)"}
     assert {row["session"] for row in rows} == {"trial (quick)"}
 
 

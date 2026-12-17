@@ -3013,3 +3013,54 @@ kernels has confirmed the prediction about what limits them. Three were written 
 branch that was not pushed: the material table, mixed precision and the h kernel in shared memory (commits 13 to 15
 of the plan). That broke the order of D-036. The prediction held, so the list of changes did not have to be
 reconsidered. The three land after this entry, with all tests run again.
+
+### D-042: the material table, an option of the CUDA and the C++ solver (2026-12-16)
+
+`material_table=True` replaces the six arrays ca and cb by a list of their different pairs and one byte per E component
+and point, which says which pair the point has (D-036). The arrays stay the default and the baseline. It was written
+before any GPU run of Phase 5. The choices that D-036 left open:
+
+- **A pair is not a material.** Edges between two materials have an average of both. In double, averages of equal
+  materials can also differ in their last bits, which is why double has more pairs than single. Python looks for the
+  pairs in the arrays that the plain solver would get, in the same precision, so both solvers use the same numbers.
+- **More than 256 pairs are an error** that says to use the arrays. A graded grid that cuts materials in many
+  different ways could get there. The cases here are far from it, see below.
+- **The table has a kernel of its own,** `update_e_table_kernel`. The plain kernels stay as they were in 7844b40. This
+  was checked by compiling both versions: the machine code of every kernel that existed before is the same byte for
+  byte, in single and double, with and without fused multiply-adds (trial, not kept in the repo).
+- **The update equation is in `fdtd_update.h`** like all others, so the C++ solver runs it too, and CI tests it.
+- **T33 allows a difference on the GPU.** The PTX shows that nvcc fuses the product ca E with the addition in the
+  plain kernel and the product cb curl h in the new one. Both are right, but they round differently. So the limits are
+  those of D-036, 2e-5 in single and 5e-14 in double. A build without fused multiply-adds has to give identical results.
+- **`bench_fdtd.py` compares it** on `via80`, `via20` and `box-cpml` 256³ in both precisions, after the other changes.
+  `profile_fdtd.py` collects its bytes on `via20`, and `phase5_identical.py` has it in T31. The number of pairs is a
+  column of every timed run, so a row shows whether the solver used the table.
+- **The first session is meant for 7844b40, without the table.** The stages of D-041 take every change that the scripts
+  know. Run on a later commit, `changes`, T31, `ncu-changes` and the long version of T30b would include the table under
+  the same time limits. In the last one these are eight more tests with about 24,000 launches each (counted).
+
+**Counted,** with `profile_target.py CASE --device cpu --options '{"material_table": true}' --account FILE`. The bytes are
+those of the fields, ca and cb or the table, and the small tables of the axes, in memory and per point:
+
+| Case | Pairs, single | Pairs, double | Single, arrays | Single, table | Double, arrays | Double, table |
+|---|---|---|---|---|---|---|
+| `via80` | 4 | 11 | 48.0 B | 27.0 B | 96.0 B | 51.0 B |
+| `via20` | 4 | 11 | 48.0 B | 27.0 B | 96.0 B | 51.0 B |
+| `box-cpml` 192³ | 4 | 10 | 48.0 B | 27.0 B | 96.0 B | 51.0 B |
+| `box-cpml` 256³ | 4 | 10 | 48.0 B | 27.0 B | 96.0 B | 51.0 B |
+
+These are the 44 % less in single that D-036 counted, and 47 % less in double. The table itself has at most 11 pairs of
+16 B, which does not show here. The psi values come on top and do not change.
+
+**Checked so far, without a GPU:**
+- The C++ solver gives the same numbers with the table as with the arrays, and as NumPy, on the four sets of
+  boundaries in both precisions. CI repeats this.
+- The CUDA code was compiled for the CPU, where a loop runs the threads one after the other (an emulation, not kept in
+  the repo). It passed T30a and T31 there, alone and together with slabs and joined probes, and the address sanitizer
+  found nothing.
+- To see whether correct code can meet T33, the C++ solver was built with the fused operations that nvcc chose for the
+  two kernels. After 200 steps the solver with the table differed from the plain one by at most 5.6e-6 in single and
+  1.1e-14 in double, on `box-cpml` 64³, 128³ and 256³, `box-pec` 128³, `via80` and `via20` (trial, not kept in the
+  repo).
+
+**Open:** whether it is faster, and T30a, T31 and T33 on a GPU. That is for the second session on Colab.

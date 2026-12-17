@@ -8,13 +8,21 @@ import numpy as np
 import pytest
 
 from pcbfield import fdtd_cases
-from pcbfield.fdtd_cases import BOUNDARIES, LAUNCH_OPTIONS
+from pcbfield.fdtd_cases import BOUNDARIES, LAUNCH_OPTIONS, TABLE_OPTIONS
 from pcbfield.fdtd_compiled import CompiledFdtd, CompiledProblem
 from pcbfield.fdtd_numpy import FIELDS, NumpyFdtd
 
 # Allowed difference relative to the largest value, after 200 steps. The GPU rounds a multiplication
 # and an addition once where the CPU rounds twice, so the results cannot be identical.
 TOLERANCE = {np.float32: 2e-5, np.float64: 5e-14}
+# T30a: the same after 1000 steps.
+LATE_TOLERANCE = {np.float32: 1e-4, np.float64: 1e-12}
+
+# Steps of two runs. On the GPU the many launches of the full test take a while.
+SHORT_AND_FULL = [
+    pytest.param((10, 10), id="short"),
+    pytest.param((400, 600), id="full", marks=pytest.mark.many_launches),
+]
 
 
 @pytest.fixture(params=["cpu", pytest.param("cuda", marks=pytest.mark.cuda)])
@@ -45,6 +53,32 @@ def test_solver_matches_numpy(device, boundaries, dtype):
         assert difference <= 10 * TOLERANCE[dtype] * np.abs(expected).max(), name
 
 
+def run_from_noise(solver, model, steps):
+    fdtd_cases.start_from_noise(solver, model)
+    for count in steps:
+        solver.run(count)
+    return solver
+
+
+def assert_close(solver, reference, limit, message=""):
+    """All fields and probes, relative to the largest value of all fields or of the probe."""
+    scale = max(np.abs(reference.field(name)).max() for name in FIELDS)
+    for name in FIELDS:
+        difference = np.abs(solver.field(name) - reference.field(name)).max()
+        assert difference <= limit * scale, (message, name)
+    for name in reference.probes:
+        expected = reference.probe(name)
+        difference = np.abs(solver.probe(name) - expected).max()
+        assert difference <= limit * np.abs(expected).max(), (message, name)
+
+
+def assert_identical(solver, other, message=""):
+    for name in FIELDS:
+        np.testing.assert_array_equal(solver.field(name), other.field(name), message)
+    for name in other.probes:
+        np.testing.assert_array_equal(solver.probe(name), other.probe(name), message)
+
+
 def as_tuples(launches):
     return [(launch.first, tuple(launch.grid), tuple(launch.block)) for launch in launches]
 
@@ -73,13 +107,7 @@ def test_launches_of_one_step(cuda_module):
 
 
 @pytest.mark.cuda
-@pytest.mark.parametrize(
-    "steps",
-    [
-        pytest.param((10, 10), id="short"),
-        pytest.param((400, 600), id="full", marks=pytest.mark.many_launches),
-    ],
-)
+@pytest.mark.parametrize("steps", SHORT_AND_FULL)
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 @pytest.mark.parametrize("boundaries", BOUNDARIES)
 def test_launch_options_do_not_change_the_result(gpu, boundaries, dtype, steps):
@@ -91,37 +119,20 @@ def test_launch_options_do_not_change_the_result(gpu, boundaries, dtype, steps):
     """
     model = fdtd_cases.busy_model_with_more_probes(BOUNDARIES[boundaries])
     problem = CompiledProblem(model, dtype)
-
-    def run(solver):
-        fdtd_cases.start_from_noise(solver, model)
-        for count in steps:
-            solver.run(count)
-        return solver
-
-    reference = run(NumpyFdtd(model, dtype))
-    plain = run(CompiledFdtd(model, "cuda", dtype, problem=problem))
-    limit = {np.float32: 1e-4, np.float64: 1e-12}[dtype]
-    scale = max(np.abs(reference.field(name)).max() for name in FIELDS)
-    for name in FIELDS:
-        difference = np.abs(plain.field(name) - reference.field(name)).max()
-        assert difference <= limit * scale, name
-    for name in model.probes:
-        expected = reference.probe(name)
-        difference = np.abs(plain.probe(name) - expected).max()
-        assert difference <= limit * np.abs(expected).max(), name
+    reference = run_from_noise(NumpyFdtd(model, dtype), model, steps)
+    plain = run_from_noise(CompiledFdtd(model, "cuda", dtype, problem=problem), model, steps)
+    assert_close(plain, reference, LATE_TOLERANCE[dtype])
 
     for options in LAUNCH_OPTIONS:
-        solver = run(CompiledFdtd(model, "cuda", dtype, problem=problem, **options))
+        solver = CompiledFdtd(model, "cuda", dtype, problem=problem, **options)
+        run_from_noise(solver, model, steps)
         launches = as_tuples(solver.launches())
         block = (options.get("block_z", 32), options.get("block_y", 4), 1)
         assert {launch[2] for launch in launches} == {block}, options
         assert launches[0][1][2] == options.get("slab", model.shape[0]), options
         launches_per_step = 1 if options.get("join_probes") else len(model.probes)
         assert solver.probe_launches() == launches_per_step * steps[-1], options
-        for name in FIELDS:
-            np.testing.assert_array_equal(solver.field(name), plain.field(name), str(options))
-        for name in model.probes:
-            np.testing.assert_array_equal(solver.probe(name), plain.probe(name), str(options))
+        assert_identical(solver, plain, str(options))
 
 
 @pytest.mark.cuda
@@ -140,6 +151,86 @@ def test_joined_probes(gpu):
     without.run(5)
     assert without.probe_launches() == 0
     np.testing.assert_array_equal(without.field("Ez"), plain.field("Ez"))
+
+
+@pytest.mark.cuda
+@pytest.mark.parametrize("steps", SHORT_AND_FULL)
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("boundaries", BOUNDARIES)
+def test_material_table_on_the_gpu(gpu, boundaries, dtype, steps):
+    """T30a for the kernel that uses the table. Launching it differently changes nothing (T30b)."""
+    model = fdtd_cases.busy_model_with_more_probes(BOUNDARIES[boundaries])
+    problem = CompiledProblem(model, dtype)
+    reference = run_from_noise(NumpyFdtd(model, dtype), model, steps)
+    alone, *others = (
+        run_from_noise(CompiledFdtd(model, "cuda", dtype, problem=problem, **options), model, steps)
+        for options in TABLE_OPTIONS
+    )
+    assert alone.materials() > 0  # it does use the table
+    assert_close(alone, reference, LATE_TOLERANCE[dtype])
+    for solver, options in zip(others, TABLE_OPTIONS[1:], strict=True):
+        assert solver.materials() == alone.materials()
+        assert len(solver.launches()) > 1 == len(alone.launches())
+        assert_identical(solver, alone, str(options))
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("boundaries", BOUNDARIES)
+def test_material_table_gives_identical_results_on_the_cpu(cuda_module, boundaries, dtype):
+    model = fdtd_cases.busy_model(BOUNDARIES[boundaries])
+    problem = CompiledProblem(model, dtype)
+    plain, table = (
+        CompiledFdtd(model, "cpu", dtype, problem=problem, material_table=use)
+        for use in (False, True)
+    )
+    pairs = set()  # counted in another way
+    for ca, cb in model.e_coefficients().values():
+        pairs |= set(zip(ca.astype(dtype).flat, cb.astype(dtype).flat, strict=True))
+    assert (plain.materials(), table.materials()) == (0, len(pairs))
+    for solver in (plain, table):
+        run_from_noise(solver, model, (80, 120))
+    assert_identical(table, plain)
+
+
+def test_material_table_has_room_for_256_pairs(cuda_module):
+    """One more does not fit into a byte. The message has to say what to do then."""
+    model = fdtd_cases.busy_model()
+    points = np.prod(model.shape)
+
+    def problem_with(count):
+        problem = CompiledProblem(model, np.float64)
+        for component in range(3):
+            # The numbers of the materials are spread over all points and all three components.
+            material = (np.arange(points) + component * count // 3) % count
+            # ca takes 16 values and cb 17, so that neither of them alone tells the pairs apart.
+            ca, cb = 1 - material % 16 / 100, (1 + material // 16) / 100
+            problem.arrays.set_coefficients(component, ca, cb)
+        return problem
+
+    problem = problem_with(256)
+    plain, table = (
+        CompiledFdtd(model, "cpu", np.float64, problem=problem, material_table=use)
+        for use in (False, True)
+    )
+    assert table.materials() == 256
+    for solver in (plain, table):
+        run_from_noise(solver, model, (20,))
+    assert_identical(table, plain)
+
+    problem = problem_with(257)
+    with pytest.raises(ValueError, match="257 different pairs.*material_table=False"):
+        CompiledFdtd(model, "cpu", np.float64, problem=problem, material_table=True)
+    CompiledFdtd(model, "cpu", np.float64, problem=problem, material_table=False).run(1)
+
+
+def test_solver_without_its_material_table_is_refused(cuda_module):
+    """Python makes the table first. C++ code that forgets it would read from a null pointer."""
+    problem = CompiledProblem(fdtd_cases.busy_model(), np.float32)
+    options = cuda_module.CudaOptions()
+    options.material_table = True
+    for make, option in ((cuda_module.make_cpu_fdtd, True), (cuda_module.make_cuda_fdtd, options)):
+        with pytest.raises(ValueError, match="no material table"):
+            make(problem.arrays, option)
 
 
 def test_options_that_make_no_sense_are_refused(cuda_module):
@@ -235,10 +326,12 @@ def test_solver_uses_the_arrays_of_the_given_problem(cuda_module):
     expected = CompiledFdtd(model, "cpu", np.float64)
     model.eps_r[:] = 2.0
     solver = CompiledFdtd(model, "cpu", np.float64, problem=problem)
+    table = CompiledFdtd(model, "cpu", np.float64, problem=problem, material_table=True)
     changed = CompiledFdtd(model, "cpu", np.float64)
-    for s in (expected, solver, changed):
+    for s in (expected, solver, table, changed):
         s.run(40)
     np.testing.assert_array_equal(solver.field("Ez"), expected.field("Ez"))
+    np.testing.assert_array_equal(table.field("Ez"), expected.field("Ez"))
     assert not np.array_equal(changed.field("Ez"), expected.field("Ez"))
 
 
@@ -251,17 +344,22 @@ def test_problem_of_another_model_or_precision_is_refused(cuda_module):
         CompiledFdtd(model, "cpu", np.float32, problem=problem)
 
 
+@pytest.mark.parametrize("material_table", [False, True])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_counted_bytes(device, dtype):
+def test_counted_bytes(device, dtype, material_table):
     model = fdtd_cases.busy_model(BOUNDARIES["mixed"])  # layers of 5 cells along x and y, not z
-    solver = CompiledFdtd(model, device, dtype)
+    solver = CompiledFdtd(model, device, dtype, material_table=material_table)
     real = np.dtype(dtype).itemsize
     nx, ny, nz = model.shape
     points = nx * ny * nz
+    # ca and cb per E component; with the table, one byte per E component and ca and cb per pair
+    ca_and_cb = 6 * points * real
+    if material_table:
+        ca_and_cb = 3 * points + solver.materials() * 2 * real
     expected = {
         "fields": 6 * points * real,
-        # ca and cb per E component; three factors at every grid line and between the lines
-        "coefficients": (6 * points + 3 * sum(2 * n - 1 for n in model.shape)) * real,
+        # besides them, three factors at every grid line and between the lines
+        "coefficients": ca_and_cb + 3 * sum(2 * n - 1 for n in model.shape) * real,
         # per axis, two components of E and two of h have a derivative along it
         "psi": 4 * 2 * 5 * (ny * nz + nx * nz) * real,
         "sources": (5 + 1) * (4 + real),  # an index of 4 bytes and a weight per point

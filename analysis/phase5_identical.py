@@ -65,8 +65,10 @@ def main(arguments):
     if options.device == "cuda" and _cuda.fused_multiply_adds:
         sys.exit("T31 needs a build without fused multiply-adds: PCBFIELD_FMAD=OFF")
 
-    # The C++ solver has no variants. The empty options are the plain version.
-    variants = [{}] if options.device == "cpu" else [{}, *fdtd_cases.LAUNCH_OPTIONS]
+    # The empty options are the plain version. The C++ solver has no launches to vary.
+    variants = [{}, *fdtd_cases.LAUNCH_OPTIONS, *fdtd_cases.TABLE_OPTIONS]
+    if options.device == "cpu":
+        variants = [{}, {"material_table": True}]
     rows = []
     for name, boundaries in fdtd_cases.BOUNDARIES.items():
         model = fdtd_cases.busy_model_with_more_probes(boundaries)

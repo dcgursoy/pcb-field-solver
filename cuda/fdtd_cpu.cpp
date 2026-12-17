@@ -14,14 +14,22 @@ using HostArray = std::vector<T>;
 template <typename Real>
 class CpuFdtd : public Fdtd<Real> {
 public:
-    explicit CpuFdtd(const Problem<Real>& problem)
-        : storage_(problem), sources_(problem.sources), probes_(problem.probes) {}
+    CpuFdtd(const Problem<Real>& problem, bool material_table)
+        : storage_(problem, material_table), sources_(problem.sources), probes_(problem.probes) {}
 
     void run(int steps) override {
         samples_.assign(probes_.size(), {});
         for (int s = 0; s < steps; ++s) {
             for_all_points([](const View<Real>& v, int i, int j, int k) { update_h(v, i, j, k); });
-            for_all_points([](const View<Real>& v, int i, int j, int k) { update_e(v, i, j, k); });
+            if (storage_.materials() > 0) {
+                const MaterialView<Real> table = storage_.table();
+                for_all_points([table](const View<Real>& v, int i, int j, int k) {
+                    update_e(v, table, i, j, k);
+                });
+            } else {
+                for_all_points(
+                    [](const View<Real>& v, int i, int j, int k) { update_e(v, i, j, k); });
+            }
             apply_sources();
             record_probes();
             ++step_;
@@ -52,6 +60,8 @@ public:
         }
         return bytes;
     }
+
+    std::size_t materials() const override { return storage_.materials(); }
 
 private:
     template <typename Update>
@@ -97,10 +107,10 @@ private:
 }  // namespace
 
 template <typename Real>
-std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem) {
-    return std::make_unique<CpuFdtd<Real>>(problem);
+std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem, bool material_table) {
+    return std::make_unique<CpuFdtd<Real>>(problem, material_table);
 }
-template std::unique_ptr<Fdtd<float>> make_cpu_fdtd(const Problem<float>&);
-template std::unique_ptr<Fdtd<double>> make_cpu_fdtd(const Problem<double>&);
+template std::unique_ptr<Fdtd<float>> make_cpu_fdtd(const Problem<float>&, bool);
+template std::unique_ptr<Fdtd<double>> make_cpu_fdtd(const Problem<double>&, bool);
 
 }  // namespace pcbfield

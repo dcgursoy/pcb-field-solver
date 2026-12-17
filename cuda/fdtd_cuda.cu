@@ -1,5 +1,6 @@
-// FDTD on the GPU. This is the plain version: one kernel per field update, one thread per grid point.
-// CudaOptions only choose how the work is split into launches and blocks.
+// FDTD on the GPU: one kernel per field update, one thread per grid point. CudaOptions choose how the
+// work is split into launches and blocks, and where the kernel for E finds ca and cb. The defaults are
+// the plain version.
 #include <algorithm>
 #include <stdexcept>
 
@@ -37,7 +38,7 @@ JoinedPoints join(const std::vector<Probe>& probes) {
 
 }  // namespace
 
-// Both update kernels start at the plane `first` and go on for as many planes as there are blocks along
+// All update kernels start at the plane `first` and go on for as many planes as there are blocks along
 // x. The x of a thread is z of the grid: by default the 32 threads that run together are neighbors along
 // z, so the values they load are neighbors in memory.
 template <typename Real>
@@ -57,6 +58,18 @@ __global__ void update_e_kernel(View<Real> v, int first) {
     const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
     if (i < v.size[0] && j < v.size[1] && k < v.size[2]) {
         update_e(v, i, j, k);
+    }
+}
+
+// Takes the place of update_e_kernel if ca and cb come from the material table. It is a kernel of its
+// own and not a branch in the plain one, so that the plain one stays the baseline that it was.
+template <typename Real>
+__global__ void update_e_table_kernel(View<Real> v, MaterialView<Real> table, int first) {
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    const int j = blockIdx.y * blockDim.y + threadIdx.y;
+    const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
+    if (i < v.size[0] && j < v.size[1] && k < v.size[2]) {
+        update_e(v, table, i, j, k);
     }
 }
 
@@ -98,12 +111,13 @@ namespace {
 template <typename Real>
 class CudaFdtd : public Fdtd<Real> {
 public:
-    CudaFdtd(const Problem<Real>& problem, const std::vector<Launch>& launches, bool join_probes)
-        : storage_(problem), launches_(launches) {
+    CudaFdtd(const Problem<Real>& problem, const CudaOptions& options)
+        : launches_(make_launches(problem.size, options)),
+          storage_(problem, options.material_table) {
         for (const PointSource<Real>& s : problem.sources) {
             sources_.push_back(std::make_unique<DeviceSource>(s));
         }
-        if (join_probes && !problem.probes.empty()) {
+        if (options.join_probes && !problem.probes.empty()) {
             joined_ = std::make_unique<JoinedProbes>(join(problem.probes));
         } else {
             for (const Probe& p : problem.probes) {
@@ -177,6 +191,7 @@ public:
 
     std::vector<Launch> launches() const override { return launches_; }
     std::size_t probe_launches() const override { return probe_launches_; }
+    std::size_t materials() const override { return storage_.materials(); }
 
 private:
     struct DeviceSource {
@@ -210,8 +225,12 @@ private:
             const dim3 block = to_dim3(launch.block);
             update_h_kernel<<<grid, block>>>(v, launch.first);
             check(cudaGetLastError(), "launching update_h_kernel");
-            update_e_kernel<<<grid, block>>>(v, launch.first);
-            check(cudaGetLastError(), "launching update_e_kernel");
+            if (storage_.materials() > 0) {
+                update_e_table_kernel<<<grid, block>>>(v, storage_.table(), launch.first);
+            } else {
+                update_e_kernel<<<grid, block>>>(v, launch.first);
+            }
+            check(cudaGetLastError(), "launching the kernel for E");
         }
     }
 
@@ -274,8 +293,8 @@ private:
         return values;
     }
 
+    std::vector<Launch> launches_;  // before the storage, so that a wrong option costs no memory
     Storage<Real, DeviceArray> storage_;
-    std::vector<Launch> launches_;
     std::vector<std::unique_ptr<DeviceSource>> sources_;
     std::vector<std::unique_ptr<DeviceProbe>> probes_;  // empty if they are joined
     std::unique_ptr<JoinedProbes> joined_;              // null if they are not
@@ -311,8 +330,7 @@ std::vector<Launch> make_launches(const std::array<int, 3>& size, const CudaOpti
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cuda_fdtd(const Problem<Real>& problem,
                                            const CudaOptions& options) {
-    return std::make_unique<CudaFdtd<Real>>(problem, make_launches(problem.size, options),
-                                            options.join_probes);
+    return std::make_unique<CudaFdtd<Real>>(problem, options);
 }
 template std::unique_ptr<Fdtd<float>> make_cuda_fdtd(const Problem<float>&, const CudaOptions&);
 template std::unique_ptr<Fdtd<double>> make_cuda_fdtd(const Problem<double>&, const CudaOptions&);

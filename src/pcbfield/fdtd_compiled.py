@@ -5,6 +5,8 @@ import numpy as np
 from pcbfield.fdtd_model import C0
 from pcbfield.fdtd_numpy import FIELDS
 
+MAX_MATERIALS = 256  # as many as one byte can tell apart
+
 
 class CompiledProblem:
     """The arrays of a model in one precision, in the form that the C++ code takes.
@@ -36,6 +38,32 @@ class CompiledProblem:
         for points in model.probes.values():
             problem.add_probe(FIELDS.index(points.field), _index(points, model.shape))
         self.arrays = problem
+        self.has_material_table = False
+
+    def add_material_table(self):
+        """Describe ca and cb once more: a list of their different pairs, and for each point a byte.
+
+        A solver with material_table=True needs it. It takes seconds on a large grid, so it is only
+        made then. It comes from the arrays in here and not from the model, because all solvers of a
+        problem have to get the same numbers.
+        """
+        if self.has_material_table:
+            return
+
+        def pairs(component):
+            # As complex numbers, because np.unique is slow on pairs of numbers.
+            ca, cb = self.arrays.coefficients(component)
+            return ca + 1j * cb
+
+        different = np.unique(np.concatenate([np.unique(pairs(a)) for a in range(3)]))
+        if len(different) > MAX_MATERIALS:
+            raise ValueError(
+                f"the model has {len(different)} different pairs (ca, cb), but a material table "
+                f"can only hold {MAX_MATERIALS}. Use the plain arrays: material_table=False"
+            )
+        numbers = [np.searchsorted(different, pairs(a)).astype(np.uint8) for a in range(3)]
+        self.arrays.set_material_table(different.real, different.imag, numbers)
+        self.has_material_table = True
 
 
 def _index(points, shape):
@@ -47,7 +75,8 @@ class CompiledFdtd:
         """device is "cuda" for the GPU or "cpu" for all cores of the CPU.
 
         problem is CompiledProblem(model, dtype) if it already exists.
-        options are those of CudaOptions in cuda/fdtd.h, for example slab=4. Only "cuda" has any.
+        options are those of CudaOptions in cuda/fdtd.h, for example slab=4. "cpu" has only one of
+        them, material_table=True.
         """
         from pcbfield import _cuda
 
@@ -59,15 +88,18 @@ class CompiledFdtd:
         self.shape = model.shape
         self.probes = problem.probes
         self.records = {name: [] for name in self.probes}
+        material_table = options.get("material_table", False)
+        if material_table:
+            problem.add_material_table()
         if device == "cuda":
             cuda_options = _cuda.CudaOptions()
             for name, value in options.items():
                 setattr(cuda_options, name, value)  # AttributeError if there is no such option
             self.solver = _cuda.make_cuda_fdtd(problem.arrays, cuda_options)
         elif device == "cpu":
-            if options:
-                raise TypeError(f"the CPU solver has no options, but got {', '.join(options)}")
-            self.solver = _cuda.make_cpu_fdtd(problem.arrays)
+            if unknown := options.keys() - {"material_table"}:
+                raise TypeError(f"the CPU solver has no option {', '.join(sorted(unknown))}")
+            self.solver = _cuda.make_cpu_fdtd(problem.arrays, material_table)
         else:
             raise ValueError(f"unknown device {device!r}")
 
@@ -106,3 +138,7 @@ class CompiledFdtd:
     def probe_launches(self):
         """How many kernel launches recorded the probes during the last run. None on the CPU."""
         return self.solver.probe_launches()
+
+    def materials(self):
+        """How many pairs the solver's material table has, 0 if it uses the arrays ca and cb."""
+        return self.solver.materials()

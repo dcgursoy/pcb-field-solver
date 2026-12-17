@@ -1,4 +1,4 @@
-"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038 and D-041).
+"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038, D-041, D-042).
 
 Usage: uv run --no-sync python scripts/bench_fdtd.py STAGE --device DEVICE --output DIRECTORY
            [--session NAME] [--cases NAME ...] [--precisions float32 float64] [--threads N ...]
@@ -91,6 +91,21 @@ HELPED, HURT = 1.03, 0.97  # median ratio, plain over variant
 T34_TWICE, T34_DRIFT = 0.03, 0.05
 T35_LIMIT = 0.02
 FMAD_AGREE = 0.03  # how far the two processes of the normal build may differ
+
+
+# T33 for a kernel that may round differently.
+T33_LIMIT = {SINGLE: 2e-5, DOUBLE: 5e-14}
+
+
+def t33_limit(options, precision, fused_multiply_adds):
+    """How far a variant may be off after the first steps, "identical" if it may not be off at all.
+
+    Options that only move launches change no operation. The material table needs another kernel.
+    In that the compiler may fuse other multiplications and additions, if it fuses any.
+    """
+    if options.get("material_table") and fused_multiply_adds:
+        return T33_LIMIT[precision]
+    return "identical"
 
 
 def verdict(ratios, noise):
@@ -242,6 +257,7 @@ CHANGES = (
         for z, y in ((64, 4), (128, 1), (1, 128))
     ),
     *(Change({"slab": n}, ("via20", "box-cpml-256", "box-cpml-192")) for n in (1, 2, 4, 16)),
+    Change({"material_table": True}, ("via80", "via20", "box-cpml-256")),
 )
 
 STAGE_CASES = {
@@ -277,9 +293,10 @@ RUN = ["commit", "session", "started", "stage", "machine", "device", "threads"]
 # attempt is for CPU curves: 1, or 2 if the machine was not steady. "again" marks the repeated case.
 RUN += ["attempt", "fused_multiply_adds", "x86_64_v3", "case", "points", "precision"]
 TIMED = [*RUN, "variant", "steps", "round", "order", "seconds"]
-# How the solver says it launched its kernels: the launches of each update kernel per step, the
-# planes and the block of the first one, and the launches for the probes during the whole run.
-TIMED += ["update_launches", "planes", "block", "probe_launches"]
+# What the solver says about itself: the pairs in its material table (0 without one), the launches
+# of each update kernel per step, the planes and the block of the first one, and the launches for
+# the probes during the whole run.
+TIMED += ["materials", "update_launches", "planes", "block", "probe_launches"]
 TIMED += [f"{name}_{when}" for when in ("before", "after") for name in STATE]
 COLUMNS = {
     "throughput.csv": TIMED,
@@ -475,7 +492,7 @@ class Bench:
             seconds = seconds_of(r.solver, r.steps)
             after = self.state()
             values = {"variant": r.variant, "steps": r.steps, "round": r.round, "order": r.order}
-            values |= launch_columns(r.solver)
+            values |= variant_columns(r.solver)
             values |= {f"{name}_before": value for name, value in before.items()}
             values |= {f"{name}_after": value for name, value in after.items()}
             self.write(file, **where, **values, seconds=seconds, **columns)
@@ -491,11 +508,14 @@ def seconds_of(solver, steps):
     return perf_counter() - start
 
 
-def launch_columns(solver):
-    launches = solver.launches() if isinstance(solver, CompiledFdtd) else []
-    if not launches:  # not on the GPU, or the triad
+def variant_columns(solver):
+    if not isinstance(solver, CompiledFdtd):  # NumPy or the triad
         return {}
-    return {
+    columns = {"materials": solver.materials()}
+    launches = solver.launches()
+    if not launches:  # not on the GPU
+        return columns
+    return columns | {
         "update_launches": len(launches),
         "planes": launches[0].grid[2],
         "block": f"{launches[0].block[0]}x{launches[0].block[1]}",
@@ -743,7 +763,7 @@ def changes(bench):
     """Pairs of the plain solver and one variant, made from the same arrays."""
     if bench.device == "cpu":
         print(
-            "REHEARSAL: the C++ solver has no launch options. Plain runs in place of each change."
+            "REHEARSAL: the C++ solver has no launches. Plain runs in place of each change of them."
         )
     for case, precisions in bench.cases():
         model, names = bench.build(case)
@@ -769,15 +789,16 @@ def compare_with_plain(bench, model, noise, where, list_of_options):
     band = None
     for options in ({}, *list_of_options):
         name = label(options) if options else "plain again"
-        if bench.device == "cpu" and options:
+        if bench.device == "cpu" and options.keys() - {"material_table"}:
             name, options = f"plain instead of {name}", {}
         variant = bench.make_solver(model, problem, where, options)
         noise.put_into(variant)
         variant.run(bench.protocol.check_steps)
         difference, identical = compare(variant, expected)
-        # T33. All options so far only move launches, so nothing may differ. A wrong variant is not
-        # timed.
-        if bench.check("T33", where, name, difference, "identical", identical):
+        fused = bench.columns["fused_multiply_adds"]
+        limit = t33_limit(options, where["precision"], fused)
+        passed = identical if limit == "identical" else difference <= limit
+        if bench.check("T33", where, name, difference, limit, passed):  # or it is not timed
             variant.run(bench.protocol.warmup_steps)
             ratios = time_pair(bench, where, plain, variant, name, steps)
             band = band or ratios

@@ -4,6 +4,10 @@
 // on the GPU can be tested on a machine without one. It mirrors src/pcbfield/fdtd_numpy.py.
 #pragma once
 
+#include <cstdint>
+
+#include "fdtd.h"
+
 #ifdef __CUDACC__
 #define HOST_DEVICE __host__ __device__
 #else
@@ -39,6 +43,14 @@ struct View {
     // the points in the two absorbing layers. It is not used for f == a.
     Real* psi_e[3][3];
     Real* psi_h[3][3];
+};
+
+// Pointers to the material table of a Problem. They are not in View, because the plain kernels do not
+// need them and would then get more parameters than before.
+template <typename Real>
+struct MaterialView {
+    const Material<Real>* materials;
+    const std::uint8_t* numbers[3];  // per E component: the entry of materials for each grid point
 };
 
 // Turns a difference between neighbors into a derivative, modified in the absorbing layers.
@@ -97,16 +109,35 @@ HOST_DEVICE inline void update_h(const View<Real>& v, int i, int j, int k) {
     }
 }
 
+// Component a of curl h, where E component a of this grid point sits.
+template <typename Real>
+HOST_DEVICE inline Real curl_of_h(const View<Real>& v, int a, int n, const int (&at)[3]) {
+    const int b = (a + 1) % 3;
+    const int c = (a + 2) % 3;
+    return derivative_of_h(v, c, b, n, at) - derivative_of_h(v, b, c, n, at);
+}
+
 // E = ca * E + cb * curl h
 template <typename Real>
 HOST_DEVICE inline void update_e(const View<Real>& v, int i, int j, int k) {
     const int at[3] = {i, j, k};
     const int n = i * v.stride[0] + j * v.stride[1] + k;
     for (int a = 0; a < 3; ++a) {
-        const int b = (a + 1) % 3;
-        const int c = (a + 2) % 3;
-        const Real curl = derivative_of_h(v, c, b, n, at) - derivative_of_h(v, b, c, n, at);
+        const Real curl = curl_of_h(v, a, n, at);
         v.e[a][n] = v.ca[a][n] * v.e[a][n] + v.cb[a][n] * curl;
+    }
+}
+
+// The same, with ca and cb from the material table.
+template <typename Real>
+HOST_DEVICE inline void update_e(const View<Real>& v, const MaterialView<Real>& table, int i, int j,
+                                 int k) {
+    const int at[3] = {i, j, k};
+    const int n = i * v.stride[0] + j * v.stride[1] + k;
+    for (int a = 0; a < 3; ++a) {
+        const Real curl = curl_of_h(v, a, n, at);
+        const Material<Real> material = table.materials[table.numbers[a][n]];
+        v.e[a][n] = material.ca * v.e[a][n] + material.cb * curl;
     }
 }
 

@@ -41,6 +41,24 @@ void bind_fdtd(py::module_& m, const std::string& suffix) {
                  p.ca.at(component) = to_vector(ca);
                  p.cb.at(component) = to_vector(cb);
              })
+        .def("coefficients",
+             [](const Problem<Real>& p, int component) {
+                 const std::vector<Real>& ca = p.ca.at(component);
+                 const std::vector<Real>& cb = p.cb.at(component);
+                 return py::make_tuple(py::array_t<Real>(ca.size(), ca.data()),
+                                       py::array_t<Real>(cb.size(), cb.data()));
+             })
+        .def("set_material_table",
+             [](Problem<Real>& p, const Array<Real>& ca, const Array<Real>& cb,
+                const std::array<Array<std::uint8_t>, 3>& numbers) {
+                 p.materials.clear();
+                 for (py::ssize_t m = 0; m < ca.size(); ++m) {
+                     p.materials.push_back({ca.at(m), cb.at(m)});
+                 }
+                 for (int a = 0; a < 3; ++a) {
+                     p.material_numbers[a] = to_vector(numbers[a]);
+                 }
+             })
         .def("set_axis",
              [](Problem<Real>& p, const std::string& derivative_of, int axis,
                 const Array<Real>& factor, const Array<Real>& b, const Array<Real>& c) {
@@ -73,6 +91,7 @@ void bind_fdtd(py::module_& m, const std::string& suffix) {
              })
         .def("launches", &Fdtd<Real>::launches)
         .def("probe_launches", &Fdtd<Real>::probe_launches)
+        .def("materials", &Fdtd<Real>::materials)
         .def("device_bytes", [](const Fdtd<Real>& f) {
             const pcbfield::DeviceBytes bytes = f.device_bytes();
             py::dict result;
@@ -160,7 +179,8 @@ PYBIND11_MODULE(_cuda, m) {
         .def_readwrite("block_z", &pcbfield::CudaOptions::block_z)
         .def_readwrite("block_y", &pcbfield::CudaOptions::block_y)
         .def_readwrite("slab", &pcbfield::CudaOptions::slab)
-        .def_readwrite("join_probes", &pcbfield::CudaOptions::join_probes);
+        .def_readwrite("join_probes", &pcbfield::CudaOptions::join_probes)
+        .def_readwrite("material_table", &pcbfield::CudaOptions::material_table);
     py::class_<pcbfield::Launch>(m, "Launch", "See cuda/fdtd.h.")
         .def_readonly("first", &pcbfield::Launch::first)
         .def_readonly("grid", &pcbfield::Launch::grid)
