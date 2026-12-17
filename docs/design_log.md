@@ -2911,22 +2911,17 @@ no table. Its five stages were recorded as failed, and the session went on. **Op
 commit, in a WSL terminal in the directory of the repo:
 
 ```
-export PATH="$HOME/.local/bin:/usr/local/cuda/bin:$PATH" UV_LINK_MODE=copy PCBFIELD_CUDA=ON
-export UV_PROJECT_ENVIRONMENT=$HOME/.venvs/pcb-field-solver
-v3=$HOME/.venvs/pcb-field-solver-v3
-uv sync --locked
-PCBFIELD_X86_64_V3=ON UV_PROJECT_ENVIRONMENT=$v3 uv sync --locked
-bench() { uv run --no-sync python scripts/bench_fdtd.py "$@" --session laptop --output results/phase5/laptop; }
-bench flags --device cpu --flags-python $v3/bin/python
-bench curves --device cpu
-bench curves --device numpy
+bash scripts/laptop_benchmark.sh
 ```
+
+It runs the trial of the flags, then the curves of the C++ solver and of NumPy, and goes on if one of them fails or is
+refused. (Until 2026-12-17 this entry listed the single commands.)
 
 - **Before:** the laptop on AC, all other Windows programs closed, also those in the tray, and no sleep while it runs.
   Windows has to stay below 10 % load (D-038). The script waits about ten minutes for that and then refuses.
-- **The two `uv sync` lines** bring both builds up to date. Without the second one the trial of the flags could
-  compare an old C++ solver with a new one.
+- **The script first brings both builds up to date.** Otherwise the trial of the flags could compare an old C++ solver
+  with a new one. It does not start if changes are not committed, because every row holds the commit.
 - **The terminal stays open.** Started detached, the commands need `export WSL_INTEROP=/run/WSL/1_interop` first, or
   the question to Windows hangs (D-038).
 - **If the trial says "at least 20 %" in all four cases,** the flags are adopted (D-036), and the curves of the C++
-  solver are run again in the environment `$v3`.
+  solver are run again in the environment with the flags. The script does that by itself.

@@ -422,6 +422,12 @@ It runs `scripts/phase5_session.sh 1`. The same session on tiny grids, without a
 bash scripts/phase5_session.sh 1 --device cpu --quick
 ```
 
+The speeds of the CPU solvers are measured on an idle laptop on AC power:
+
+```
+bash scripts/laptop_benchmark.sh
+```
+
 ## Layout
 
 | Directory | Content |
