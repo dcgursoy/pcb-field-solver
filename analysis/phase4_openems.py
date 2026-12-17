@@ -37,8 +37,8 @@ import time
 from pathlib import Path
 
 import numpy as np
-from output import RESULTS
-from phase3_openems import LIMITS, Record, power_source, residual, run_case, write
+from output import RESULTS, power_source
+from phase3_openems import LIMITS, Record, residual, run_case, write
 from phase3_validation import read_csv
 from phase4_via import BAND, BOARD, CAP, G56, LINE, MM, at, gain, largest, reciprocity
 

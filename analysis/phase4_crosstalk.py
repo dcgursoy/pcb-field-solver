@@ -53,8 +53,18 @@ import time
 
 import numpy as np
 from example_board import BOARD, SE50_L3, board_stackup, se50_l3_width
-from output import AQUA, BLUE, GRAY, ORANGE, RESULTS, ROOT, plt, save_figure, write_csv
-from phase3_openems import power_source
+from output import (
+    AQUA,
+    BLUE,
+    GRAY,
+    ORANGE,
+    RESULTS,
+    ROOT,
+    plt,
+    power_source,
+    save_figure,
+    write_csv,
+)
 from phase3_validation import TimedSolver, read_csv, table_row
 
 from pcbfield import line_cases, stackup

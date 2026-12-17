@@ -93,8 +93,10 @@ void bind_fdtd(py::module_& m, const std::string& suffix) {
 
 PYBIND11_MODULE(_cuda, m) {
     m.doc() = "CUDA kernels of pcbfield, and the same solver for the CPU";
-    // Whether the kernels were compiled with fused multiply-adds, see CMakeLists.txt.
+    // How the module was compiled, see CMakeLists.txt: the kernels with fused multiply-adds, and the C++
+    // solver with -march=x86-64-v3 -ffp-contract=off.
     m.attr("fused_multiply_adds") = py::bool_(PCBFIELD_FMAD);
+    m.attr("x86_64_v3") = py::bool_(PCBFIELD_X86_64_V3);
 
     m.def(
         "device_status",

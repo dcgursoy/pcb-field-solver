@@ -86,8 +86,7 @@ import sys
 import time
 
 import numpy as np
-from output import RESULTS, ROOT, write_csv
-from phase3_openems import power_source
+from output import RESULTS, ROOT, power_source, write_csv
 from phase3_validation import TimedSolver, read_csv, table_row
 from phase4_crosstalk import RUN_HEADER, TEST_HEADER, Rows
 

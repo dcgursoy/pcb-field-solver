@@ -50,6 +50,8 @@ def bench_fdtd(cuda_module, monkeypatch):
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, "bench_fdtd", module)  # its dataclasses look themselves up
     spec.loader.exec_module(module)
+    # Not the laptop, so that no test asks Windows.
+    monkeypatch.setattr(module.platform, "release", lambda: "6.8.0-generic")
     return module
 
 
@@ -350,24 +352,31 @@ def test_fmad_stage_runs_its_two_cases(bench_fdtd, stand_in, tmp_path, cuda_modu
     assert {row["stage"] for row in rows} == {"fmad"}
 
 
-def test_cpu_curves_run_in_processes_of_their_own(bench_fdtd, tmp_path):
+def test_cpu_curves_run_in_processes_of_their_own(bench_fdtd, tmp_path, cuda_module):
     command = [sys.executable, str(SCRIPT), "curves", "--device", "cpu", "--quick"]
     command += ["--threads", "1", "2", "--cases", "box-cpml-64", "--precisions", "float64"]
     command += ["--output", str(tmp_path)]
     done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     rows = read(tmp_path / "throughput.csv")
-    assert [row["threads"] for row in rows] == ["1"] * 5 + ["2"] * 5
-    assert len({row["started"] for row in rows}) == 2
-    assert all(float(row["seconds"]) > 0 and int(row["points"]) == 24**3 for row in rows)
-    memory = read(tmp_path / "memory.csv")
-    assert [(row["threads"], row["measured_of"]) for row in memory] == [
-        ("1", "model and solver"),
-        ("2", "model and solver"),
+    processes = [("1", "1"), ("2", "1"), ("1", "1 again"), ("2", "1 again")]
+    assert [(row["threads"], row["attempt"]) for row in rows] == [
+        p for p in processes for _ in "12345"
     ]
+    assert len({row["started"] for row in rows}) == 4
+    assert all(float(row["seconds"]) > 0 and int(row["points"]) == 24**3 for row in rows)
+    assert {row["x86_64_v3"] for row in rows} == {str(cuda_module.x86_64_v3)}
+    memory = read(tmp_path / "memory.csv")
+    assert [(row["threads"], row["attempt"]) for row in memory] == processes
+    assert {row["measured_of"] for row in memory} == {"model and solver"}
     for row in memory:
         assert int(row["counted"]) >= 12 * 24**3 * 8  # six fields, ca and cb
         assert int(row["measured"]) >= int(row["counted"])
+    tests = read(tmp_path / "correctness.csv")
+    assert [(row["threads"], row["result"]) for row in tests] == [
+        ("1", "not judged"),  # the times of a rehearsal mean nothing
+        ("2", "not judged"),
+    ]
 
 
 def test_cpu_curve(bench_fdtd, stand_in, tmp_path, monkeypatch):
@@ -376,7 +385,8 @@ def test_cpu_curve(bench_fdtd, stand_in, tmp_path, monkeypatch):
     sizes = {"MemAvailable": 1e12, "VmRSS": 1000, "VmHWM": 5000}
     monkeypatch.setattr(bench_fdtd, "kilobytes", lambda path, name: sizes[name])
     monkeypatch.setattr(bench_fdtd.os, "getloadavg", lambda: (0.25, 8, 9))
-    command = ["curves", "--child", "--device", "cpu", "--cases", "box-cpml-64"]
+    monkeypatch.setattr(bench_fdtd, "power_source", lambda: "battery")
+    command = ["curves", "--child", "2", "--device", "cpu", "--cases", "box-cpml-64"]
     command += ["--precisions", "float32", "--output", str(tmp_path)]
     assert bench_fdtd.main(command) == 0
     (solver,) = stand_in.solvers
@@ -384,36 +394,359 @@ def test_cpu_curve(bench_fdtd, stand_in, tmp_path, monkeypatch):
     rows = read(tmp_path / "throughput.csv")
     assert [row["steps"] for row in rows] == ["2000"] * 5  # 2 s at 1 ms per step
     assert {(row["load_before"], row["load_after"]) for row in rows} == {("0.25", "0.25")}
+    assert {row["power_source_before"] + row["power_source_after"] for row in rows} == {
+        "batterybattery"
+    }
+    assert {row["attempt"] for row in rows} == {"2"}
     (memory,) = read(tmp_path / "memory.csv")
     assert (memory["counted"], memory["measured"]) == ("1000", "4000")
 
 
-def test_default_curves_of_the_cpu_solvers(bench_fdtd, tmp_path, monkeypatch):
-    """The processes that are started, without starting them."""
-    started = []
+class Processes:
+    """Takes the place of the processes of the CPU curves. Each writes its five rows."""
 
-    def note(command, env):
-        started.append((command, env["OMP_NUM_THREADS"]))
-        return SimpleNamespace(returncode=len(started) % 2)  # some fail, the others still run
+    def __init__(self, module):
+        self.module = module
+        self.started = []  # (python, options)
+        self.no_rows = lambda options: None  # or the exit status of a process that writes none
+        self.seconds_per_step = lambda python, options: 1e-3
+        self.identical = 0  # exit status of analysis/phase5_identical.py
+
+    def run(self, command, env=None):
+        if command[1].endswith("phase5_identical.py"):
+            self.started.append((command[0], "identical"))
+            return SimpleNamespace(returncode=self.identical)
+        python, script, *arguments = command
+        assert script == str(SCRIPT)
+        options = self.module.parse(arguments)
+        options.n = int(env["OMP_NUM_THREADS"])
+        self.started.append((python, options))
+        if (status := self.no_rows(options)) is not None:
+            return SimpleNamespace(returncode=status)
+        for factor in (1, 1, 1, 2, 3):  # the median is 1
+            seconds = 10 * factor * self.seconds_per_step(python, options)
+            with (options.output / "throughput.csv").open("a", newline="") as file:
+                writer = csv.DictWriter(file, self.module.TIMED)
+                if file.tell() == 0:
+                    writer.writeheader()
+                writer.writerow({"steps": 10, "seconds": seconds, "attempt": options.child})
+        return SimpleNamespace(returncode=0)
+
+
+@pytest.fixture
+def processes(bench_fdtd, monkeypatch):
+    processes = Processes(bench_fdtd)
+    git = SimpleNamespace(returncode=0, stdout="abc")
+
+    def run(command, **options):
+        return git if command[0] == "git" else processes.run(command, **options)
 
     monkeypatch.setattr(bench_fdtd, "describe_machine", dict)
     monkeypatch.setattr(bench_fdtd.os, "cpu_count", lambda: 6)
-    monkeypatch.setattr(bench_fdtd.subprocess, "run", note)
+    monkeypatch.setattr(bench_fdtd.subprocess, "run", run)
+    return processes
+
+
+def test_default_curves_of_the_cpu_solvers(bench_fdtd, processes, tmp_path):
+    """The processes that are started, without starting them."""
     both = ("float32", "float64")
+    # Every second one fails. The others still run.
+    processes.no_rows = lambda options: None if len(processes.started) % 2 else 1
     for device, threads, cases in (
-        ("cpu", "16", [*(f"box-cpml-{n}" for n in (64, 128, 192, 256)), "via80"]),
-        ("numpy", "1", ["box-cpml-64", "box-cpml-128"]),
+        ("cpu", (1, 6), [*(f"box-cpml-{n}" for n in (64, 128, 192, 256)), "via80"]),
+        ("numpy", (1,), ["box-cpml-64", "box-cpml-128"]),
     ):
-        started.clear()
+        processes.started.clear()
         command = ["curves", "--device", device, "--output", str(tmp_path), "--session", "s"]
         assert bench_fdtd.main(command) == 1
-        children = [(bench_fdtd.parse(command[2:]), n) for command, n in started]
-        assert [(n, *o.cases, *o.precisions) for o, n in children] == [
-            (n, case, precision) for n in threads for case in cases for precision in both
+        # At the end the first case once more.
+        order = [("1", case) for case in cases] + [("1 again", cases[0])]
+        assert [(o.child, *o.cases, o.n, *o.precisions) for _, o in processes.started] == [
+            (*which, n, precision) for which in order for n in threads for precision in both
         ]
-        for o, _ in children:
-            assert (o.stage, o.device, o.child, o.quick) == ("curves", device, True, False)
-            assert (o.output, o.session) == (tmp_path.resolve(), "s")
+        for python, o in processes.started:
+            assert (o.stage, o.device, o.quick, o.any_load) == ("curves", device, False, False)
+            assert (python, o.output, o.session) == (sys.executable, tmp_path.resolve(), "s")
+
+
+# ---- an idle laptop ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("power", "wsl", "windows", "reasons"),
+    [
+        ("AC", 0.49, [9, 0, 9], 0),
+        ("battery", 0.49, [9, 0, 9], 1),
+        ("unknown", 0.49, [9, 0, 9], 1),
+        ("AC", 0.5, [9, 0, 9], 1),
+        ("AC", 0.49, [10, 0, 0], 1),  # one sample is enough, wherever it is
+        ("AC", 0.49, [0, 0, 10], 1),
+        ("AC", 0.49, [0, 0], 1),
+        ("AC", 0.49, [], 1),
+        ("battery", 3.0, [28, 54, 40], 3),
+    ],
+)
+def test_when_the_laptop_is_idle(bench_fdtd, power, wsl, windows, reasons):
+    assert len(bench_fdtd.why_not_idle(power, wsl, windows)) == reasons
+
+
+@pytest.fixture
+def laptop(bench_fdtd, processes, monkeypatch):
+    """A laptop with made-up loads. Its answers are used up one by one, the last one stays."""
+    laptop = SimpleNamespace(power="AC", loads=[0.1], windows=[[1, 2, 3]], slept=[])
+
+    def next_of(values):
+        return values.pop(0) if len(values) > 1 else values[0]
+
+    release = "6.6.87.2-microsoft-standard-WSL2"  # what this laptop says
+    monkeypatch.setattr(bench_fdtd.platform, "release", lambda: release)
+    monkeypatch.setattr(bench_fdtd, "power_source", lambda: laptop.power)
+    monkeypatch.setattr(bench_fdtd.os, "getloadavg", lambda: (next_of(laptop.loads), 8, 9))
+    monkeypatch.setattr(bench_fdtd, "ask_windows", lambda: (next_of(laptop.windows), "Balanced"))
+    monkeypatch.setattr(
+        bench_fdtd, "sleep", lambda s: laptop.slept.append((s, len(processes.started)))
+    )
+    return laptop
+
+
+CURVE = ["curves", "--device", "cpu", "--threads", "8", "--cases", "box-cpml-64", "via80"]
+CURVE += ["--precisions", "float32", "--output"]
+
+
+def test_curves_wait_until_the_laptop_is_idle(bench_fdtd, processes, laptop, tmp_path):
+    laptop.loads = [3.0, 0.2, 0.1]
+    laptop.windows = [[1, 1, 1], [1, 30, 1], [4, 5, 6]]
+    assert bench_fdtd.main([*CURVE, str(tmp_path)]) == 0
+    assert laptop.slept == [(30, 0)] * 2 and len(processes.started) == 3
+    rows = read(tmp_path / "gate.csv")
+    assert [(row["load"], row["windows_loads"]) for row in rows] == [
+        ("3.0", "1 1 1"),
+        ("0.2", "1 30 1"),
+        ("0.1", "4 5 6"),
+    ]
+    assert [row["result"] == "idle" for row in rows] == [False, False, True]
+    assert {(row["power_source"], row["power_plan"]) for row in rows} == {("AC", "Balanced")}
+
+
+def test_curves_are_refused_if_the_laptop_stays_busy(bench_fdtd, processes, laptop, tmp_path):
+    laptop.windows = [[1, 28, 1]]
+    assert bench_fdtd.main([*CURVE, str(tmp_path)]) == 1
+    assert processes.started == [] and not (tmp_path / "throughput.csv").exists()
+    assert len(read(tmp_path / "gate.csv")) == 15
+    # Not asked: rehearsals, and trials, which say in every row what they are.
+    assert bench_fdtd.main([*CURVE, str(tmp_path), "--quick"]) == 0
+    assert bench_fdtd.main([*CURVE, str(tmp_path), "--any-load"]) == 0
+    assert len(read(tmp_path / "gate.csv")) == 15
+    assert [options.any_load for _, options in processes.started] == [False] * 3 + [True] * 3
+    columns = bench_fdtd.Bench(bench_fdtd.parse([*CURVE, str(tmp_path), "--any-load"])).columns
+    assert columns["session"] == "trial (machine not steady)"
+
+
+@pytest.mark.parametrize("device", ["cpu", "numpy"])
+def test_curves_are_refused_on_battery(bench_fdtd, processes, laptop, tmp_path, device):
+    laptop.power = "battery"
+    command = ["curves", "--device", device, "--output", str(tmp_path)]
+    assert bench_fdtd.main(command) == 1
+    assert processes.started == []
+    assert {row["power_source"] for row in read(tmp_path / "gate.csv")} == {"battery"}
+
+
+@pytest.mark.parametrize(
+    ("moved", "results"),
+    [
+        ([1.09], ["steady"]),
+        ([0.91], ["steady"]),
+        ([1.11, 1], ["machine not steady", "steady"]),
+        ([0.89, 1.2], ["machine not steady"] * 2),  # only repeated once
+    ],
+)
+def test_machine_that_was_not_steady(bench_fdtd, processes, laptop, tmp_path, moved, results):
+    """The time of the first case moves by this factor from the beginning to the end."""
+
+    def seconds_per_step(python, options):
+        attempt, *again = options.child.split()
+        if options.cases != ["box-cpml-64"]:
+            return 5e-3
+        return 1e-3 * (moved[int(attempt) - 1] if again else 1)
+
+    processes.seconds_per_step = seconds_per_step
+    assert bench_fdtd.main([*CURVE, str(tmp_path)]) == 0
+    attempts = [str(n) for n in range(1, len(moved) + 1)]
+    assert [(o.child, *o.cases) for _, o in processes.started] == [
+        row
+        for n in attempts
+        for row in ((n, "box-cpml-64"), (n, "via80"), (f"{n} again", "box-cpml-64"))
+    ]
+    rows = read(tmp_path / "correctness.csv")
+    assert [(row["attempt"], row["result"]) for row in rows] == list(
+        zip(attempts, results, strict=True)
+    )
+    assert [float(row["value"]) for row in rows] == pytest.approx(moved)
+    assert {(row["case"], row["threads"], row["precision"]) for row in rows} == {
+        ("box-cpml-64", "8", "float32")
+    }
+    # The laptop has to be idle before each attempt.
+    assert [row["attempt"] for row in read(tmp_path / "gate.csv")] == attempts
+
+
+@pytest.mark.parametrize("threads", [1, 8])
+@pytest.mark.parametrize("precision", ["float32", "float64"])
+def test_one_curve_that_moved_is_enough(
+    bench_fdtd, processes, laptop, tmp_path, threads, precision
+):
+    """Only one of the four curves of the first case gets 11 % slower, in the first attempt."""
+    moved = ("1 again", threads, [precision])
+    processes.seconds_per_step = lambda python, options: (
+        1.11e-3 if (options.child, options.n, options.precisions) == moved else 1e-3
+    )
+    command = ["curves", "--device", "cpu", "--threads", "1", "8", "--cases", "box-cpml-64"]
+    assert bench_fdtd.main([*command, "--output", str(tmp_path)]) == 0
+    rows = read(tmp_path / "correctness.csv")
+    assert [row["attempt"] for row in rows] == ["1"] * 4 + ["2"] * 4
+    assert [
+        (row["attempt"], row["threads"], row["precision"])
+        for row in rows
+        if row["result"] == "machine not steady"
+    ] == [("1", str(threads), precision)]
+
+
+@pytest.mark.parametrize("status", [0, 1])  # skipped for lack of memory, or died
+def test_missing_time_is_no_reason_to_measure_again(
+    bench_fdtd, processes, laptop, tmp_path, status
+):
+    processes.no_rows = lambda options: status if options.child == "1 again" else None
+    assert bench_fdtd.main([*CURVE, str(tmp_path)]) == status
+    assert [row["attempt"] for row in read(tmp_path / "gate.csv")] == ["1"]
+    assert not (tmp_path / "correctness.csv").exists()
+
+
+def test_other_machines_run_the_curves_only_once(bench_fdtd, processes, tmp_path):
+    """On Colab there is no Windows to ask and no time for a second attempt."""
+    processes.seconds_per_step = lambda python, options: 2e-3 if "again" in options.child else 1e-3
+    assert bench_fdtd.main([*CURVE, str(tmp_path)]) == 0
+    assert len(processes.started) == 3 and not (tmp_path / "gate.csv").exists()
+    assert [row["result"] for row in read(tmp_path / "correctness.csv")] == ["machine not steady"]
+
+
+def test_what_windows_answers(bench_fdtd, monkeypatch, capsys):
+    """The text is the one of this laptop, with other loads."""
+    text = (
+        b"3\r\n6\r\n13\r\nPower Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)\r\n"
+    )
+
+    def answer(command, **options):
+        assert command[0] == "powershell.exe" and "$samples -lt 3" in command[-1]
+        return SimpleNamespace(stdout=text)
+
+    monkeypatch.setattr(bench_fdtd.subprocess, "run", answer)
+    plan = "381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)"
+    assert bench_fdtd.ask_windows() == ([3, 6, 13], plan)
+
+    def hang(command, timeout, **options):
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    monkeypatch.setattr(bench_fdtd.subprocess, "run", hang)
+    assert bench_fdtd.ask_windows() == ([], "unknown")
+    assert "Windows did not answer" in capsys.readouterr().out
+
+
+# ---- the trial of compiler flags -----------------------------------------------------------------
+
+
+@pytest.fixture
+def flags_trial(bench_fdtd, processes, laptop, tmp_path, monkeypatch):
+    """Runs the stage with /new/python as the other build."""
+    builds = {sys.executable: (0, "False\n"), "/new/python": (0, "True\n")}
+    real_run = bench_fdtd.run
+    monkeypatch.setattr(
+        bench_fdtd, "run", lambda c: builds[c[0]] if c[0] in builds else real_run(c)
+    )
+    command = ["flags", "--device", "cpu", "--flags-python", "/new/python"]
+    command += ["--output", str(tmp_path)]
+    trial = SimpleNamespace(builds=builds)
+    trial.run = lambda *more: bench_fdtd.main([*command, *more])
+    return trial
+
+
+def test_flags_trial(flags_trial, processes, tmp_path, capsys):
+    """What runs, in which order, and the gain of each case."""
+    gains = {("box-cpml-128", "float32"): 1.19, ("box-cpml-128", "float64"): 1.21}
+    gains |= {("via80", "float32"): 1.5, ("via80", "float64"): 0.8}
+
+    def seconds_per_step(python, options):
+        case = (*options.cases, *options.precisions)
+        return 1e-3 / (gains[case] if python == "/new/python" else 1)
+
+    processes.seconds_per_step = seconds_per_step
+    assert flags_trial.run() == 0
+    assert processes.started[0] == ("/new/python", "identical")
+    old, new = sys.executable, "/new/python"
+    assert [(p, o.child, *o.cases, *o.precisions) for p, o in processes.started[1:]] == [
+        (python, attempt, *case)
+        for case in gains
+        for python, attempt in ((old, "1"), (new, "1"), (new, "1 again"), (old, "1 again"))
+    ]
+    assert {(o.stage, o.n) for _, o in processes.started[1:]} == {("flags", 6)}
+    rows = read(tmp_path / "verdicts.csv")
+    assert {(row["case"], row["precision"]): float(row["median"]) for row in rows} == pytest.approx(
+        gains
+    )
+    assert [row["verdict"] for row in rows] == [
+        "less than 20 %",
+        "at least 20 %",
+        "at least 20 %",
+        "less than 20 %",
+    ]
+    assert "Smallest gain 0.800" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("slower", [sys.executable, "/new/python"])
+def test_flags_trial_on_a_machine_that_is_not_steady(flags_trial, processes, tmp_path, slower):
+    """One of the builds gets 11 % slower until its second process, only in the first curve."""
+    moved = (slower, "1 again", ["box-cpml-128"], ["float32"])
+
+    def seconds_per_step(python, options):
+        new = 1e-3 / (2 if python == "/new/python" else 1)
+        this = (python, options.child, options.cases, options.precisions)
+        return new * (1.11 if this == moved else 1)
+
+    processes.seconds_per_step = seconds_per_step
+    assert flags_trial.run() == 0
+    assert [(row["attempt"], row["verdict"]) for row in read(tmp_path / "verdicts.csv")] == [
+        ("1", "machine not steady"),
+        *[("1", "at least 20 %")] * 3,
+        *[("2", "at least 20 %")] * 4,
+    ]
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_flags_trial_fails_if_a_process_gives_no_rows(flags_trial, processes, tmp_path, status):
+    processes.no_rows = lambda options: status if options.child == "1 again" else None
+    assert flags_trial.run() == 1
+    assert [row["attempt"] for row in read(tmp_path / "gate.csv")] == ["1"]
+    assert not (tmp_path / "verdicts.csv").exists()
+
+
+def test_flags_trial_at_any_load_has_no_verdict(flags_trial, tmp_path):
+    assert flags_trial.run("--any-load") == 0
+    assert {row["verdict"] for row in read(tmp_path / "verdicts.csv")} == {"not judged"}
+
+
+def test_flags_that_change_the_numbers_are_not_timed(flags_trial, processes, tmp_path):
+    processes.identical = 1
+    assert flags_trial.run() == 1
+    assert processes.started == [("/new/python", "identical")]
+    (row,) = read(tmp_path / "correctness.csv")
+    assert (row["test"], row["result"]) == ("identical to NumPy", "FAIL")
+
+
+@pytest.mark.parametrize("python", [sys.executable, "/new/python"])
+def test_flags_trial_refuses_the_wrong_builds(flags_trial, processes, python):
+    old, new = (0, "False\n"), (0, "True\n")
+    flags_trial.builds[python] = new if python == sys.executable else old
+    with pytest.raises(SystemExit, match="PCBFIELD_X86_64_V3"):
+        flags_trial.run()
+    assert processes.started == []
 
 
 # ---- the machine ---------------------------------------------------------------------------------
@@ -584,9 +917,19 @@ def test_another_model_under_the_name_of_a_case_is_refused(bench_fdtd, stand_in,
         ["curves", "--device", "cuda", "--cases", "box-cpml-65"],
         ["curves", "--device", "cuda", "--threads", "1"],  # they would be ignored
         ["curves", "--device", "numpy", "--threads", "2"],
-        ["steady", "--device", "cpu", "--threads", "1"],
+        ["steady", "--device", "cpu"],
+        ["flags", "--device", "cpu"],  # where is the other build?
+        ["flags", "--device", "cuda", "--flags-python", "python"],
+        ["curves", "--device", "cuda", "--any-load"],
     ],
 )
 def test_arguments_that_make_no_sense_are_refused(bench_fdtd, tmp_path, arguments):
     with pytest.raises(SystemExit):
         bench_fdtd.parse([*arguments, "--output", str(tmp_path)])
+
+
+def test_trial_cannot_write_into_the_results(bench_fdtd):
+    command = ["curves", "--device", "cpu", "--output", str(ROOT / "results" / "phase5" / "laptop")]
+    assert bench_fdtd.parse(command).output.name == "laptop"
+    with pytest.raises(SystemExit):
+        bench_fdtd.parse([*command, "--any-load"])

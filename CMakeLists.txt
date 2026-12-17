@@ -3,6 +3,7 @@ project(pcbfield LANGUAGES NONE)
 
 option(PCBFIELD_CUDA "Build the CUDA module (needs nvcc, but no GPU)" OFF)
 option(PCBFIELD_FMAD "Let nvcc fuse a multiplication and an addition into one operation" ON)
+option(PCBFIELD_X86_64_V3 "Compile the C++ solver for CPUs with AVX2" OFF)
 if(NOT PCBFIELD_CUDA)
   message(STATUS "pcbfield: building without the CUDA module")
   return()
@@ -37,6 +38,13 @@ find_package(OpenMP REQUIRED)
 find_package(pybind11 CONFIG REQUIRED)
 pybind11_add_module(_cuda cuda/bindings.cpp cuda/fdtd_cpu.cpp)
 target_compile_options(_cuda PRIVATE -Wall -Wextra)
-target_compile_definitions(_cuda PRIVATE PCBFIELD_FMAD=$<BOOL:${PCBFIELD_FMAD}>) # 0 or 1
+# For a trial of these flags (design log, D-036). x86-64-v3 stands for AVX2 and what came with it,
+# which includes fused multiply-adds. They are forbidden, or the solver would differ from NumPy.
+if(PCBFIELD_X86_64_V3)
+  target_compile_options(_cuda PRIVATE -march=x86-64-v3 -ffp-contract=off)
+endif()
+target_compile_definitions(_cuda PRIVATE # each is 0 or 1
+  PCBFIELD_FMAD=$<BOOL:${PCBFIELD_FMAD}>
+  PCBFIELD_X86_64_V3=$<BOOL:${PCBFIELD_X86_64_V3}>)
 target_link_libraries(_cuda PRIVATE pcbfield_kernels OpenMP::OpenMP_CXX)
 install(TARGETS _cuda LIBRARY DESTINATION pcbfield)

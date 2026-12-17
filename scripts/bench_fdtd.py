@@ -1,8 +1,8 @@
-"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 and D-037).
+"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038).
 
 Usage: uv run --no-sync python scripts/bench_fdtd.py STAGE --device DEVICE --output DIRECTORY
            [--session NAME] [--cases NAME ...] [--precisions float32 float64] [--threads N ...]
-           [--quick]
+           [--flags-python PATH] [--quick] [--any-load]
 
 STAGE is one of
     triad    a[i] = b[i] + s * c[i], for the bandwidth that a simple kernel reaches
@@ -11,28 +11,40 @@ STAGE is one of
     curves   speed and memory of the plain solver on each case
     changes  each change of the CUDA solver against the plain one, in pairs
     fmad     curves on the two cases that compare the builds with and without fused multiply-adds
+    flags    is the C++ solver faster with -march=x86-64-v3 -ffp-contract=off? Such a build needs an
+             environment of its own, and --flags-python is the python in it, /some/where/bin/python:
+                 export PCBFIELD_CUDA=ON PCBFIELD_X86_64_V3=ON UV_PROJECT_ENVIRONMENT=/some/where
+                 uv sync --locked
 
 DEVICE is cuda, cpu (the C++ solver) or numpy. On cpu and numpy every curve gets a process of its
 own: OpenMP reads OMP_NUM_THREADS only once, and the peak memory belongs to the whole process.
 
+Before these start, the laptop (WSL) must be on AC and idle. The script waits about ten minutes for
+that and then refuses. At the end the first case runs again. If its time moved by more than 10 %,
+the machine was not steady, and on the laptop everything is run once more. --any-load is for trials:
+it runs at once and only once, and labels every row "machine not steady".
+
 --quick is a rehearsal on tiny grids. It runs the same code, but its times mean nothing. Only a
-rehearsal may run changes, fmad or triad without a GPU.
+rehearsal may run steady, changes, fmad or triad without a GPU.
 
 Every run is a row, written at once. The files are
-    throughput.csv   triad, steady, curves and fmad
+    throughput.csv   triad, steady, curves, fmad and flags
     pairs.csv        changes: which solver ran when, and how long
-    verdicts.csv     the ratios of each pair and what D-036 calls them
+    verdicts.csv     the ratios of each pair and what D-036 calls them, also for flags
     memory.csv       counted and measured bytes of each solver
-    correctness.csv  T33 to T35
+    correctness.csv  T33 to T35, and whether the machine of the CPU curves was steady
+    gate.csv         each look at the laptop before CPU curves: power source, power plan and load
     machine.json     what it ran on
 
-Exit status 1 means that a test failed or a process died. What was written before that stays.
+Exit status 1 means that a test failed, a process died or the laptop did not become idle. What was
+written before that stays.
 """
 
 import argparse
 import csv
 import json
 import os
+import platform
 import subprocess
 import sys
 from collections.abc import Callable
@@ -41,7 +53,7 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from statistics import median
-from time import perf_counter
+from time import perf_counter, sleep
 
 import numpy as np
 from gpu_check import describe_machine, run
@@ -51,6 +63,9 @@ from pcbfield.fdtd_compiled import CompiledFdtd, CompiledProblem
 from pcbfield.fdtd_model import FdtdModel
 from pcbfield.fdtd_numpy import FIELDS, NumpyFdtd
 from pcbfield.stackup import load_stackup
+
+sys.path.append(str(Path(__file__).resolve().parent.parent / "analysis"))
+from output import RESULTS, power_source
 
 ROOT = Path(__file__).resolve().parent.parent
 MM = 1e-3
@@ -83,6 +98,60 @@ def verdict(ratios, noise):
     if median(ratios) <= HURT and max(ratios) < min(noise):
         return "hurt"
     return "no measurable effect"
+
+
+# ---- an idle laptop (D-036) ----------------------------------------------------------------------
+
+WSL_LOAD, WINDOWS_LOAD = 0.5, 10  # both must be below: processes on average, and percent
+WINDOWS_SAMPLES = 3
+STEADY = 0.10  # how far the time of the first case may move until the end
+IDLE_CHECKS, IDLE_WAIT = 15, 30  # seconds between two checks. A check takes about ten itself.
+FLAGS = "-march=x86-64-v3 -ffp-contract=off"
+FLAGS_GAIN = 1.20  # what the trial asks for, in every case
+
+# LoadPercentage is sometimes empty. The first sample waits until the start of PowerShell is over.
+ASK_WINDOWS = f"""
+$samples = 0
+while ($samples -lt {WINDOWS_SAMPLES}) {{
+    Start-Sleep 2
+    $load = (Get-CimInstance Win32_Processor).LoadPercentage
+    if ($load -ne $null) {{ $load; $samples++ }}
+}}
+powercfg /getactivescheme
+"""
+
+
+def in_wsl():
+    return "microsoft" in platform.release().lower()
+
+
+def ask_windows():
+    """(loads in percent, power plan). The load in WSL does not include the programs of Windows."""
+    command = ["powershell.exe", "-NoProfile", "-Command", ASK_WINDOWS]
+    options = {"stdin": subprocess.DEVNULL, "capture_output": True, "timeout": 60}
+    try:
+        text = subprocess.run(command, **options).stdout.decode(errors="replace")
+    except (OSError, subprocess.TimeoutExpired) as error:
+        # It also hangs if the terminal in which this script was started has been closed (D-038).
+        print(f"Windows did not answer: {error}")
+        return [], "unknown"
+    lines = [line.strip() for line in text.splitlines()]
+    plan = next((line.partition(":")[2].strip() for line in lines if "GUID" in line), "unknown")
+    return [int(line) for line in lines if line.isdecimal()], plan
+
+
+def why_not_idle(power, wsl_load, windows_loads):
+    """What speaks against measuring now, by the limits of D-036. Empty if nothing does."""
+    reasons = []
+    if power != "AC":
+        reasons.append(f"the power source is {power}, not AC")
+    if wsl_load >= WSL_LOAD:
+        reasons.append(f"the load in WSL is {wsl_load:.2f}")
+    if len(windows_loads) != WINDOWS_SAMPLES:
+        reasons.append("Windows did not tell its load")
+    elif max(windows_loads) >= WINDOWS_LOAD:
+        reasons.append(f"the load of Windows is {windows_loads} %")
+    return reasons
 
 
 # ---- cases ---------------------------------------------------------------------------------------
@@ -177,6 +246,7 @@ STAGE_CASES = {
     "steady": ("box-cpml-256",),
     "changes": ("via80", "via20", "box-cpml-256", "box-cpml-192"),
     "fmad": ("box-cpml-192", "via20"),
+    "flags": ("box-cpml-128", "via80"),
     "triad": (),
 }
 CURVE_CASES = {
@@ -200,9 +270,10 @@ GPU_STATE = {  # column: what nvidia-smi calls it
     "throttle_reasons": "clocks_throttle_reasons.active",
     "ecc": "ecc.mode.current",
 }
-STATE = [*GPU_STATE, "load"]
+STATE = [*GPU_STATE, "load", "power_source"]
 RUN = ["commit", "session", "started", "stage", "machine", "device", "threads"]
-RUN += ["fused_multiply_adds", "case", "points", "precision"]
+# attempt is for CPU curves: 1, or 2 if the machine was not steady. "again" marks the repeated case.
+RUN += ["attempt", "fused_multiply_adds", "x86_64_v3", "case", "points", "precision"]
 TIMED = [*RUN, "variant", "steps", "round", "order", "seconds"]
 # How the solver says it launched its kernels: the launches of each update kernel per step, the
 # planes and the block of the first one, and the launches for the probes during the whole run.
@@ -216,6 +287,7 @@ COLUMNS = {
     "memory.csv": [*RUN, "variant", "fields", "coefficients", "psi", "sources", "probes"]
     + ["counted", "measured", "measured_of"],
     "correctness.csv": [*RUN, "test", "variant", "value", "limit", "result"],
+    "gate.csv": [*RUN, "checked", "power_source", "power_plan", "load", "windows_loads", "result"],
 }
 
 
@@ -289,16 +361,21 @@ class Bench:
         self.protocol = QUICK if options.quick else GPU if self.device == "cuda" else HOST
         self.failed = False
         on_gpu = self.device == "cuda"
+        self.needs_idle_laptop = in_wsl() and not (on_gpu or options.quick or options.any_load)
+        self.judges_speed = not (options.quick or options.any_load)
+        label = " (quick)" * options.quick + " (machine not steady)" * options.any_load
         describe = ["git", "describe", "--always", "--dirty", "--exclude=*", "--abbrev=12"]
         self.columns = {
             "commit": run(describe)[1].strip(),
-            "session": options.session + (" (quick)" if options.quick else ""),
+            "session": options.session + label,
             "started": datetime.now(UTC).isoformat(),
             "stage": options.stage,
             "machine": _cuda.device_info()["name"] if on_gpu else cpu_name(),
             "device": self.device,
             "threads": "" if on_gpu else os.environ.get("OMP_NUM_THREADS", os.cpu_count()),
+            "attempt": options.child,
             "fused_multiply_adds": _cuda.fused_multiply_adds if on_gpu else "",
+            "x86_64_v3": _cuda.x86_64_v3 if self.device == "cpu" else "",
         }
 
     def cases(self):
@@ -319,8 +396,10 @@ class Bench:
             model = case.build()
             if np.prod(model.shape) != case.points:
                 raise ValueError(f"{case.name} has {model.shape} points, not {case.points}")
-        name = case.name + (" (quick)" if self.options.quick else "")
-        return model, {"case": name, "points": int(np.prod(model.shape))}
+        return model, {"case": self.name(case.name), "points": int(np.prod(model.shape))}
+
+    def name(self, case):
+        return case + " (quick)" * self.options.quick
 
     def write(self, file, **values):
         path = self.options.output / file
@@ -369,7 +448,9 @@ class Bench:
         self.write("memory.csv", **where, variant=variant, **counted, **values)
 
     def state(self):
-        return gpu_state() if self.device == "cuda" else {"load": os.getloadavg()[0]}
+        if self.device == "cuda":
+            return gpu_state()
+        return {"load": os.getloadavg()[0], "power_source": power_source()}
 
     def steps_for_a_run(self, solver):
         """How many steps take about as long as a timed run should."""
@@ -458,22 +539,154 @@ def curve(bench, model, noise, where, memory_before):
     print_speed(where, steps, seconds)
 
 
-def run_processes(options):
-    """The curves of the CPU solvers, each in a process of its own. Whether all succeeded."""
-    succeeded = True
-    for threads in options.threads:
+def read_rows(path):
+    if not path.exists():
+        return []
+    with path.open(newline="") as file:
+        return list(csv.DictReader(file))
+
+
+def curve_in_process(bench, attempt, threads, case, precision, python=sys.executable):
+    """Median seconds per step of a curve in a process of its own, None if it gave no rows."""
+    options = bench.options
+    command = [python, __file__, options.stage, "--child", attempt]
+    command += ["--device", options.device, "--output", str(options.output)]
+    command += ["--session", options.session, "--cases", case, "--precisions", precision]
+    command += ["--quick"] * options.quick + ["--any-load"] * options.any_load
+    print(f"attempt {attempt}, threads {threads}: ", end="", flush=True)
+    path = options.output / "throughput.csv"
+    old = len(read_rows(path))
+    environment = os.environ | {"OMP_NUM_THREADS": str(threads)}
+    if subprocess.run(command, env=environment).returncode != 0:
+        bench.failed = True
+        return None
+    rows = read_rows(path)[old:]
+    return median(float(r["seconds"]) / int(r["steps"]) for r in rows) if rows else None
+
+
+def wait_until_idle(bench, attempt):
+    """Whether the laptop is ready. Waits, because the load of WSL is an average over a minute."""
+    for check in range(IDLE_CHECKS):
+        if check > 0:
+            sleep(IDLE_WAIT)
+        power, load = power_source(), os.getloadavg()[0]
+        windows_loads, plan = ask_windows()
+        reasons = why_not_idle(power, load, windows_loads)
+        values = {"power_source": power, "power_plan": plan, "load": load}
+        values |= {"windows_loads": " ".join(str(value) for value in windows_loads)}
+        values |= {"checked": datetime.now(UTC).isoformat(), "threads": "", "attempt": attempt}
+        bench.write("gate.csv", **values, result="; ".join(reasons) or "idle")
+        if not reasons:
+            return True
+        print(f"The laptop is not idle: {'; '.join(reasons)}", flush=True)
+    return False
+
+
+def measure_until_steady(bench, measure):
+    """Call measure(attempt), which tells if the machine was steady. If not, once more (D-036)."""
+    for attempt in ("1", "2") if bench.needs_idle_laptop else ("1",):
+        if bench.needs_idle_laptop and not wait_until_idle(bench, attempt):
+            print(f"REFUSED attempt {attempt}: the laptop has to be on AC and idle")
+            bench.failed = True
+            return
+        if measure(attempt):
+            return
+        print(f"MACHINE NOT STEADY in attempt {attempt}", flush=True)
+
+
+def check_steady(bench, attempt, curve, variant, first, again):
+    """Whether two equal processes were equally fast. Without one of the times nobody can tell."""
+    if first is None or again is None:
+        return True
+    threads, case, precision = curve
+    moved = again / first
+    steady = abs(moved - 1) <= STEADY or not bench.judges_speed
+    result = "steady" if steady else "machine not steady"
+    if not bench.judges_speed:
+        result = "not judged"
+    values = {"threads": threads, "case": bench.name(case), "precision": precision}
+    values |= {"test": "first case again", "variant": variant, "value": moved, "limit": STEADY}
+    bench.write("correctness.csv", **values, attempt=attempt, result=result)
+    print(f"{case} {precision}, threads {threads}, {variant}: {moved:.3f} of the time, {result}")
+    return steady
+
+
+def cpu_curves(bench):
+    """The curves of a CPU solver: all of them, then those of the first case again."""
+    options = bench.options
+    curves = [
+        (threads, name, precision)
+        for name in options.cases
+        for threads in options.threads
+        for precision in options.precisions
+        if precision in CASES[name].precisions
+    ]
+
+    def measure(attempt):
+        seconds = {c: curve_in_process(bench, attempt, *c) for c in curves}
+        first_case = [c for c in curves if c[1] == curves[0][1]]
+        again = {c: curve_in_process(bench, f"{attempt} again", *c) for c in first_case}
+        return all(
+            [check_steady(bench, attempt, c, "plain", seconds[c], again[c]) for c in first_case]
+        )
+
+    measure_until_steady(bench, measure)
+
+
+def flags(bench):
+    """Trial of compiler flags: is the build with -march=x86-64-v3 -ffp-contract=off worth it?"""
+    options = bench.options
+    ask = ["-c", "from pcbfield import _cuda; print(_cuda.x86_64_v3)"]
+    here, other = sys.executable, str(options.flags_python)
+    if (run([here, *ask]), run([other, *ask])) != ((0, "False\n"), (0, "True\n")):
+        sys.exit("flags needs PCBFIELD_X86_64_V3=OFF here and ON for the python of --flags-python")
+    command = [other, str(ROOT / "analysis" / "phase5_identical.py"), "cpu"]
+    status = subprocess.run(command + ["--steps", "2", "1"] * options.quick).returncode
+    where = {"case": "busy_model", "precision": "both"}
+    if not bench.check("identical to NumPy", where, FLAGS, status, 0, status == 0):
+        return
+    threads = os.cpu_count()  # the number with which the GPU is compared
+
+    def measure(attempt):
+        gains, all_steady = [], True
         for name in options.cases:
             for precision in options.precisions:
-                if precision not in CASES[name].precisions:
-                    continue
-                command = [sys.executable, __file__, options.stage, "--child"]
-                command += ["--device", options.device, "--output", str(options.output)]
-                command += ["--session", options.session, "--cases", name]
-                command += ["--precisions", precision] + ["--quick"] * options.quick
-                print(f"threads {threads}: ", end="", flush=True)
-                environment = os.environ | {"OMP_NUM_THREADS": str(threads)}
-                succeeded &= subprocess.run(command, env=environment).returncode == 0
-    return succeeded
+                curve = (threads, name, precision)
+                again = f"{attempt} again"
+                # As for the pairs of the GPU, the order is swapped in the second round.
+                plain = [curve_in_process(bench, attempt, *curve, here)]
+                new = [curve_in_process(bench, attempt, *curve, other)]
+                new.append(curve_in_process(bench, again, *curve, other))
+                plain.append(curve_in_process(bench, again, *curve, here))
+                if None in plain + new:
+                    bench.failed = True
+                    return True  # no reason to measure again
+                same = [
+                    check_steady(bench, attempt, curve, variant, *times)
+                    for variant, times in (("plain", plain), (FLAGS, new))
+                ]
+                all_steady &= all(same)
+                ratios = [p / n for p, n in zip(plain, new, strict=True)]
+                gains.append(median(ratios))
+                write_gain(bench, attempt, curve, ratios, all(same))
+        if all_steady and bench.judges_speed:
+            print(f"Smallest gain {min(gains):.3f}. D-036 asks for {FLAGS_GAIN} in every case.")
+        return all_steady
+
+    measure_until_steady(bench, measure)
+
+
+def write_gain(bench, attempt, curve, ratios, steady):
+    threads, case, precision = curve
+    text = "at least 20 %" if median(ratios) >= FLAGS_GAIN else "less than 20 %"
+    if not steady:
+        text = "machine not steady"
+    if not bench.judges_speed:
+        text = "not judged"
+    values = {"threads": threads, "case": bench.name(case), "precision": precision}
+    values |= {"median": median(ratios), "smallest": min(ratios), "largest": max(ratios)}
+    bench.write("verdicts.csv", **values, attempt=attempt, change=FLAGS, verdict=text)
+    print(f"{case} {precision} {FLAGS}: gain {median(ratios):.3f}, {text}", flush=True)
 
 
 def steady(bench):
@@ -511,8 +724,8 @@ def first_steady_seconds_per_step(bench, where):
     """Median of the first process that ran this stage in this session, None if it is this one."""
     wanted = {n: str(v) for n, v in bench.columns.items() if n not in ("commit", "started")}
     wanted |= {"case": where["case"], "precision": where["precision"], "order": "1"}
-    with (bench.options.output / "throughput.csv").open(newline="") as file:
-        rows = [row for row in csv.DictReader(file) if wanted.items() <= row.items()]
+    rows = read_rows(bench.options.output / "throughput.csv")
+    rows = [row for row in rows if wanted.items() <= row.items()]
     started = min(row["started"] for row in rows)
     if started == bench.columns["started"]:
         return None
@@ -631,7 +844,14 @@ def triad(bench):
     bench.check("triad values", where, "", error, 0, error == 0)
 
 
-STAGES = {"triad": triad, "steady": steady, "curves": curves, "changes": changes, "fmad": curves}
+STAGES = {
+    "triad": triad,
+    "steady": steady,
+    "curves": curves,
+    "changes": changes,
+    "fmad": curves,
+    "flags": flags,
+}
 
 
 def parse(argv):
@@ -643,14 +863,22 @@ def parse(argv):
     parser.add_argument("--cases", nargs="+", choices=CASES, metavar="NAME")
     parser.add_argument("--precisions", nargs="+", choices=(SINGLE, DOUBLE))
     parser.add_argument("--threads", type=int, nargs="+", help="for the curves of the C++ solver")
+    parser.add_argument("--flags-python", type=Path, help="python of the build for flags")
     parser.add_argument("--quick", action="store_true", help="rehearse on tiny grids")
-    parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--any-load", action="store_true", help="a trial on a busy laptop")
+    # Set by curve_in_process: this process makes one curve, for this attempt.
+    parser.add_argument("--child", default="", metavar="ATTEMPT", help=argparse.SUPPRESS)
     options = parser.parse_args(argv)
     if options.device == "numpy" and options.stage != "curves":
         parser.error("the NumPy solver only has curves")
-    if options.device == "cpu" and options.stage in ("changes", "fmad", "triad"):
+    if options.device == "cpu" and options.stage in ("steady", "changes", "fmad", "triad"):
         if not options.quick:
             parser.error(f"{options.stage} without a GPU is only a rehearsal: add --quick")
+    if options.stage == "flags" and not options.child:
+        if options.device != "cpu" or not options.flags_python:
+            parser.error("flags is for the C++ solver and needs --flags-python")
+        # Not resolve(): it would follow the link and leave the environment.
+        options.flags_python = options.flags_python.absolute()
     if options.stage == "curves":
         allowed, default = CASES, CURVE_CASES[options.device]
     else:
@@ -665,6 +893,10 @@ def parse(argv):
         options.threads = [1]
     options.threads = options.threads or sorted({1, os.cpu_count()})
     options.output = options.output.resolve()
+    if options.any_load and options.device == "cuda":
+        parser.error("--any-load is for the CPU solvers, the GPU has no such check")
+    if options.any_load and options.output.is_relative_to(RESULTS):
+        parser.error("a trial does not belong in results/")
     return options
 
 
@@ -675,10 +907,13 @@ def main(argv):
     if not machine.exists():
         description = describe_machine() | {"cpu": cpu_name(), "processors": os.cpu_count()}
         machine.write_text(json.dumps(description, indent=2) + "\n")
-    if options.stage == "curves" and options.device != "cuda" and not options.child:
-        return 0 if run_processes(options) else 1
+    stage = STAGES[options.stage]
+    if options.child:
+        stage = curves
+    elif options.stage == "curves" and options.device != "cuda":
+        stage = cpu_curves
     bench = Bench(options)
-    STAGES[options.stage](bench)
+    stage(bench)
     return 1 if bench.failed else 0
 
 

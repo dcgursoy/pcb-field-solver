@@ -40,7 +40,7 @@ from pathlib import Path
 
 import numpy as np
 from example_board import BOARD, board_stackup, se50_l3_width
-from output import RESULTS, write_csv
+from output import RESULTS, power_source, write_csv
 
 from pcbfield import line3d, line_cases, openems_export, stackup
 from pcbfield.fdtd_compiled import CompiledFdtd
@@ -121,14 +121,6 @@ class Record:
         ]
         self.tests.append([test, case, measure, *shown, result])
         print(" | ".join(self.tests[-1]), flush=True)
-
-
-def power_source():
-    """ "AC" or "battery" as WSL sees it; on battery the laptop runs slower (design log, V-008)."""
-    states = [p.read_text().strip() for p in Path("/sys/class/power_supply").glob("AC*/online")]
-    if not states:
-        return "unknown"
-    return "AC" if "1" in states else "battery"
 
 
 def run_openems(record, name, line_model, ports, *, sources, excite, work, **case_options):

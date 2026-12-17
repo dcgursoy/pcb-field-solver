@@ -2750,3 +2750,39 @@ different machines. All data go to `results/phase5/`.
 - **What a solver launched** is in every row, as the solver itself reports it, so that a row shows which variant it
   belongs to. The C++ solver has no launch options. In a rehearsal on the CPU plain runs in place of every variant,
   and the rows say so.
+
+### D-038: the check that the laptop is idle, and the trial of compiler flags (2026-12-16)
+
+D-036 fixes when the laptop counts as idle (AC, a load below 0.5 in WSL, less than 10 % load in three samples from
+Windows), that the first case runs again at the end, and the trial of `-march=x86-64-v3 -ffp-contract=off` for the
+C++ solver. `bench_fdtd.py` now does both. These choices were left open. No speed has been measured for publication
+yet; that needs the laptop to be left alone.
+
+- **The check waits before it refuses.** The load of WSL is an average over a minute, so a build, or the benchmark's
+  own first run, keeps it above 0.5 for some time. The script asks 15 times, with 30 s in between, and then refuses.
+  Every answer is a row in `gate.csv`, with the Windows power plan. The same check comes before a second attempt.
+- **No answer counts as busy.** Windows sometimes reports no load for a sample, so the script asks until it has
+  three. If the benchmark runs on after its terminal was closed, `powershell.exe` hangs. It is stopped after 60 s.
+  Starting the benchmark with `WSL_INTEROP=/run/WSL/1_interop` avoided this on the laptop.
+- **The first case is `box-cpml` 64³ with every number of threads and in both precisions.** One thread alone would
+  hardly notice another program, because the laptop has eight cores. All of these curves now come first, so that the
+  whole run lies between them and their repetition. The time per step is compared, each curve with itself. One that
+  moved by more than 10 % is enough for "machine not steady".
+- **How the results are marked.** A row cannot be changed later, because it is written at once. So each row has the
+  number of its attempt, and `correctness.csv` says for each attempt whether the machine was steady. If there is a
+  second attempt, it is the one that is published, with the mark if it has one too.
+- **On Colab** there is no Windows to ask and no time for a second attempt. The first case runs again there as well,
+  and the results get the same mark.
+- **`--any-load`** is for trials on a busy laptop. It skips the check, labels every row "machine not steady", gives
+  no verdict and refuses to write into `results/`.
+- **The flags are a second build,** `PCBFIELD_X86_64_V3=ON`, in an environment of its own. The stage `flags` first
+  lets that build run `analysis/phase5_identical.py`. If one number differs from NumPy, nothing is timed. Then each
+  case and precision runs in four processes with all threads: normal, flags, flags, normal. The gain is the median
+  of the two ratios. Both builds must repeat their own time within 10 %, or the trial is repeated once like the
+  curves. The flags are adopted if the gain is at least 1.20 for both cases in both precisions.
+
+**Checked so far:** the build with these flags gives exactly the numbers of NumPy in all eight cases of
+`phase5_identical.py` after 1000 steps. Without `-ffp-contract=off` the compiler uses fused multiply-adds and the
+same comparison fails (trial, not kept in the repo), so it can tell the difference. **Open:** whether the flags make
+the solver faster. Trials on the laptop in use varied too much to say, and the verdict waits for the run on the idle
+laptop. Until then the normal build stays the default.

@@ -1,4 +1,4 @@
-"""Where the analysis scripts write, and the look their figures share."""
+"""Where the analysis scripts write, the look of their figures, and the laptop's power source."""
 
 import csv
 import os
@@ -31,6 +31,14 @@ plt.rcParams.update(
         "lines.markersize": 7,
     }
 )
+
+
+def power_source():
+    """ "AC" or "battery" as WSL sees it; on battery the laptop runs slower (design log, V-008)."""
+    states = [p.read_text().strip() for p in Path("/sys/class/power_supply").glob("AC*/online")]
+    if not states:
+        return "unknown"
+    return "AC" if "1" in states else "battery"
 
 
 def write_csv(path, header, rows):
