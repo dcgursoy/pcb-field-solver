@@ -472,6 +472,13 @@ def add_mode_source(line_model, k, *, voltages=None, weights="current", bandwidt
         model.add_source(name, (i, j, k), pulse, weights=w[i, j])
 
 
+class NotQuiet(RuntimeError):
+    """The probes were not quiet at the cap on steps.
+
+    A class of its own, because a CUDA call that fails raises a RuntimeError as well.
+    """
+
+
 def run_until_quiet(solver, line_model, *, cap, chunk=2000, quiet=1e-6, min_steps=0):
     """Run the solver in chunks until all probes have died out; return the number of steps.
 
@@ -482,7 +489,7 @@ def run_until_quiet(solver, line_model, *, cap, chunk=2000, quiet=1e-6, min_step
     caller that expects a later wave, such as the echo of an absorbing layer, gives min_steps
     (design log, B-018).
 
-    Raises RuntimeError if that has not happened after `cap` steps. A record cut off early is
+    Raises NotQuiet if that has not happened after `cap` steps. A record cut off early is
     wrong at low frequencies without any sign of it (design log, B-011). Running in chunks keeps
     the memory of the compiled solvers small: they store every point of every probe until the end
     of a call to run.
@@ -498,7 +505,7 @@ def run_until_quiet(solver, line_model, *, cap, chunk=2000, quiet=1e-6, min_step
             _is_quiet(solver.probe(name), count, quiet) for name in model.probes
         ):
             return steps
-    raise RuntimeError(f"the probes were not quiet after {cap} steps")
+    raise NotQuiet(f"the probes were not quiet after {cap} steps")
 
 
 def _is_quiet(record, last, quiet):

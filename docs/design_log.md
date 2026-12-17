@@ -2834,3 +2834,28 @@ doubled, the reader finds both launches and the metric of each of the five secti
 driver (trial, not kept in the repo). What it does with them on a GPU shows on Colab: which launches it skips and
 counts, and whether it repeats the whole program. If the reader fails there, nothing is lost: the output of `ncu` and
 its report are saved for every profile.
+
+### D-040: how T32 is run, and what counts as a pass (2026-12-16)
+
+`analysis/phase5_via.py` takes the via with return vias from the model to S on the GPU and compares S with the
+published one. Model, ports, band, gap and end of the runs are those of Phase 4 (D-033, D-035). The limits are those
+of D-036. The choices below were open and were made before any run on a GPU.
+
+- **The steps to compare with are read from the runs files of Phase 4,** next to the published S. Both runs, with
+  the source on L1 and on L6, have to take the same number of steps as there. This is asked in double only, as in D-036.
+- **A run may take at most twice the published steps.** Phase 4 allowed 400000. A `via20` in single that never
+  becomes quiet (D-036) would take all of them, more than ten times a normal run.
+- **A run that reaches this cap still gives S,** because how far it is off is worth knowing for `via20` in single.
+  Phase 4 stopped with an error there. The row says that the probes were not quiet, and such a run cannot pass T32
+  or T32b, however small the change of S is. Any other error ends the script without a row. A failed CUDA call must
+  not look like a run that never became quiet, so `run_until_quiet` now raises an error of its own, `NotQuiet`.
+- **S per frequency is kept** with all digits, so that the comparison can be repeated without a GPU. There is one file
+  per via, device and precision. A repeated run replaces it, while `via.csv` gets one more row.
+- **The seconds are not a benchmark.** A row has the time of the two runs and the time from the model to S. Each is
+  measured once, without the pairs, the clocks and the state of the machine that D-036 asks for.
+- **`cpu` in place of `cuda` checks the script** with the C++ solver. Such a row is not marked as T32.
+
+**Checked so far, with the C++ solver only** (trial, not kept in the repo): on `via80` the script took 14000 steps
+in each of the four runs. In double S differs from the published file by at most 6.8e-10, as when Phase 4 repeated
+this run (D-035). In single it differs by at most 7.3e-5, at 0.25 GHz, as in the trial of D-036. **Open:** T32 and
+T32b themselves, which need a GPU.

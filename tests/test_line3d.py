@@ -565,7 +565,7 @@ def test_run_until_quiet_raises_at_the_cap():
     """A probe that has seen nothing is not quiet, and neither is one that decays too slowly."""
     for record in (np.zeros(10000), np.exp(-np.arange(10000) / 2000)):
         records = {"probe": record}
-        with pytest.raises(RuntimeError, match="not quiet after 7500 steps"):
+        with pytest.raises(line3d.NotQuiet, match="not quiet after 7500 steps"):
             line3d.run_until_quiet(
                 RecordedSolver(records), stand_in_model(records), cap=7500, chunk=1000
             )
