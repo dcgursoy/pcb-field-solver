@@ -51,6 +51,16 @@ MIXED_OPTIONS = [
     {"mixed_precision": True, "join_probes": True, "slab": 4},
 ]
 
+# The kernel for h that uses shared memory, alone and with options that move launches. It has the
+# same limits as the material table. It is written for blocks of this shape only. busy_model has 20
+# points along z and so a single block there, which the grid cuts off. For blocks with a neighbor
+# along z there is a test of its own in test_fdtd_compiled.py.
+SHARED_BLOCK = {"block_z": 32, "block_y": 8}
+SHARED_OPTIONS = [
+    {**SHARED_BLOCK, "shared_memory": True},
+    {**SHARED_BLOCK, "shared_memory": True, "join_probes": True, "slab": 4},
+]
+
 
 def plane_wave_speed(make_solver, frequencies, cell=MM, eps_r=1.0):
     """Phase velocity of a plane wave that travels along x, in m/s.

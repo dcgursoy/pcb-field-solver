@@ -6,7 +6,7 @@ from pcbfield.fdtd_model import C0
 from pcbfield.fdtd_numpy import FIELDS
 
 MAX_MATERIALS = 256  # as many as one byte can tell apart
-# The options in cuda/fdtd.h that the C++ solver has too. The others are about launches.
+# The options in cuda/fdtd.h that the C++ solver has too. The others are about launches and blocks.
 CPU_OPTIONS = {"material_table", "mixed_precision"}
 
 
@@ -149,3 +149,7 @@ class CompiledFdtd:
     def mixed_precision(self):
         """Whether the solver keeps ca and cb in single, with its fields in double."""
         return self.solver.mixed_precision()
+
+    def shared_memory(self):
+        """Whether the solver copies E into shared memory to update h. Never on the CPU."""
+        return self.solver.shared_memory()

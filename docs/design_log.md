@@ -3117,3 +3117,71 @@ tables of the axes:
   together with slabs and joined probes, and the address sanitizer found nothing.
 
 **Open:** whether it is faster, and T30c and T33 on a GPU. That is for the second session on Colab.
+
+### D-044: the kernel for h with shared memory, an option of the CUDA solver (2026-12-17)
+
+`shared_memory=True` runs `update_h_shared_kernel` in place of the plain kernel for h. The threads of a block first copy
+E of the block, and of the next row and column, into shared memory. They wait for each other and then take the
+differences along y and z from there (D-036). The plain kernel stays the default and the baseline. This was written
+before any GPU run of Phase 5. The choices that D-036 left open:
+
+- **Only blocks of 32 x 8 points.** The size of an array in shared memory is fixed when the kernel is compiled. The
+  option does not change the block by itself, and any other block is an error. So the options in a row of results always
+  name the block that ran.
+- **The next point along x still comes from the memory of the GPU,** because a block is one plane thick.
+- **Ey is not copied for the next row along y, nor Ez for the next column along z.** No equation has these
+  derivatives. The corner of the copy, which is next along both, is not used either and stays empty.
+- **Counted: loads of E,** in the PTX, for a point with a next one along every axis. The plain kernel executes twelve,
+  two for each of its six differences. These are nine different values. The three at the point itself are loaded twice,
+  because a store to h or psi comes in between and the compiler cannot know that it leaves E unchanged. The new kernel
+  executes five, three at the point and two at the next one along x, and the copies of the next row and column. Those
+  are 80 for a whole block of 256 points, so 5.3 per point. This is what the option saves. The bytes from memory stay
+  the same if the repeated loads hit the cache, as D-036 predicts.
+- **It is compared with the plain kernels on blocks of 32 x 8 points,** on `via80`, `via20` and `box-cpml` 256³ in both
+  precisions. For this pair the plain solver with these blocks takes the place of the default one: it gives the noise
+  band, the number of steps and the fields of T33. T30b asks that blocks of 32 x 8 and 32 x 4 give identical results. The
+  new column `against` in `verdicts.csv` names what a change was compared with. Such a ratio is not a gain over the
+  default, and whether the option is kept has to be decided against the default blocks (D-036). `profile_fdtd.py`
+  collects the bytes of both on `via20`.
+- **It has to gain 15 %.** The option adds 70 lines of code to `fdtd_cuda.cu` (counted, without comments and empty
+  lines), and D-036 asks this of a change of more than about 30 lines.
+- **The stage `changes` gets longer.** On this commit it has 65 pairs, 12 of them new (counted, with the noise bands).
+  At ten timed runs of 1 s and the untimed steps before each, that is 12 minutes without any setup, and the limit of
+  session 1 is 15 (D-041). The list of the second session has to take this into account. The stage `ncu-changes`
+  grows from 10 profiles to 14, with the same limit of 8 minutes.
+- **The limits are those of another kernel,** as for the material table: T30a, T31 and 2e-5 and 5e-14 in T33. In the PTX
+  the two kernels for h have the same sequence of floating point operations, with the same ones fused. So they may well
+  give identical results in every build, but the limits were fixed without this and stay.
+- **The plain kernels did not change.** Every kernel of 6e6c951 has the same PTX except for the numbers in its labels,
+  and the same machine code byte for byte, in single and double, with and without fused multiply-adds (trial, not kept
+  in the repo).
+
+**No test in CI runs this kernel.** The C++ solver has no shared memory and no blocks, so the new kernel takes its
+differences in code of its own, in `fdtd_cuda.cu`, and not in `fdtd_update.h`. CI tests that the kernel compiles, that
+wrong options are refused, and that the scripts ask for it and compare it as described here.
+
+**The tests on the GPU** are T30a on `busy_model`, alone and with slabs and joined probes, and a test of the edges of the
+blocks. `busy_model` has 20 points along z, so a block of 32 never has a next one there. The grids of the second test
+have 12 x 16 x 64 points (the blocks fit), 12 x 17 x 65 (one point more), 12 x 15 x 63 (one less) and 12 x 12 x 35
+(the first block ends inside the absorbing layers), all at once and in slabs of 5 planes.
+
+**Checked so far, without a GPU** (trials, not kept in the repo). The CUDA code was compiled for the CPU again, as in
+D-042, where one thread runs after the other. That cannot run a kernel whose threads wait. So each thread of a block got
+a stack of its own: it runs until it waits, and goes on when all the others wait too.
+- T30a, T31 and the test of the edges passed there, with the threads in forward order. The short T30a and the edges also
+  passed in reversed order. The shared memory was filled with NaN before every block, so a value that no thread had
+  copied would have shown.
+- The address sanitizer, with a check of every array index, found nothing.
+- With 256 real threads per block, which run at the same time, the thread sanitizer found no race. This was one case of
+  the short T30a in double and the edges on the smallest grid in single.
+- Without the `__syncthreads`, the tests fail in forward order and the thread sanitizer finds races. In reversed order
+  they pass, because each thread then finds what its neighbors have copied already. So one order alone would not do.
+
+This shows that the kernel reads the right values if the GPU runs it as the CPU did. It shows nothing about how the GPU
+itself handles shared memory and the barrier, and nothing about speed. The first real test is on Colab.
+
+**What the tests cannot tell:** which kernel for h ran, because both should give the same numbers. A solver that launched
+the plain one under the name of the new one would pass. `profile_fdtd.py` would find it, since it compares the names of
+the kernels that `ncu` saw with those that were asked for.
+
+**Open:** whether it is faster, and T30a, T31 and T33 on a GPU. That is for the second session on Colab.

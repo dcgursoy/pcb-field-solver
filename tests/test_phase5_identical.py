@@ -70,6 +70,7 @@ def test_all_cases_of_t31_are_run_and_compared(phase5_identical, cuda_module, mo
     assert phase5_identical.main(["cuda", "--steps", "2", "1"]) == 0
 
     variants = 1 + len(fdtd_cases.LAUNCH_OPTIONS) + len(fdtd_cases.TABLE_OPTIONS)
+    variants += len(fdtd_cases.SHARED_OPTIONS)
     assert len(solvers) == len({solver.case for solver in solvers}) == 4 * 2 * variants
     for solver in solvers:
         assert solver.device == "cuda"

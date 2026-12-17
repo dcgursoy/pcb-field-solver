@@ -93,6 +93,7 @@ void bind_fdtd(py::module_& m, const std::string& suffix) {
         .def("probe_launches", &Fdtd<Real>::probe_launches)
         .def("materials", &Fdtd<Real>::materials)
         .def("mixed_precision", &Fdtd<Real>::mixed_precision)
+        .def("shared_memory", &Fdtd<Real>::shared_memory)
         .def("device_bytes", [](const Fdtd<Real>& f) {
             const pcbfield::DeviceBytes bytes = f.device_bytes();
             py::dict result;
@@ -182,7 +183,8 @@ PYBIND11_MODULE(_cuda, m) {
         .def_readwrite("slab", &pcbfield::CudaOptions::slab)
         .def_readwrite("join_probes", &pcbfield::CudaOptions::join_probes)
         .def_readwrite("material_table", &pcbfield::CudaOptions::material_table)
-        .def_readwrite("mixed_precision", &pcbfield::CudaOptions::mixed_precision);
+        .def_readwrite("mixed_precision", &pcbfield::CudaOptions::mixed_precision)
+        .def_readwrite("shared_memory", &pcbfield::CudaOptions::shared_memory);
     py::class_<pcbfield::Launch>(m, "Launch", "See cuda/fdtd.h.")
         .def_readonly("first", &pcbfield::Launch::first)
         .def_readonly("grid", &pcbfield::Launch::grid)

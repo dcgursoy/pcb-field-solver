@@ -33,6 +33,10 @@ BLOCKS = ["block_z=64 block_y=4", "block_z=128 block_y=1", "block_z=1 block_y=12
 SLABS = ["slab=1", "slab=2", "slab=4", "slab=16"]
 TABLE = ["material_table=True"]
 MIXED = ["mixed_precision=True"]
+# Compared with the plain kernels on blocks of the same shape, after the others.
+BLOCK = "block_z=32 block_y=8"
+SHARED = f"{BLOCK} shared_memory=True"
+SHARED_PAIRS = [f"{BLOCK} again", SHARED]
 CHANGES = {
     ("via80", "float32"): JOIN + TABLE,
     ("via80", "float64"): JOIN + TABLE + MIXED,
@@ -140,6 +144,9 @@ class StandIn:
             def mixed_precision(self):
                 return self.options.get("mixed_precision", False)
 
+            def shared_memory(self):
+                return self.options.get("shared_memory", False)
+
             def device_bytes(self):
                 return {"fields": 600, "coefficients": 300, "psi": 60, "sources": 0} | {
                     "probes": 40,
@@ -196,6 +203,7 @@ def test_verdict(bench_fdtd, ratios, expected):
 def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
     """What ran, in which order and for how many steps, and what the script concludes from it."""
     speed = {"join_probes=True": 1.25, "block_z=1 block_y=128": 0.25, "slab=4": 1.02}
+    speed |= {BLOCK: 0.8, SHARED: 0.9}
 
     def seconds(solver, steps):
         # Plain in double is slower, so it gets fewer steps.
@@ -207,13 +215,19 @@ def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
 
     rows, verdicts = read(tmp_path / "pairs.csv"), read(tmp_path / "verdicts.csv")
     solvers = iter(stand_in.solvers)
+    groups = []  # which changes are compared with which plain solver
     for (case, precision), changes in CHANGES.items():
+        groups.append((case, precision, "plain", changes))
+        if case != "box-cpml-192":
+            groups.append((case, precision, BLOCK, SHARED_PAIRS[1:]))
+    for case, precision, base, changes in groups:
         steps = {"float32": 500, "float64": 250}[precision]  # 1 s of plain
+        steps = round(steps * speed.get(base, 1))
         plain = next(solvers)
-        assert (plain.label, plain.dtype) == ("plain", precision)
-        for change in ["plain again", *changes]:
+        assert (plain.label, plain.dtype) == (base, precision)
+        for change in [f"{base} again", *changes]:
             variant = next(solvers)
-            assert variant.label == change.replace("plain again", "plain")
+            assert variant.label == change.removesuffix(" again")
             assert variant.dtype == precision and variant.model is plain.model
             # Each timed run follows a tenth of its steps that are not timed.
             assert variant.runs == [200, 50] + [steps // 10, steps] * 5
@@ -229,7 +243,7 @@ def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
             ]
             pair, rows = rows[:10], rows[10:]
             for n, (row, solver) in enumerate(zip(pair, timed, strict=True)):
-                name = "plain" if solver is plain else change
+                name = base if solver is plain else change
                 assert (row["case"], row["precision"]) == (case, precision)
                 assert (row["change"], row["variant"]) == (change, name)
                 assert (row["round"], row["order"]) == (str(n // 2 + 1), str(n % 2 + 1))
@@ -243,6 +257,7 @@ def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
                 assert int(row["probe_launches"]) == 7 * steps
                 assert int(row["materials"]) == (5 if solver.label == TABLE[0] else 0)
                 assert row["mixed_precision"] == str(solver.label == MIXED[0])
+                assert row["shared_memory"] == str(solver.label == SHARED)
                 # The state of the GPU right before and right after this run, not of another one.
                 assert float(row["sm_mhz_after"]) - float(row["sm_mhz_before"]) == pytest.approx(
                     1.1 * float(row["seconds"])
@@ -250,18 +265,21 @@ def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
 
             found, verdicts = verdicts[0], verdicts[1:]
             assert (found["case"], found["precision"], found["change"]) == (case, precision, change)
-            assert float(found["median"]) == pytest.approx(speed.get(variant.label, 1))
+            assert found["against"] == base
+            ratio = speed.get(variant.label, 1) / speed.get(base, 1)
+            assert float(found["median"]) == pytest.approx(ratio)
             expected = {
-                "plain again": "noise band",
+                f"{base} again": "noise band",
                 "join_probes=True": "helped",
                 "block_z=1 block_y=128": "hurt",
+                SHARED: "helped",  # it is slower than plain, but not than plain with its block
             }
             assert found["verdict"] == expected.get(change, "no measurable effect")
     assert next(solvers, None) is None and not rows and not verdicts
     tests = read(tmp_path / "correctness.csv")
     assert {row["result"] for row in tests} == {"pass"}
-    assert (
-        len([row for row in tests if row["test"] == "T33"]) == sum(map(len, CHANGES.values())) + 8
+    assert len([row for row in tests if row["test"] == "T33"]) == sum(
+        1 + len(changes) for *_, changes in groups
     )
 
 
@@ -276,12 +294,13 @@ def test_wrong_variant_is_not_timed(
     assert bench_fdtd.main([*command, "--precisions", "float32"]) == 1
     results = {row["variant"]: row["result"] for row in read(tmp_path / "correctness.csv")}
     assert results.pop("join_probes=True") == "FAIL"
-    assert list(results) == ["plain again", *BLOCKS, *SLABS, *TABLE]
+    assert list(results) == ["plain again", *BLOCKS, *SLABS, *TABLE, *SHARED_PAIRS]
     assert set(results.values()) == {"pass"}
     timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
     assert timed == {row["change"] for row in read(tmp_path / "verdicts.csv")} == set(results)
 
 
+@pytest.mark.parametrize("variant", [TABLE[0], SHARED])
 @pytest.mark.parametrize(
     ("precision", "fused", "error", "passes"),
     [
@@ -293,21 +312,30 @@ def test_wrong_variant_is_not_timed(
         ("float32", False, 0, False),
     ],
 )
-def test_limit_of_t33_for_the_material_table(
-    bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch, precision, fused, error, passes
+def test_limit_of_t33_for_other_kernels(
+    bench_fdtd,
+    stand_in,
+    tmp_path,
+    cuda_module,
+    monkeypatch,
+    precision,
+    fused,
+    error,
+    passes,
+    variant,
 ):
-    """It is another kernel, so the GPU may round differently, but only if it fuses operations."""
+    """In another kernel the GPU may round differently, but only if it fuses operations."""
     monkeypatch.setattr(cuda_module, "fused_multiply_adds", fused)
-    stand_in.wrong, stand_in.error = {"material_table=True": "Hz"}, error
+    stand_in.wrong, stand_in.error = {variant: "Hz"}, error
     command = ["changes", "--device", "cuda", "--cases", "via80", "--output", str(tmp_path)]
     assert bench_fdtd.main([*command, "--precisions", precision]) == (0 if passes else 1)
     rows = {row["variant"]: row for row in read(tmp_path / "correctness.csv")}
     limit = {"float32": "2e-05", "float64": "5e-14"}[precision] if fused else "identical"
-    assert rows[TABLE[0]]["limit"] == limit
-    assert rows[TABLE[0]]["result"] == ("pass" if passes else "FAIL")
+    assert rows[TABLE[0]]["limit"] == rows[SHARED]["limit"] == limit
+    assert rows[variant]["result"] == ("pass" if passes else "FAIL")
     timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
-    others = {"plain again", *JOIN, *(MIXED if precision == "float64" else [])}
-    assert timed == others | set(TABLE if passes else [])
+    everything = {"plain again", *CHANGES["via80", precision], *SHARED_PAIRS}
+    assert timed == everything - (set() if passes else {variant})
 
 
 @pytest.mark.parametrize(
@@ -324,10 +352,11 @@ def test_limit_of_t33_for_mixed_precision(
     assert bench_fdtd.main([*command, "--precisions", "float64"]) == (0 if passes else 1)
     limits = {row["variant"]: row["limit"] for row in read(tmp_path / "correctness.csv")}
     assert limits.pop("mixed_precision=True") == "2e-05"
-    assert limits.pop("material_table=True") == ("5e-14" if fused else "identical")
+    for variant in (*TABLE, SHARED):
+        assert limits.pop(variant) == ("5e-14" if fused else "identical")
     assert set(limits.values()) == {"identical"}
     timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
-    assert timed == {"plain again", *JOIN, *TABLE, *(MIXED if passes else [])}
+    assert timed == {"plain again", *JOIN, *TABLE, *SHARED_PAIRS, *(MIXED if passes else [])}
 
 
 def test_nothing_is_compared_with_a_plain_solver_that_does_not_repeat(
@@ -338,21 +367,21 @@ def test_nothing_is_compared_with_a_plain_solver_that_does_not_repeat(
     monkeypatch.setattr(solver_class, "field", lambda self, name: np.full(3, next(values) + 1.0))
     command = ["changes", "--device", "cuda", "--cases", "via80", "--output", str(tmp_path)]
     assert bench_fdtd.main([*command, "--precisions", "float32"]) == 1
-    assert [solver.label for solver in stand_in.solvers] == ["plain", "plain"]
+    assert [solver.label for solver in stand_in.solvers] == ["plain", "plain", BLOCK, BLOCK]
     assert not (tmp_path / "pairs.csv").exists()
 
 
 def test_rehearsal_of_the_changes_says_that_plain_ran(bench_fdtd, tmp_path, capsys):
-    """Only the last two changes are options of the C++ solver too, and have to run."""
+    """Only the table and mixed precision are options of the C++ solver too, and have to run."""
     command = ["changes", "--device", "cpu", "--quick", "--cases", "box-cpml-256"]
     command += ["--precisions", "float64"]
     assert bench_fdtd.main([*command, "--output", str(tmp_path)]) == 0
     assert "Plain runs in place of each change" in capsys.readouterr().out
     labels = ["plain again", *(f"plain instead of {change}" for change in JOIN + SLABS)]
-    labels += TABLE + MIXED
+    labels += TABLE + MIXED + [f"plain instead of {name}" for name in SHARED_PAIRS]
     rows = read(tmp_path / "pairs.csv")
     assert [row["change"] for row in rows] == [name for name in labels for _ in range(10)]
-    assert {row["variant"] for row in rows} == {"plain", *labels}
+    assert {row["variant"] for row in rows} == {"plain", f"plain instead of {BLOCK}", *labels}
     for row in rows:
         assert (int(row["materials"]) > 0) == (row["variant"] in TABLE)
         assert row["mixed_precision"] == str(row["variant"] in MIXED)

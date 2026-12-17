@@ -1,4 +1,4 @@
-"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038, D-041 to D-043).
+"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038, D-041 to D-044).
 
 Usage: uv run --no-sync python scripts/bench_fdtd.py STAGE --device DEVICE --output DIRECTORY
            [--session NAME] [--cases NAME ...] [--precisions float32 float64] [--threads N ...]
@@ -9,7 +9,8 @@ STAGE is one of
     steady   T34: does the time grow with the number of steps, and is the plain solver as fast as in
              the first steady stage that wrote to this directory?
     curves   speed and memory of the plain solver on each case
-    changes  each change of the CUDA solver against the plain one, in pairs
+    changes  each change of the CUDA solver against the plain one, in pairs. The kernel with shared
+             memory is compared with the plain one on blocks of the same shape
     fmad     curves on the two cases that compare the builds with and without fused multiply-adds.
              It runs in four processes: normal, without, without, normal. The last one compares them
     flags    is the C++ solver faster with -march=x86-64-v3 -ffp-contract=off? Such a build needs an
@@ -49,9 +50,10 @@ import platform
 import subprocess
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
+from itertools import groupby
 from pathlib import Path
 from statistics import median
 from time import perf_counter, sleep
@@ -102,13 +104,14 @@ T33_MIXED = 2e-5
 def t33_limit(options, precision, fused_multiply_adds):
     """How far a variant may be off after the first steps, "identical" if it may not be off at all.
 
-    Options that only move launches change no operation. The material table needs another kernel.
-    In that the compiler may fuse other multiplications and additions, if it fuses any. Mixed
-    precision rounds ca and cb to single in every build.
+    Options that only move launches change no operation. The material table and shared memory need
+    other kernels. In these the compiler may fuse other multiplications and additions, if it fuses
+    any. Mixed precision rounds ca and cb to single in every build.
     """
     if options.get("mixed_precision"):
         return T33_MIXED
-    if options.get("material_table") and fused_multiply_adds:
+    other_kernel = options.get("material_table") or options.get("shared_memory")
+    if other_kernel and fused_multiply_adds:
         return T33_LIMIT[precision]
     return "identical"
 
@@ -253,6 +256,9 @@ class Change:
     options: dict  # of CudaOptions in cuda/fdtd.h
     cases: tuple
     precisions: tuple = (SINGLE, DOUBLE)
+    # The options of the solver it is compared with, if that is not the plain one. For a change that
+    # needs several options when only one of them is to be measured.
+    against: dict = field(default_factory=dict)
 
 
 CHANGES = (
@@ -264,6 +270,11 @@ CHANGES = (
     *(Change({"slab": n}, ("via20", "box-cpml-256", "box-cpml-192")) for n in (1, 2, 4, 16)),
     Change({"material_table": True}, ("via80", "via20", "box-cpml-256")),
     Change({"mixed_precision": True}, ("via80", "via20", "box-cpml-256"), (DOUBLE,)),
+    Change(
+        {**fdtd_cases.SHARED_BLOCK, "shared_memory": True},
+        ("via80", "via20", "box-cpml-256"),
+        against=fdtd_cases.SHARED_BLOCK,
+    ),
 )
 
 STAGE_CASES = {
@@ -300,14 +311,17 @@ RUN = ["commit", "session", "started", "stage", "machine", "device", "threads"]
 RUN += ["attempt", "fused_multiply_adds", "x86_64_v3", "case", "points", "precision"]
 TIMED = [*RUN, "variant", "steps", "round", "order", "seconds"]
 # What the solver says about itself: the pairs in its material table (0 without one), whether it has
-# ca and cb in single and the fields in double, the launches of each update kernel per step, the
-# planes and the block of the first one, and the launches for the probes during the whole run.
-TIMED += ["materials", "mixed_precision", "update_launches", "planes", "block", "probe_launches"]
+# ca and cb in single and the fields in double, whether it uses shared memory, the launches of each
+# update kernel per step, the planes and the block of the first one, and the launches for the probes
+# during the whole run.
+TIMED += ["materials", "mixed_precision", "shared_memory"]
+TIMED += ["update_launches", "planes", "block", "probe_launches"]
 TIMED += [f"{name}_{when}" for when in ("before", "after") for name in STATE]
 COLUMNS = {
     "throughput.csv": TIMED,
     "pairs.csv": [*TIMED, "change"],
-    "verdicts.csv": [*RUN, "change", "median", "smallest", "largest"]
+    # against: the variant that a change was compared with, for the stage changes
+    "verdicts.csv": [*RUN, "change", "against", "median", "smallest", "largest"]
     + ["noise_smallest", "noise_largest", "verdict"],
     "memory.csv": [*RUN, "variant", "fields", "coefficients", "psi", "sources", "probes"]
     + ["counted", "measured", "measured_of"],
@@ -518,6 +532,7 @@ def variant_columns(solver):
     if not isinstance(solver, CompiledFdtd):  # NumPy or the triad
         return {}
     columns = {"materials": solver.materials(), "mixed_precision": solver.mixed_precision()}
+    columns |= {"shared_memory": solver.shared_memory()}
     launches = solver.launches()
     if not launches:  # not on the GPU
         return columns
@@ -766,7 +781,10 @@ def first_steady_seconds_per_step(bench, where):
 
 
 def changes(bench):
-    """Pairs of the plain solver and one variant, made from the same arrays."""
+    """Pairs of the plain solver and one variant, made from the same arrays.
+
+    After them come the changes that are compared with plain kernels on blocks of another shape.
+    """
     if bench.device == "cpu":
         print(
             "REHEARSAL: the C++ solver has no launches. Plain runs in place of each change of them."
@@ -775,17 +793,30 @@ def changes(bench):
         model, names = bench.build(case)
         noise = Noise(model)
         for precision in precisions:
-            here = [
-                c.options for c in CHANGES if case.name in c.cases and precision in c.precisions
-            ]
-            compare_with_plain(bench, model, noise, names | {"precision": precision}, here)
+            where = names | {"precision": precision}
+            problem = CompiledProblem(model, precision)
+            here = [c for c in CHANGES if case.name in c.cases and precision in c.precisions]
+            for against, group in groupby(here, key=lambda change: change.against):
+                variants = [change.options for change in group]
+                compare_with_plain(bench, model, problem, noise, where, against, variants)
+            del problem  # or it would still take memory while the next one is made
         del model, noise
 
 
-def compare_with_plain(bench, model, noise, where, list_of_options):
-    """First plain against a second plain solver, which gives the noise band. Then each variant."""
-    problem = CompiledProblem(model, where["precision"])
-    plain = bench.make_solver(model, problem, where, {})
+def what_runs(bench, options):
+    """The name and the options of a variant. In a rehearsal plain may have to take its place."""
+    if bench.device == "cpu" and options.keys() - CPU_OPTIONS:
+        return f"plain instead of {label(options)}", {}
+    return label(options), options
+
+
+def compare_with_plain(bench, model, problem, noise, where, against, list_of_options):
+    """First plain against a second plain solver, which gives the noise band. Then each variant.
+
+    against has the options of both plain solvers: none, or another shape of the blocks.
+    """
+    plain_name, against = what_runs(bench, against)
+    plain = bench.make_solver(model, problem, where, against)
     noise.put_into(plain)
     plain.run(bench.protocol.check_steps)
     expected = results_of(plain)
@@ -793,10 +824,11 @@ def compare_with_plain(bench, model, noise, where, list_of_options):
     steps = bench.steps_for_a_run(plain)
 
     band = None
-    for options in ({}, *list_of_options):
-        name = label(options) if options else "plain again"
-        if bench.device == "cpu" and options.keys() - CPU_OPTIONS:
-            name, options = f"plain instead of {name}", {}
+    for options in (None, *list_of_options):
+        if options is None:
+            name, options = f"{plain_name} again", against
+        else:
+            name, options = what_runs(bench, options)
         variant = bench.make_solver(model, problem, where, options)
         noise.put_into(variant)
         variant.run(bench.protocol.check_steps)
@@ -806,9 +838,9 @@ def compare_with_plain(bench, model, noise, where, list_of_options):
         passed = identical if limit == "identical" else difference <= limit
         if bench.check("T33", where, name, difference, limit, passed):  # or it is not timed
             variant.run(bench.protocol.warmup_steps)
-            ratios = time_pair(bench, where, plain, variant, name, steps)
+            ratios = time_pair(bench, where, plain, plain_name, variant, name, steps)
             band = band or ratios
-            write_verdict(bench, where, name, ratios, band)
+            write_verdict(bench, where, name, plain_name, ratios, band)
         if band is None:
             print("The plain solver does not repeat its own result, so no change is compared.")
             return
@@ -833,11 +865,11 @@ def compare(solver, expected):
     return float(largest), identical
 
 
-def time_pair(bench, where, plain, variant, name, steps):
+def time_pair(bench, where, plain, plain_name, variant, name, steps):
     """The ratios t(plain) / t(variant) of all rounds. The order is swapped from round to round."""
     runs = []
     for n in range(1, bench.protocol.rounds + 1):
-        pair = [(plain, "plain"), (variant, name)]
+        pair = [(plain, plain_name), (variant, name)]
         if n % 2 == 0:
             pair.reverse()
         runs += [TimedRun(s, text, steps, n, order) for order, (s, text) in enumerate(pair, 1)]
@@ -847,14 +879,14 @@ def time_pair(bench, where, plain, variant, name, steps):
     return [p / v for p, v in zip(of_plain, of_variant, strict=True)]
 
 
-def write_verdict(bench, where, name, ratios, band):
+def write_verdict(bench, where, name, plain_name, ratios, band):
     text = "noise band" if ratios is band else verdict(ratios, band)
     values = {"median": median(ratios), "smallest": min(ratios), "largest": max(ratios)}
     values |= {"noise_smallest": min(band), "noise_largest": max(band), "verdict": text}
-    bench.write("verdicts.csv", **where, change=name, **values)
+    bench.write("verdicts.csv", **where, change=name, against=plain_name, **values)
     print(
-        f"{where['case']} {where['precision']} {name}: plain takes {median(ratios):.3f} times as "
-        f"long, {min(ratios):.3f} to {max(ratios):.3f}: {text}",
+        f"{where['case']} {where['precision']} {name}: {plain_name} takes {median(ratios):.3f} "
+        f"times as long, {min(ratios):.3f} to {max(ratios):.3f}: {text}",
         flush=True,
     )
 

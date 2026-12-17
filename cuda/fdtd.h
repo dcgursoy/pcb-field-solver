@@ -91,6 +91,10 @@ struct CudaOptions {
     // E then reads 24 in place of 48 bytes of them per point. Rounding ca and cb changes the results far
     // more than the rounding of double does. Only for problems in double and without the material table.
     bool mixed_precision = false;
+    // Copy E of each block into shared memory before the differences for h are taken. Only for blocks of
+    // 32 x 8 points, and to be compared with the plain version on such blocks. Again another kernel, so
+    // the last bits may differ. No other option changes what it does.
+    bool shared_memory = false;
 };
 
 // One launch of the kernel for h and then of the one for E, on some planes along x.
@@ -125,6 +129,8 @@ public:
     virtual std::size_t materials() const = 0;
     // Whether the solver keeps ca and cb in single.
     virtual bool mixed_precision() const = 0;
+    // Whether the solver uses shared memory to update h. The CPU has none.
+    virtual bool shared_memory() const { return false; }
 };
 
 // The solver copies what it needs, so one problem can be used for several solvers. Real is float or

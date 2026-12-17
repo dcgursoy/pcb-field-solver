@@ -8,7 +8,13 @@ import numpy as np
 import pytest
 
 from pcbfield import fdtd_cases
-from pcbfield.fdtd_cases import BOUNDARIES, LAUNCH_OPTIONS, MIXED_OPTIONS, TABLE_OPTIONS
+from pcbfield.fdtd_cases import (
+    BOUNDARIES,
+    LAUNCH_OPTIONS,
+    MIXED_OPTIONS,
+    SHARED_OPTIONS,
+    TABLE_OPTIONS,
+)
 from pcbfield.fdtd_compiled import CompiledFdtd, CompiledProblem
 from pcbfield.fdtd_numpy import FIELDS, NumpyFdtd
 
@@ -299,6 +305,68 @@ def test_mixed_precision_that_makes_no_sense_is_refused(cuda_module, solver):
         CompiledFdtd(model, solver, np.float32, mixed_precision=True)
     with pytest.raises(ValueError, match="mixed_precision and material_table exclude each other"):
         CompiledFdtd(model, solver, np.float64, mixed_precision=True, material_table=True)
+
+
+@pytest.mark.cuda
+@pytest.mark.parametrize("steps", SHORT_AND_FULL)
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("boundaries", BOUNDARIES)
+def test_shared_memory_on_the_gpu(gpu, boundaries, dtype, steps):
+    """T30a for the kernel that uses shared memory. Launching it differently changes nothing (T30b).
+
+    The C++ solver cannot run this kernel, so no other test looks at its arithmetic.
+    """
+    model = fdtd_cases.busy_model_with_more_probes(BOUNDARIES[boundaries])
+    problem = CompiledProblem(model, dtype)
+    reference = run_from_noise(NumpyFdtd(model, dtype), model, steps)
+    alone, in_slabs = (
+        run_from_noise(CompiledFdtd(model, "cuda", dtype, problem=problem, **options), model, steps)
+        for options in SHARED_OPTIONS
+    )
+    assert alone.shared_memory() and in_slabs.shared_memory()
+    assert len(in_slabs.launches()) > 1 == len(alone.launches())
+    assert in_slabs.probe_launches() == steps[-1]  # one for all probes in each step
+    assert_close(alone, reference, LATE_TOLERANCE[dtype])
+    assert_identical(in_slabs, alone)
+
+
+@pytest.mark.cuda
+@pytest.mark.parametrize("slab", [0, 5])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize(
+    ("ny", "nz"),
+    [
+        (16, 64),  # two blocks of 8 x 32 each way, which fit exactly
+        (17, 65),  # a third block with a single row of points
+        (15, 63),  # the last row is missing
+        (12, 35),  # the first block ends inside the upper absorbing layers
+    ],
+)
+def test_edges_of_the_blocks_with_shared_memory(gpu, ny, nz, dtype, slab):
+    """There a thread needs E from the next block, or there is no next point.
+
+    The grid of busy_model has only one block along z. Nothing else but the layers is needed here: a
+    wrong value at an edge is as large as the noise itself.
+    """
+    from pcbfield.fdtd_model import FdtdModel
+
+    model = FdtdModel(*(np.arange(n) * 1e-3 for n in (12, ny, nz)), boundaries="cpml", pml_cells=5)
+    reference = run_from_noise(NumpyFdtd(model, dtype), model, (20,))
+    options = {**fdtd_cases.SHARED_BLOCK, "shared_memory": True, "slab": slab}
+    solver = run_from_noise(CompiledFdtd(model, "cuda", dtype, **options), model, (20,))
+    assert solver.launches()[0].grid[:2] == [-(-nz // 32), -(-ny // 8)]
+    assert_close(solver, reference, TOLERANCE[dtype])
+
+
+def test_shared_memory_needs_its_block(cuda_module):
+    """With other blocks the copy of E would lack rows, or be larger than the shared memory."""
+    model = fdtd_cases.busy_model()
+    for block in ({}, {"block_z": 32, "block_y": 4}, {"block_z": 8, "block_y": 32}):
+        with pytest.raises(ValueError, match="shared_memory needs block_z=32 and block_y=8"):
+            CompiledFdtd(model, "cuda", shared_memory=True, **block)
+    with pytest.raises(TypeError, match="shared_memory"):  # it has no such memory
+        CompiledFdtd(model, "cpu", shared_memory=True)
+    assert not CompiledFdtd(model, "cpu").shared_memory()
 
 
 def test_solver_without_its_material_table_is_refused(cuda_module):

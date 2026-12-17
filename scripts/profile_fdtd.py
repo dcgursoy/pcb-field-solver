@@ -70,8 +70,8 @@ SECTIONS = {
 RATIO_LIMIT = 0.05  # read over written bytes of the triad, which has to be 2
 COUNTED_OVER_KNOWN = (0.95, 1.15)
 
-UPDATES = "update_(h|e|e_table|e_mixed)_kernel"
-UPDATES_AND_PROBES = "(update_(h|e|e_table|e_mixed)|record|record_joined)_kernel"
+UPDATES = "update_(h|h_shared|e|e_table|e_mixed)_kernel"
+UPDATES_AND_PROBES = "(update_(h|h_shared|e|e_table|e_mixed)|record|record_joined)_kernel"
 
 
 @dataclass(frozen=True)
@@ -96,14 +96,17 @@ STAGES = {
 
 
 def variants(stage, case, precision):
-    """The options of each profile. What slabs save only shows if the caches are kept."""
-    changes = [
-        change.options
-        for change in CHANGES
-        if case in change.cases and precision in change.precisions
-        if ("slab" in change.options) == stage.keep_caches
-    ]
-    return [{}, *changes] if stage.changes else [{}]
+    """The options of each profile. What slabs save only shows if the caches are kept.
+
+    What a change is compared with comes before it.
+    """
+    options = [{}]
+    for change in CHANGES if stage.changes else ():
+        if case not in change.cases or precision not in change.precisions:
+            continue
+        if ("slab" in change.options) == stage.keep_caches:
+            options += [o for o in (change.against, change.options) if o not in options]
+    return options
 
 
 # ---- the launches that have to be there ----------------------------------------------------------
@@ -114,7 +117,9 @@ def launches_of_a_step(module, shape, points_of_probes, options):
     cuda_options = module.CudaOptions()
     for name, value in options.items():
         setattr(cuda_options, name, value)
-    kernel_for_e = "update_e_kernel"
+    kernel_for_h, kernel_for_e = "update_h_kernel", "update_e_kernel"
+    if options.get("shared_memory"):
+        kernel_for_h = "update_h_shared_kernel"
     if options.get("material_table"):
         kernel_for_e = "update_e_table_kernel"
     if options.get("mixed_precision"):
@@ -122,7 +127,7 @@ def launches_of_a_step(module, shape, points_of_probes, options):
     launches = []
     for launch in module.make_launches(shape, cuda_options):
         grid, block = tuple(launch.grid), tuple(launch.block)
-        launches += [("update_h_kernel", grid, block), (kernel_for_e, grid, block)]
+        launches += [(kernel_for_h, grid, block), (kernel_for_e, grid, block)]
     if options.get("join_probes") and points_of_probes:
         launches.append(("record_joined_kernel", *in_blocks(sum(points_of_probes), 128)))
     else:
@@ -141,7 +146,7 @@ def why_solver_differs(account, where, asked):
         if account[name] != where[name]:
             reasons.append(f"the solver has {name} {account[name]}, not {where[name]}")
     updates = [(tuple(grid), tuple(block)) for grid, block in account["update_launches"]]
-    asked_updates = [launch[1:] for launch in asked if launch[0] == "update_h_kernel"]
+    asked_updates = [launch[1:] for launch in asked if launch[0].startswith("update_h")]
     if updates != asked_updates:
         reasons.append(f"the solver updated the fields with other launches: {updates}")
     kernels = {kernel for kernel, *_ in asked}
@@ -149,6 +154,8 @@ def why_solver_differs(account, where, asked):
         reasons.append(f"the solver has a material table of {account['materials']} pairs")
     if account["mixed_precision"] != ("update_e_mixed_kernel" in kernels):
         reasons.append(f"the solver has mixed_precision={account['mixed_precision']}")
+    if account["shared_memory"] != ("update_h_shared_kernel" in kernels):
+        reasons.append(f"the solver has shared_memory={account['shared_memory']}")
     probes = account["steps"] * sum(kernel.startswith("record") for kernel, *_ in asked)
     if account["probe_launches"] != probes:
         reasons.append(f"it launched {account['probe_launches']} kernels for probes, not {probes}")

@@ -1,6 +1,6 @@
 // FDTD on the GPU: one kernel per field update, one thread per grid point. CudaOptions choose how the
-// work is split into launches and blocks, and where the kernel for E finds ca and cb. The defaults are
-// the plain version.
+// work is split into launches and blocks, where the kernel for E finds ca and cb, and where the kernel
+// for h finds E. The defaults are the plain version.
 #include <algorithm>
 #include <stdexcept>
 
@@ -48,6 +48,79 @@ __global__ void update_h_kernel(View<Real> v, int first) {
     const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
     if (i < v.size[0] && j < v.size[1] && k < v.size[2]) {
         update_h(v, i, j, k);
+    }
+}
+
+// The blocks of update_h_shared_kernel. The compiler has to know the size of an array in shared memory.
+constexpr int SHARED_BLOCK_Z = 32;
+constexpr int SHARED_BLOCK_Y = 8;
+
+// Ex, Ey and Ez at the points of a block, then one more row and column: the next points along y and z,
+// which belong to other blocks.
+template <typename Real>
+using Tile = Real[3][SHARED_BLOCK_Y + 1][SHARED_BLOCK_Z + 1];
+
+// The same as derivative_of_e in fdtd_update.h, but with E from the tile. Only the next point along x
+// is not in there, because a block has one plane.
+template <typename Real>
+__device__ Real derivative_of_tile(const View<Real>& v, const Tile<Real>& tile, int component,
+                                   int axis, int n, const int (&at)[3]) {
+    if (at[axis] == v.size[axis] - 1) {
+        return 0;  // there is no next point
+    }
+    const int y = threadIdx.y;
+    const int z = threadIdx.x;
+    Real next;
+    if (axis == 0) {
+        next = v.e[component][n + v.stride[0]];
+    } else if (axis == 1) {
+        next = tile[component][y + 1][z];
+    } else {
+        next = tile[component][y][z + 1];
+    }
+    const Real difference = next - tile[component][y][z];
+    return to_derivative(difference, v, v.e_axis[axis], v.psi_e[component][axis], axis, at);
+}
+
+// Takes the place of update_h_kernel with the option shared_memory. There, up to three threads load the
+// same value of E: the one at its point and those at the points before it. Here the threads of a block
+// first copy E into shared memory, which all of them can read, and wait for each other. So most values
+// are loaded once per block.
+template <typename Real>
+__global__ void update_h_shared_kernel(View<Real> v, int first) {
+    __shared__ Tile<Real> tile;
+    const int y = threadIdx.y;
+    const int z = threadIdx.x;
+    const int k = blockIdx.x * blockDim.x + z;
+    const int j = blockIdx.y * blockDim.y + y;
+    const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
+    const int n = i * v.stride[0] + j * v.stride[1] + k;
+    const bool inside = i < v.size[0] && j < v.size[1] && k < v.size[2];
+    if (inside) {
+        // The last threads along y and z also copy the points after the block, if the grid has any. No
+        // equation has the derivative of Ey along y or of Ez along z, so these are left out.
+        const bool copy_next_y = y == SHARED_BLOCK_Y - 1 && j + 1 < v.size[1];
+        const bool copy_next_z = z == SHARED_BLOCK_Z - 1 && k + 1 < v.size[2];
+        for (int f = 0; f < 3; ++f) {
+            tile[f][y][z] = v.e[f][n];
+            if (copy_next_y && f != 1) {
+                tile[f][y + 1][z] = v.e[f][n + v.stride[1]];
+            }
+            if (copy_next_z && f != 2) {
+                tile[f][y][z + 1] = v.e[f][n + 1];
+            }
+        }
+    }
+    __syncthreads();  // all threads of the block get here, also those outside of the grid
+    if (inside) {
+        const int at[3] = {i, j, k};
+        for (int a = 0; a < 3; ++a) {  // as in update_h
+            const int b = (a + 1) % 3;
+            const int c = (a + 2) % 3;
+            const Real curl = derivative_of_tile(v, tile, c, b, n, at) -
+                              derivative_of_tile(v, tile, b, c, n, at);
+            v.h[a][n] -= v.c_dt * curl;
+        }
     }
 }
 
@@ -126,6 +199,7 @@ class CudaFdtd : public Fdtd<Real> {
 public:
     CudaFdtd(const Problem<Real>& problem, const CudaOptions& options)
         : launches_(make_launches(problem.size, options)),
+          shared_memory_(options.shared_memory),
           storage_(problem, options.material_table, options.mixed_precision) {
         for (const PointSource<Real>& s : problem.sources) {
             sources_.push_back(std::make_unique<DeviceSource>(s));
@@ -206,6 +280,7 @@ public:
     std::size_t probe_launches() const override { return probe_launches_; }
     std::size_t materials() const override { return storage_.materials(); }
     bool mixed_precision() const override { return storage_.mixed_precision(); }
+    bool shared_memory() const override { return shared_memory_; }
 
 private:
     struct DeviceSource {
@@ -237,8 +312,12 @@ private:
         for (const Launch& launch : launches_) {
             const dim3 grid = to_dim3(launch.grid);
             const dim3 block = to_dim3(launch.block);
-            update_h_kernel<<<grid, block>>>(v, launch.first);
-            check(cudaGetLastError(), "launching update_h_kernel");
+            if (shared_memory_) {
+                update_h_shared_kernel<<<grid, block>>>(v, launch.first);
+            } else {
+                update_h_kernel<<<grid, block>>>(v, launch.first);
+            }
+            check(cudaGetLastError(), "launching the kernel for h");
             if (storage_.materials() > 0) {
                 update_e_table_kernel<<<grid, block>>>(v, storage_.table(), launch.first);
             } else if (storage_.mixed_precision()) {
@@ -310,6 +389,7 @@ private:
     }
 
     std::vector<Launch> launches_;  // before the storage, so that a wrong option costs no memory
+    const bool shared_memory_;
     Storage<Real, DeviceArray> storage_;
     std::vector<std::unique_ptr<DeviceSource>> sources_;
     std::vector<std::unique_ptr<DeviceProbe>> probes_;  // empty if they are joined
@@ -326,6 +406,9 @@ std::vector<Launch> make_launches(const std::array<int, 3>& size, const CudaOpti
     const int y = options.block_y;
     if (z < 1 || y < 1 || z > 1024 || y > 1024 || z * y > 1024) {
         throw std::invalid_argument("a block must have 1 to 1024 points");
+    }
+    if (options.shared_memory && (z != SHARED_BLOCK_Z || y != SHARED_BLOCK_Y)) {
+        throw std::invalid_argument("shared_memory needs block_z=32 and block_y=8");
     }
     if (options.slab < 0) {
         throw std::invalid_argument("slab must not be negative");
