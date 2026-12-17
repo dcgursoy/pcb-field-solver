@@ -425,5 +425,5 @@ in Google Colab, select a T4 GPU and run all cells. It runs the same script.
 | `analysis/` | scripts that produce the published numbers and figures |
 | `figures/` | output of those scripts |
 | `results/` | recorded output of runs that the documentation quotes |
-| `scripts/` | build, check and benchmark scripts |
+| `scripts/` | build, check, benchmark and profiling scripts |
 | `docs/design_log.md` | decisions, validation results, and bugs with their causes |

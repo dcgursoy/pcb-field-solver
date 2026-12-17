@@ -2786,3 +2786,51 @@ yet; that needs the laptop to be left alone.
 same comparison fails (trial, not kept in the repo), so it can tell the difference. **Open:** whether the flags make
 the solver faster. Trials on the laptop in use varied too much to say, and the verdict waits for the run on the idle
 laptop. Until then the normal build stays the default.
+
+### D-039: what is profiled, and when a profile counts (2026-12-16)
+
+`scripts/profile_fdtd.py` runs `profile_target.py` under `ncu`, once per case, precision and variant. D-036 lists what
+to collect. These choices were open, and were made before any profile of the solver.
+
+| Stage | Cases | Collected |
+|---|---|---|
+| `triad` | a[i] = b[i] + s c[i] on three arrays of 256 MiB | bytes read and written |
+| `limits` | plain on `box-cpml` 256³ and `via20` | the five sections of D-036 and the use of the 64-bit units |
+| `bytes` | plain on `box-cpml` 192³, 256³, 320³ | bytes read and written, hit rates of L1 and L2 |
+| `changes` | `via20`: plain and each change except slabs | bytes read and written |
+| `reuse` | `box-cpml` 192³: plain and slabs, caches kept, application replay | bytes read and written |
+
+- **One time step is profiled, the third of ten.** For the plain kernels that is the third launch of each. With slabs
+  a step has several launches of each kernel, and their bytes are added up. Hit rates cannot be added up, so they are
+  only collected where each kernel is launched once per step.
+- **Probes only in `changes`.** There the kernels that record them are profiled too, because joining them is one of
+  the changes. In `limits` the 60 small kernels of the plain `via20` would only take time. When `record_joined_kernel`
+  is read later: each of its threads copies a table of six pointers, 48 bytes, into local memory, which may show in
+  its written bytes.
+- **A profile only counts if it is of what was asked for.** Grid and block size of every launch that `ncu` reports
+  must be those that follow from the options of the variant. The solver's own account, `launches()` and
+  `probe_launches()`, is compared with the same list, and so are its precision and number of points. One difference
+  and the profile is refused, with exit status 1. The other profiles still run.
+- **No time is kept.** Values in seconds or per second are left out of `profile.csv`, so that no table can take a
+  speed from there. They are still in the output of `ncu`, which is saved.
+- **The reader of `ncu`'s table is strict.** A missing column, a line of the wrong length or a unit that is not one of
+  the base units is an error, and so is a metric without a number where one was asked for. A case that the machine has
+  too little memory to build is a missing profile too, with exit status 1.
+- **The triad gets a lower limit too.** D-036 only asks for counted over known bytes of at most 1.15. A counter that
+  misses half of the traffic would pass that and the ratio of 2. So the limit is now 0.95 to 1.15. The L2 holds 4 MiB
+  of the 768 MiB that the kernel moves, so a cache cannot explain 5 %. A miss is recorded and does not change the exit
+  status, because D-036 says what follows from it: bytes are then only compared between variants.
+
+**What the reader was tried on.** The repo has real output of `ncu` only for a single launch of one kernel (V-002), and
+the reader is tested on that. The table for several launches in the tests is written by hand in the same format. How
+sections look was seen in a sample report that comes with `ncu` 2025.3.1, which prints saved reports without a GPU
+(trial, not kept in the repo; the report is from another GPU, not a T4). It showed three things that the options now
+take care of. Scaled units such as Ghz and us appear unless `--print-units base` is given. The metric of
+`WarpStateStats` is only printed with `--print-details all`, which adds a column. And the advice of `ncu`'s rules adds
+columns to the header that the lines of the metrics lack. With the advice removed from the report and its launch
+doubled, the reader finds both launches and the metric of each of the five sections.
+
+**Not checked yet.** `ncu` on the laptop accepts the options of all five stages and then stops because there is no
+driver (trial, not kept in the repo). What it does with them on a GPU shows on Colab: which launches it skips and
+counts, and whether it repeats the whole program. If the reader fails there, nothing is lost: the output of `ncu` and
+its report are saved for every profile.

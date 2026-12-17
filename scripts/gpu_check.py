@@ -15,12 +15,15 @@ whether the code is correct.
 
 import csv
 import json
+import math
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ElementTree
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -127,30 +130,87 @@ def check_memory():
     }
 
 
-def read_metrics(text):
-    """Pick {metric: value} out of `ncu --csv` output, which mixes messages with CSV lines.
+@dataclass
+class ProfiledLaunch:
+    """What ncu says about one kernel launch."""
 
-    Values that are not numbers (ncu writes "n/a" or an error for those) are left out.
+    kernel: str  # without namespace, template arguments and parameters
+    grid: tuple  # blocks along x, y and z of the threads
+    block: tuple  # threads of a block along x, y and z
+    metrics: dict  # name: (value, unit)
+
+
+# The units without a prefix, as `ncu --query-metrics --chips tu104` names them. Rates are fractions
+# of two. --print-units base has to be asked for. The help of ncu says that --csv implies it, but a
+# saved report comes out in Ghz and us without it. A scaled unit would give a wrong number.
+UNITS = {"", "%", "byte", "cycle", "ns", "s", "hz", "inst", "ops", "branches", "warp", "thread"}
+UNITS |= {"sector", "tag", "request", "register", "block"}
+
+
+def read_launches(text):
+    """The profiled launches in the output of `ncu --csv`, in which every metric has a line.
+
+    The table is mixed with messages of ncu and of the program. Its lines start with a quotation
+    mark. Values that are not numbers (ncu writes "n/a" if it has none) are left out. Whatever else
+    is not as expected is a ValueError, because a wrong number would look like a measurement.
     """
-    rows = [row for row in csv.reader(text.splitlines()) if len(row) > 1]
-    header = next((row for row in rows if "Metric Name" in row and "Metric Value" in row), None)
-    if header is None:
+    rows = list(csv.reader(line for line in text.splitlines() if line.startswith('"')))
+    if not rows:
+        raise ValueError("ncu printed no table")
+    needed = ["ID", "Kernel Name", "Block Size", "Grid Size"]
+    needed += ["Metric Name", "Metric Unit", "Metric Value"]
+    if missing := [column for column in needed if column not in rows[0]]:
+        raise ValueError(f"the table of ncu has no column {', '.join(missing)}")
+    launches = {}
+    for row in rows[1:]:
+        if len(row) != len(rows[0]):
+            raise ValueError(f"{len(row)} columns in place of {len(rows[0])}: {row}")
+        number, name, block, grid, metric, unit, value = (row[rows[0].index(c)] for c in needed)
+        launch = (kernel_name(name), three_numbers(grid), three_numbers(block))
+        metrics = launches.setdefault((number, launch), {})
+        try:
+            value = float(value.replace(",", ""))
+        except ValueError:
+            continue
+        if not math.isfinite(value):
+            continue
+        if not UNITS.issuperset(unit.split("/")):
+            raise ValueError(f"{metric} has the unknown unit {unit!r}")
+        metrics[metric] = value, unit
+    return [ProfiledLaunch(*launch, metrics) for (_, launch), metrics in launches.items()]
+
+
+def kernel_name(signature):
+    """update_h_kernel for "void update_h_kernel<float>(View<float>, int)"."""
+    match = re.search(r"(\w+)(<.*>)?\(", signature + "(")
+    if match is None:
+        raise ValueError(f"no kernel name in {signature!r}")
+    return match[1]
+
+
+def three_numbers(text):
+    """(256, 1, 1) for "(256, 1, 1)"."""
+    numbers = tuple(int(number) for number in text.strip("()").split(","))
+    if len(numbers) != 3:
+        raise ValueError(f"not three numbers: {text!r}")
+    return numbers
+
+
+def read_metrics(text):
+    """{metric: value} of the only launch in the output, or {} if there is nothing to read."""
+    try:
+        (launch,) = read_launches(text)
+    except ValueError as error:
+        print(f"No metrics: {error}")
         return {}
-    name, value = header.index("Metric Name"), header.index("Metric Value")
-    metrics = {}
-    for row in rows[rows.index(header) + 1 :]:
-        if len(row) == len(header):
-            try:
-                metrics[row[name]] = float(row[value].replace(",", ""))
-            except ValueError:
-                pass
-    return metrics
+    return {name: value for name, (value, _) in launch.metrics.items()}
 
 
 def probe_profiler():
     """Profile one kernel and see whether values of the hardware counters come back."""
-    command = ["ncu", "--csv", "--metrics", ",".join([TIME_METRIC, *COUNTER_METRICS])]
-    command += [sys.executable, "scripts/profile_target.py"]
+    command = ["ncu", "--csv", "--print-units", "base"]
+    command += ["--metrics", ",".join([TIME_METRIC, *COUNTER_METRICS])]
+    command += [sys.executable, "scripts/profile_target.py", "fill_index"]
     status, text = run(command, log="profiler.txt")
     print(text)
     metrics = read_metrics(text)

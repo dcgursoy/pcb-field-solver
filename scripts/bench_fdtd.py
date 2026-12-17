@@ -287,6 +287,9 @@ COLUMNS = {
     "memory.csv": [*RUN, "variant", "fields", "coefficients", "psi", "sources", "probes"]
     + ["counted", "measured", "measured_of"],
     "correctness.csv": [*RUN, "test", "variant", "value", "limit", "result"],
+    # Written by profile_fdtd.py.
+    "profile.csv": [*RUN, "variant", "ecc", "caches", "kernel", "launches"]
+    + ["metric", "unit", "value"],
     "gate.csv": [*RUN, "checked", "power_source", "power_plan", "load", "windows_loads", "result"],
 }
 
@@ -827,19 +830,30 @@ def write_verdict(bench, where, name, ratios, band):
     )
 
 
+TRIAD_POINTS = 64 * 1024 * 1024
+TRIAD_BYTES = 12  # per point: reads b and c, writes a
+
+
+def make_triad(points):
+    """The kernel a[i] = b[i] + 0.5 * c[i]. From c = 0 the values go to 2."""
+    from pcbfield import _cuda
+
+    return _cuda.make_triad(np.ones(points, np.float32), np.zeros(points, np.float32), 0.5)
+
+
 def triad(bench):
-    """256 MiB per array. From c = 0 the values go to 2, which shows that the kernel has run."""
+    """256 MiB per array. The values at the end show that the kernel has run."""
     if bench.device != "cuda":
         print("SKIPPED triad: it is a kernel and needs a GPU")
         return
-    n = 1024 if bench.options.quick else 64 * 1024 * 1024
+    n = 1024 if bench.options.quick else TRIAD_POINTS
     where = {"case": "triad", "points": n, "precision": SINGLE}
-    arrays = bench.module.make_triad(np.ones(n, np.float32), np.zeros(n, np.float32), 0.5)
+    arrays = make_triad(n)
     arrays.run(bench.protocol.warmup_steps)
     steps = bench.steps_for_a_run(arrays)
     runs = [TimedRun(arrays, "", steps, r) for r in range(1, bench.protocol.rounds + 1)]
     seconds = bench.time("throughput.csv", where, runs)
-    print(f"triad: median {12 * n * steps / median(seconds) / 1e9:.4g} GB/s")  # reads 8, writes 4 B
+    print(f"triad: median {TRIAD_BYTES * n * steps / median(seconds) / 1e9:.4g} GB/s")
     error = float(np.abs(arrays.values() - 2).max())
     bench.check("triad values", where, "", error, 0, error == 0)
 
@@ -900,13 +914,17 @@ def parse(argv):
     return options
 
 
-def main(argv):
-    options = parse(argv)
-    options.output.mkdir(parents=True, exist_ok=True)
-    machine = options.output / "machine.json"
+def prepare_output(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    machine = directory / "machine.json"
     if not machine.exists():
         description = describe_machine() | {"cpu": cpu_name(), "processors": os.cpu_count()}
         machine.write_text(json.dumps(description, indent=2) + "\n")
+
+
+def main(argv):
+    options = parse(argv)
+    prepare_output(options.output)
     stage = STAGES[options.stage]
     if options.child:
         stage = curves
