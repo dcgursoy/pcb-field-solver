@@ -1,0 +1,332 @@
+"""One session of Phase 5 on a GPU: its stages, the most important ones first (D-036, D-041).
+
+Run it through scripts/phase5_session.sh SESSION [--group GROUP] [--output DIRECTORY]
+           [--device cpu] [--quick]
+
+A stage is one command with a time limit. After a stage that fails, crashes or takes too long the
+next one runs, so that one session tells as much as possible. Only the stages that need a build
+which failed are left out. No stage starts later than 45 minutes after the first one.
+
+--group runs the stages of one group only. The notebook calls the groups one after the other and
+downloads the files in between. All calls with the same directory are one session with one clock.
+A stage runs only once in it, also after an interruption.
+
+The directory (phase5_output/colab_s1 by default) holds the files of bench_fdtd.py, profile_fdtd.py,
+phase5_identical.py and phase5_via.py, and
+    status.json     state, exit status and time of each stage
+    logs/NAME.txt   everything that a stage printed
+
+The states are
+    passed        the exit status and the output are as they should be
+    failed        they are not: a test failed, or the program crashed. Its log tells
+    no result     only for T31: the script ended without its verdict
+    not finished  stopped at its time limit. This is never a pass
+    not started   the 45 minutes were over, or a build that it needs is missing
+    interrupted   the session was stopped while it ran
+    needs a GPU   left out of a rehearsal
+
+--device cpu --quick is the rehearsal without a GPU: the same stages on tiny grids with the C++
+solver. The GPU tests are skipped there, and the profiler and the sanitizer are not started.
+
+Exit status 0 means that every stage of this call passed or was left out of a rehearsal.
+
+This script runs before the project is built, so it uses only Python's standard library.
+"""
+
+import argparse
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+
+from gpu_check import DELIBERATE_MISTAKE, run
+
+ROOT = Path(__file__).resolve().parent.parent
+LAST_START = 45  # minutes after the first stage
+
+UV_RUN = ["uv", "run", "--no-sync"]
+SANITIZER = [*UV_RUN, "compute-sanitizer", "--error-exitcode", "86"]
+PYTEST = ["python", "-m", "pytest", "-v"]
+SMOKE_TEST = "tests/test_cuda_smoke.py"
+
+
+@dataclass(frozen=True)
+class Stage:
+    name: str
+    group: str
+    minutes: float  # time limit
+    command: list | None  # None: not part of this rehearsal
+    unfused: bool = False  # runs in the build without fused multiply-adds
+    status: int = 0  # the exit status of a pass
+    # Regular expressions for a line of the output. A pass needs the first one. If there is a second
+    # one, an output with neither of the two is no result.
+    passed: str = ""
+    failed: str = ""
+
+
+def stages_of_session_1(device, quick, output):
+    """The plain kernels with their profile, and the changes that need no new kernel."""
+    rehearsal = device == "cpu"
+    files = ["--output", str(output), "--session", output.name]
+    tiny = ["--quick"] if quick else []
+
+    def bench(stage, *cases, device=device):
+        script = [*UV_RUN, "python", "scripts/bench_fdtd.py", stage, "--device", device]
+        return [*script, *files, *tiny, *cases]
+
+    def profile(stage, case=None):
+        """A rehearsal takes one case, in single precision."""
+        script = [*UV_RUN, "python", "scripts/profile_fdtd.py", stage, "--device", device]
+        less = ["--precisions", "float32", *(["--cases", case] if case else [])]
+        return [*script, *files, *tiny, *(less if rehearsal else [])]
+
+    def rehearse(*arguments):
+        return arguments if rehearsal else ()
+
+    def on_gpu(*command):
+        return None if rehearsal else list(command)
+
+    one_curve = rehearse("--cases", "box-cpml-64", "--precisions", "float32", "--threads", "1")
+    one_numpy_curve = one_curve[:4]
+    one_build = rehearse("--cases", "box-cpml-192", "--precisions", "float32")
+    one_via = rehearse("--precisions", "float32")
+    few_steps = ["--steps", "2", "1"] if quick else []
+    t31 = [*UV_RUN, "python", "analysis/phase5_identical.py", device, str(output), *few_steps]
+    t32 = [*UV_RUN, "python", "analysis/phase5_via.py", device, str(output), "--vias", "via80"]
+    short_tests = [*PYTEST, "-m", "cuda and not many_launches"]
+    mistake = [*SANITIZER, "--destroy-on-device-error", "kernel", "python", "-c"]
+    on_colab = ("--cases", "box-cpml-64", "box-cpml-128", "via80")
+
+    return [
+        Stage("gpu", "checks", 1, on_gpu("nvidia-smi", "-q")),
+        Stage("build", "checks", 10, ["uv", "sync", "--locked"]),
+        Stage("smoke", "checks", 3, [*UV_RUN, *PYTEST, SMOKE_TEST]),
+        Stage("tests", "checks", 5, [*UV_RUN, *short_tests]),
+        # The sanitizer has to find a deliberate mistake first. Otherwise its silence would mean
+        # nothing. gpu_check.py explains the exit status and the option.
+        Stage(
+            "sanitizer-finds-mistake",
+            "checks",
+            2,
+            on_gpu(*mistake, DELIBERATE_MISTAKE),
+            status=86,
+            passed="Invalid __global__ write",
+        ),
+        Stage("sanitizer", "checks", 5, on_gpu(*SANITIZER, *short_tests)),
+        Stage("build-unfused", "checks", 10, ["uv", "sync", "--locked"], unfused=True),
+        # This test also compares the build with the environment, see unfused_environment.
+        Stage("smoke-unfused", "checks", 3, [*UV_RUN, *PYTEST, SMOKE_TEST], unfused=True),
+        Stage(
+            "T31",
+            "checks",
+            6,
+            t31,
+            unfused=True,
+            passed="^IDENTICAL TO NUMPY$",
+            failed="^NOT IDENTICAL TO NUMPY$",
+        ),
+        # The two steady stages are T34, so they enclose all other speeds of the plain solver.
+        Stage("steady-start", "speeds", 4, bench("steady")),
+        Stage("triad", "speeds", 2, bench("triad")),
+        Stage("curves", "speeds", 15, bench("curves", *one_curve)),
+        Stage("changes", "speeds", 15, bench("changes", *rehearse("--cases", "via80"))),
+        Stage("steady-end", "speeds", 4, bench("steady")),
+        Stage("T32", "more", 8, [*t32, *tiny, *one_via]),
+        Stage("fmad-1-on", "more", 3, bench("fmad", *one_build)),
+        Stage("fmad-2-off", "more", 3, bench("fmad", *one_build), unfused=True),
+        Stage("fmad-3-off", "more", 3, bench("fmad", *one_build), unfused=True),
+        Stage("fmad-4-on", "more", 3, bench("fmad", *one_build)),
+        Stage("ncu-triad", "profile", 3, profile("triad")),
+        Stage("ncu-limits", "profile", 8, profile("limits", "via20")),
+        Stage("ncu-bytes", "profile", 8, profile("bytes", "box-cpml-192")),
+        Stage("ncu-reuse", "profile", 10, profile("reuse")),
+        Stage("ncu-changes", "profile", 8, profile("changes")),
+        # Eight tests with about 220,000 launches each. How long a T4 takes for them is not known,
+        # so they come after everything that only this session can tell.
+        Stage("T30b-full", "profile", 6, [*UV_RUN, *PYTEST, "-m", "cuda and many_launches"]),
+        Stage("numpy", "cpu", 5, bench("curves", *one_numpy_curve, device="numpy")),
+        Stage("cpu", "cpu", 10, bench("curves", *(one_curve or on_colab), device="cpu")),
+    ]
+
+
+SESSIONS = {1: stages_of_session_1}
+GROUPS = ("checks", "speeds", "more", "profile", "cpu")
+ALL_IS_WELL = ("passed", "needs a GPU")
+
+
+# ---- one stage -----------------------------------------------------------------------------------
+
+
+def environment_of(stage, device):
+    """The variables that choose the build (pyproject.toml), and those that forbid skipped tests."""
+    environment = os.environ | {"PCBFIELD_CUDA": "ON"}
+    # An output that waits in a buffer would be lost when a stage is stopped.
+    environment["PYTHONUNBUFFERED"] = "1"
+    if device == "cuda":
+        environment["PCBFIELD_REQUIRE_GPU"] = "1"
+    # Removed and not set to its default: for uv that would be another build.
+    for name in ("PCBFIELD_FMAD", "PCBFIELD_X86_64_V3"):
+        environment.pop(name, None)
+    if stage.unfused:
+        normal = environment.get("UV_PROJECT_ENVIRONMENT", str(ROOT / ".venv"))
+        environment |= {"PCBFIELD_FMAD": "OFF", "UV_PROJECT_ENVIRONMENT": normal + "-unfused"}
+    return environment
+
+
+def run_command(command, environment, log, seconds):
+    """Run a command with all its output in a file. Returns its exit status, None at the limit."""
+    with log.open("w") as file:
+        try:
+            process = subprocess.Popen(
+                command,
+                cwd=ROOT,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                stdout=file,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        except OSError as error:
+            file.write(f"{error}\n")
+            return 127
+        try:
+            return process.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            return None
+        finally:
+            # uv, ncu and bench_fdtd.py start processes of their own. What is left of them would
+            # disturb the stages after this one.
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+
+def judge(stage, status, text):
+    """The state of a stage that has run."""
+    if status is None:
+        return "not finished"
+    passed = re.search(stage.passed, text, re.MULTILINE)
+    failed = stage.failed and re.search(stage.failed, text, re.MULTILINE)
+    if stage.failed and not passed and not failed:
+        return "no result"
+    return "passed" if status == stage.status and passed and not failed else "failed"
+
+
+def why_not_started(stage, minutes, states):
+    build = "build-unfused" if stage.unfused else "build"
+    # Without a state the build has not come yet: this stage is the build, or is before it.
+    if states.get(build, "passed") != "passed":
+        return f"{build} did not pass"
+    if minutes >= LAST_START:
+        return f"{minutes:.0f} minutes after the first stage"
+    return None
+
+
+# ---- the session ---------------------------------------------------------------------------------
+
+
+class Session:
+    """status.json, which is written before and after every stage."""
+
+    def __init__(self, options):
+        self.output = options.output
+        self.path = options.output / "status.json"
+        (options.output / "logs").mkdir(parents=True, exist_ok=True)
+        about = {
+            "session": options.session,
+            "commit": run(["git", "rev-parse", "HEAD"])[1].strip(),
+            "device": options.device,
+            "quick": options.quick,
+        }
+        if self.path.exists():
+            self.status = json.loads(self.path.read_text())
+            if any(self.status[name] != value for name, value in about.items()):
+                sys.exit(f"{self.path} is from another session. Choose another --output.")
+        else:
+            self.status = about | {"started": time.time(), "stages": {}}
+
+    def record(self, stage, state, **values):
+        entry = self.status["stages"].setdefault(stage.name, {"group": stage.group})
+        entry |= {"state": state} | values
+        self.path.write_text(json.dumps(self.status, indent=2) + "\n")
+
+    def states(self):
+        return {name: entry["state"] for name, entry in self.status["stages"].items()}
+
+    def run(self, stage):
+        if stage.name in self.status["stages"]:
+            return
+        if stage.command is None:
+            self.record(stage, "needs a GPU")
+            return
+        minutes = (time.time() - self.status["started"]) / 60
+        if reason := why_not_started(stage, minutes, self.states()):
+            self.record(stage, "not started", reason=reason)
+            print(f"\n==== {stage.name}: not started, {reason}", flush=True)
+            return
+
+        limit = f"limit {stage.minutes} min"
+        print(f"\n==== {stage.name}: started in minute {minutes:.0f}, {limit}", flush=True)
+        self.record(
+            stage,
+            "interrupted",  # unless it is recorded again below
+            started_minute=round(minutes, 2),
+            limit_minutes=stage.minutes,
+            command=stage.command,
+        )
+        log = self.output / "logs" / f"{stage.name}.txt"
+        start = time.perf_counter()
+        environment = environment_of(stage, self.status["device"])
+        status = run_command(stage.command, environment, log, 60 * stage.minutes)
+        seconds = time.perf_counter() - start
+        text = log.read_text(errors="replace")
+        lines = text.splitlines()
+        state = judge(stage, status, text)
+        # bench_fdtd.py leaves out a case for which the machine has too little memory, and passes.
+        skipped = [line for line in lines if line.startswith("SKIPPED")]
+        self.record(stage, state, exit_status=status, seconds=round(seconds, 1), skipped=skipped)
+        print(*lines[-12 if state == "passed" else -50 :], sep="\n")
+        print(f"==== {stage.name}: {state} after {seconds:.0f} s", flush=True)
+
+
+def parse(argv):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("session", type=int, choices=SESSIONS)
+    parser.add_argument("--group", choices=GROUPS, help="only these stages")
+    parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    parser.add_argument("--quick", action="store_true", help="tiny grids")
+    parser.add_argument("--output", type=Path, help="directory of this session")
+    options = parser.parse_args(argv)
+    if options.device == "cpu" and not options.quick:
+        parser.error("without a GPU there is only a rehearsal: add --quick")
+    name = ("rehearsal" if options.quick else "colab") + f"_s{options.session}"
+    options.output = (options.output or ROOT / "phase5_output" / name).resolve()
+    return options
+
+
+def main(argv):
+    options = parse(argv)
+    session = Session(options)
+    stages = SESSIONS[options.session](options.device, options.quick, options.output)
+    stages = [stage for stage in stages if options.group in (None, stage.group)]
+    for stage in stages:
+        session.run(stage)
+
+    states = session.states()
+    print(f"\n{options.output}" + " (rehearsal on tiny grids)" * options.quick)
+    for stage in stages:
+        entry = session.status["stages"][stage.name]
+        note = "parts were SKIPPED, see status.json" if entry.get("skipped") else ""
+        line = f"    {stage.name:24}{entry['state']:14}{entry.get('seconds', ''):>8}  {note}"
+        print(line.rstrip())
+    return 0 if all(states[stage.name] in ALL_IS_WELL for stage in stages) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

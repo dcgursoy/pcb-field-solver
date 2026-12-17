@@ -26,6 +26,8 @@ jobs:
         run: scripts/install_cuda_compiler.sh
       - name: Check
         run: scripts/check.sh
+      - name: Rehearse the benchmark session for the GPU
+        run: bash scripts/phase5_session.sh 1 --device cpu --quick
 
   without-cuda:
     name: Package works without a CUDA compiler

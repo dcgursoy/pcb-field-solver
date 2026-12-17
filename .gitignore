@@ -2,6 +2,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .venv/
+.venv-unfused/
 build/
 dist/
 *.so
@@ -9,3 +10,5 @@ dist/
 .ipynb_checkpoints/
 # Output of scripts/gpu_check.sh. A run worth keeping is copied into results/ by hand.
 /gpu_check_output/
+# The same for scripts/phase5_session.sh.
+/phase5_output/

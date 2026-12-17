@@ -414,6 +414,14 @@ Without such a machine, open
 [`notebooks/colab_gpu_check.ipynb`](https://colab.research.google.com/github/dcgursoy/pcb-field-solver/blob/main/notebooks/colab_gpu_check.ipynb)
 in Google Colab, select a T4 GPU and run all cells. It runs the same script.
 
+The measurements of Phase 5 have a notebook of their own,
+[`notebooks/colab_benchmark.ipynb`](https://colab.research.google.com/github/dcgursoy/pcb-field-solver/blob/main/notebooks/colab_benchmark.ipynb).
+It runs `scripts/phase5_session.sh 1`. The same session on tiny grids, without a GPU:
+
+```
+bash scripts/phase5_session.sh 1 --device cpu --quick
+```
+
 ## Layout
 
 | Directory | Content |

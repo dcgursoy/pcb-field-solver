@@ -352,6 +352,65 @@ def test_fmad_stage_runs_its_two_cases(bench_fdtd, stand_in, tmp_path, cuda_modu
     assert {row["stage"] for row in rows} == {"fmad"}
 
 
+@pytest.mark.parametrize(
+    ("times", "median", "verdict", "status"),
+    [
+        ((1, 1.02, 1.02, 1), 0.980, "loses less than 3 %", 0),
+        ((1, 1.04, 1.04, 1), 0.962, "loses 3 % or more", 0),
+        # Each run is compared with its neighbor, so a GPU that gets slower does not decide.
+        ((1, 1.01, 1.03, 1.02), 0.990, "loses less than 3 %", 0),
+        ((1, 0.8, 0.8, 1), 1.25, "loses less than 3 %", 0),
+        ((1, 1.1, 1.1, 1.04), 0.927, "the two normal runs differ", 1),
+        ((1, 1.1, 1.1, 0.96), 0.891, "the two normal runs differ", 1),
+    ],
+)
+def test_builds_are_compared_by_the_last_of_four_processes(
+    bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch, times, median, verdict, status
+):
+    monkeypatch.setattr(bench_fdtd, "run", lambda command: (0, "the commit"))  # git takes a while
+
+    def run_fmad(build, time, *more):
+        # A step is short, so that rounding the number of steps changes nothing.
+        stand_in.run_seconds = lambda solver, steps: 1e-5 * time * steps
+        monkeypatch.setattr(cuda_module, "fused_multiply_adds", build)
+        return bench_fdtd.main(["fmad", "--device", "cuda", "--output", str(tmp_path), *more])
+
+    assert run_fmad(False, 9, "--session", "another") == 0  # not one of the four
+    found = []
+    for build, time in zip((True, False, False, True), times, strict=True):
+        assert not (tmp_path / "verdicts.csv").exists()
+        found.append(run_fmad(build, time))
+    assert found == [0, 0, 0, status]
+    rows = read(tmp_path / "verdicts.csv")
+    assert [(row["case"], row["precision"]) for row in rows] == [
+        (case, precision)
+        for case in ("box-cpml-192", "via20")
+        for precision in ("float32", "float64")
+    ]
+    for row in rows:
+        assert (row["change"], row["verdict"]) == ("PCBFIELD_FMAD=OFF", verdict)
+        assert float(row["median"]) == pytest.approx(median, abs=1e-3)
+        pairs = sorted([times[0] / times[1], times[3] / times[2]])
+        found = [float(row["smallest"]), float(row["largest"])]
+        assert found == pytest.approx(pairs, abs=1e-3)
+    tests = [row for row in read(tmp_path / "correctness.csv") if row["test"] != "T35"]
+    assert {row["result"] for row in tests} == {"FAIL" if status else "pass"}
+
+
+def test_builds_are_not_compared_if_a_process_stopped_early(
+    bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch, capsys
+):
+    path = tmp_path / "throughput.csv"
+    for n, build in enumerate((True, False, False, True)):
+        monkeypatch.setattr(cuda_module, "fused_multiply_adds", build)
+        status = bench_fdtd.main(["fmad", "--device", "cuda", "--output", str(tmp_path)])
+        if n == 1:  # its last run is missing: via20 in double
+            path.write_text("".join(path.read_text().splitlines(keepends=True)[:-1]))
+    assert status == 1
+    assert "via20 float64: a process did not finish" in capsys.readouterr().out
+    assert len(read(tmp_path / "verdicts.csv")) == 3
+
+
 def test_cpu_curves_run_in_processes_of_their_own(bench_fdtd, tmp_path, cuda_module):
     command = [sys.executable, str(SCRIPT), "curves", "--device", "cpu", "--quick"]
     command += ["--threads", "1", "2", "--cases", "box-cpml-64", "--precisions", "float64"]

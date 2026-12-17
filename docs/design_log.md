@@ -2859,3 +2859,74 @@ of D-036. The choices below were open and were made before any run on a GPU.
 in each of the four runs. In double S differs from the published file by at most 6.8e-10, as when Phase 4 repeated
 this run (D-035). In single it differs by at most 7.3e-5, at 0.25 GHz, as in the trial of D-036. **Open:** T32 and
 T32b themselves, which need a GPU.
+
+### D-041: the first session on Colab and the run on the idle laptop (2026-12-16)
+
+`notebooks/colab_benchmark.ipynb` calls `scripts/phase5_session.sh 1`, which runs the stages of session 1 one after
+the other. `phase5_session.py` lists them with their commands. The kernels written since V-007 have never run on a
+GPU, so anything in this session can fail for the first time. These choices follow from that.
+
+| Group | Stages, in this order |
+|---|---|
+| `checks` | both builds, the GPU tests, the memory check, T31 |
+| `speeds` | T34 at the start, triad, curves, changes, T34 at the end |
+| `more` | T32, the two builds in four runs (on, off, off, on) |
+| `profile` | the five stages of D-039, the long version of T30b |
+| `cpu` | NumPy and the C++ solver on Colab's CPU |
+
+- **A failed stage does not stop the session.** Each stage is a process with a time limit and a log of its own. Only
+  the stages of a build that failed are left out. `status.json` tells the state of each one.
+- **A stage that reaches its limit is "not finished",** never passed. It is stopped with all processes it started, so
+  that none of them disturbs the next measurement. Rows that it wrote before stay.
+- **No stage starts later than 45 minutes after the first one.** The limits are at most 15 minutes, so the stages end
+  within an hour. 35 to 45 minutes is the target. How long the stages take on a T4 is not known.
+- **The long version of T30b comes after the speeds and the profiles.** It has about 220,000 launches per test in
+  eight tests, and their duration is not known. Nothing else in the session can replace a profile, but other tests
+  cover much of this one. Before the speeds there are its short version, on the same cases for 20 steps, and T31, which
+  compares the same variants with NumPy after 1000 steps. And T33 checks every variant again before it is timed.
+- **compute-sanitizer leaves the long version out.** It slows down every launch, and the short version launches the
+  same kernels in the same way.
+- **T31 is judged by its line with the verdict.** The script also ends with exit status 1 after a refused build or a
+  crash. Without one of its two verdicts the state is "no result".
+- **The build without fused multiply-adds has an environment of its own,** next to the normal one. The same variable,
+  `PCBFIELD_FMAD=OFF`, is set for the build and for all that runs in it. `test_cuda_smoke.py` runs in both and fails
+  if a build is not the one that the variable asks for.
+- **The last of the four `fmad` runs compares them.** Each run has its own number of steps, so the time per step
+  counts. The ratios are first normal run over first run without, and second over second. Their median decides: 0.97
+  or less means "loses 3 % or more". If the two normal runs differ by more than 3 %, there is no verdict.
+- **T34 compares the plain solver right before and right after the curves and the changes,** not at the end of the
+  whole session. Nothing after that is a speed of the CUDA solver except the `fmad` runs, which have their own check.
+- **All files are downloaded after each group,** so a machine that is lost costs one group.
+
+**The rehearsal.** `phase5_session.sh 1 --device cpu --quick` runs the same stages with the C++ solver on tiny grids,
+on the laptop and in CI. It leaves out `nvidia-smi` and the memory check, and the GPU tests are skipped. It checks the
+commands, both builds, the limits and the files, and says nothing about the kernels.
+
+**Checked so far:** the rehearsal passes on the laptop. The cells of the notebook were also run once with IPython
+7.34, with the kernels compiled for the CPU, on tiny grids, and with stand-ins for `uv`, `nvidia-smi`, `ncu` and the
+sanitizer (trial, not kept in the repo). All five groups ran and gave five zip files. The stand-in for `ncu` printed
+no table. Its five stages were recorded as failed, and the session went on. **Open:** everything on a real GPU.
+
+**The run on the idle laptop** gives the CPU numbers that the T4 is compared with. It is started by hand, after a
+commit, in a WSL terminal in the directory of the repo:
+
+```
+export PATH="$HOME/.local/bin:/usr/local/cuda/bin:$PATH" UV_LINK_MODE=copy PCBFIELD_CUDA=ON
+export UV_PROJECT_ENVIRONMENT=$HOME/.venvs/pcb-field-solver
+v3=$HOME/.venvs/pcb-field-solver-v3
+uv sync --locked
+PCBFIELD_X86_64_V3=ON UV_PROJECT_ENVIRONMENT=$v3 uv sync --locked
+bench() { uv run --no-sync python scripts/bench_fdtd.py "$@" --session laptop --output results/phase5/laptop; }
+bench flags --device cpu --flags-python $v3/bin/python
+bench curves --device cpu
+bench curves --device numpy
+```
+
+- **Before:** the laptop on AC, all other Windows programs closed, also those in the tray, and no sleep while it runs.
+  Windows has to stay below 10 % load (D-038). The script waits about ten minutes for that and then refuses.
+- **The two `uv sync` lines** bring both builds up to date. Without the second one the trial of the flags could
+  compare an old C++ solver with a new one.
+- **The terminal stays open.** Started detached, the commands need `export WSL_INTEROP=/run/WSL/1_interop` first, or
+  the question to Windows hangs (D-038).
+- **If the trial says "at least 20 %" in all four cases,** the flags are adopted (D-036), and the curves of the C++
+  solver are run again in the environment `$v3`.

@@ -1,4 +1,4 @@
-"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038).
+"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038 and D-041).
 
 Usage: uv run --no-sync python scripts/bench_fdtd.py STAGE --device DEVICE --output DIRECTORY
            [--session NAME] [--cases NAME ...] [--precisions float32 float64] [--threads N ...]
@@ -10,7 +10,8 @@ STAGE is one of
              the first steady stage that wrote to this directory?
     curves   speed and memory of the plain solver on each case
     changes  each change of the CUDA solver against the plain one, in pairs
-    fmad     curves on the two cases that compare the builds with and without fused multiply-adds
+    fmad     curves on the two cases that compare the builds with and without fused multiply-adds.
+             It runs in four processes: normal, without, without, normal. The last one compares them
     flags    is the C++ solver faster with -march=x86-64-v3 -ffp-contract=off? Such a build needs an
              environment of its own, and --flags-python is the python in it, /some/where/bin/python:
                  export PCBFIELD_CUDA=ON PCBFIELD_X86_64_V3=ON UV_PROJECT_ENVIRONMENT=/some/where
@@ -30,7 +31,7 @@ rehearsal may run steady, changes, fmad or triad without a GPU.
 Every run is a row, written at once. The files are
     throughput.csv   triad, steady, curves, fmad and flags
     pairs.csv        changes: which solver ran when, and how long
-    verdicts.csv     the ratios of each pair and what D-036 calls them, also for flags
+    verdicts.csv     the ratios of each pair and what D-036 calls them, also for fmad and flags
     memory.csv       counted and measured bytes of each solver
     correctness.csv  T33 to T35, and whether the machine of the CPU curves was steady
     gate.csv         each look at the laptop before CPU curves: power source, power plan and load
@@ -89,6 +90,7 @@ QUICK = Protocol(check_steps=20, warmup_steps=5, seconds=0.01)
 HELPED, HURT = 1.03, 0.97  # median ratio, plain over variant
 T34_TWICE, T34_DRIFT = 0.03, 0.05
 T35_LIMIT = 0.02
+FMAD_AGREE = 0.03  # how far the two processes of the normal build may differ
 
 
 def verdict(ratios, noise):
@@ -414,9 +416,9 @@ class Bench:
             writer.writerow(self.columns | values)
 
     def check(self, test, where, variant, value, limit, passed):
-        """Record a test. The times of a rehearsal are too short to judge them, so T34 is not."""
+        """Record a test. The times of a rehearsal are too short to judge them."""
         result = "pass" if passed else "FAIL"
-        if test.startswith("T34") and self.options.quick:
+        if test.startswith(("T34", "fmad")) and self.options.quick:
             result = "not judged"
         self.failed |= result == "FAIL"
         values = {"test": test, "variant": variant, "value": value, "limit": limit}
@@ -830,6 +832,52 @@ def write_verdict(bench, where, name, ratios, band):
     )
 
 
+def fmad(bench):
+    """Curves of this build, and the comparison if it is the last of the four processes."""
+    curves(bench)
+    if bench.device == "cpu":
+        print("REHEARSAL: the C++ solver is the same in both builds. Nothing is compared.")
+        return
+    rows = read_rows(bench.options.output / "throughput.csv")
+    wanted = {"stage": "fmad", "session": bench.columns["session"]}
+    rows = [row for row in rows if wanted.items() <= row.items()]
+    processes = sorted({(row["started"], row["fused_multiply_adds"]) for row in rows})
+    if [fused for _, fused in processes] != ["True", "False", "False", "True"]:
+        print(f"Not compared yet: {len(processes)} of the runs normal, without, without, normal")
+        return
+    for case, precision in dict.fromkeys((row["case"], row["precision"]) for row in rows):
+        curve = [row for row in rows if (row["case"], row["precision"]) == (case, precision)]
+        compare_builds(bench, curve, [started for started, _ in processes])
+
+
+def compare_builds(bench, rows, processes):
+    """D-036: do the two normal runs agree, and does the other build lose 3 % or more?"""
+    where = {name: rows[0][name] for name in ("case", "points", "precision")}
+    times = []  # seconds per step of each process, which chose its number of steps itself
+    for started in processes:
+        mine = [float(r["seconds"]) / int(r["steps"]) for r in rows if r["started"] == started]
+        if len(mine) != bench.protocol.rounds:
+            print(f"{where['case']} {where['precision']}: a process did not finish its runs")
+            bench.failed = True
+            return
+        times.append(median(mine))
+    normal, without, without_again, normal_again = times
+    moved = normal_again / normal
+    agree = bench.check(
+        "fmad normal again", where, "plain", moved, FMAD_AGREE, abs(moved - 1) <= FMAD_AGREE
+    )
+    ratios = [normal / without, normal_again / without_again]
+    text = "loses 3 % or more" if median(ratios) <= HURT else "loses less than 3 %"
+    if not agree:
+        text = "the two normal runs differ"
+    if bench.options.quick:
+        text = "not judged"
+    change = "PCBFIELD_FMAD=OFF"
+    values = {"median": median(ratios), "smallest": min(ratios), "largest": max(ratios)}
+    bench.write("verdicts.csv", **where, change=change, **values, verdict=text)
+    print(f"{where['case']} {where['precision']} {change}: {median(ratios):.3f}, {text}")
+
+
 TRIAD_POINTS = 64 * 1024 * 1024
 TRIAD_BYTES = 12  # per point: reads b and c, writes a
 
@@ -863,7 +911,7 @@ STAGES = {
     "steady": steady,
     "curves": curves,
     "changes": changes,
-    "fmad": curves,
+    "fmad": fmad,
     "flags": flags,
 }
 
