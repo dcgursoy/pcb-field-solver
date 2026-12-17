@@ -2897,6 +2897,9 @@ GPU, so anything in this session can fail for the first time. These choices foll
 - **T34 compares the plain solver right before and right after the curves and the changes,** not at the end of the
   whole session. Nothing after that is a speed of the CUDA solver except the `fmad` runs, which have their own check.
 - **All files are downloaded after each group,** so a machine that is lost costs one group.
+- **The notebook checks out one fixed commit, 7844b40** (since 2026-12-17). Before, it took the newest state of `main`,
+  so a later commit could have changed what the session measures. A correction that the session needs has to change
+  this commit too.
 
 **The rehearsal.** `phase5_session.sh 1 --device cpu --quick` runs the same stages with the C++ solver on tiny grids,
 on the laptop and in CI. It leaves out `nvidia-smi` and the memory check, and the GPU tests are skipped. It checks the

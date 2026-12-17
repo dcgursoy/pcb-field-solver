@@ -326,6 +326,10 @@ def test_notebook_runs_all_groups_of_the_session(phase5_session):
     for cell in cells:  # IPython turns the lines with ! and % into calls
         ast.parse(re.sub(r"^[!%].*$", "pass", cell, flags=re.MULTILINE))
 
+    # It measures one fixed commit, not whatever main holds on that day.
+    assert re.findall(r'^COMMIT = "([0-9a-f]{40})"', text, re.MULTILINE)
+    assert "!git checkout --quiet --detach {COMMIT}" in text
+
     # The notebook zips the directory that the script writes to.
     (session,) = re.findall(r"^SESSION = (\d)$", text, re.MULTILINE)
     (directory,) = re.findall(r'^OUTPUT = f"(.*)"$', text, re.MULTILINE)
