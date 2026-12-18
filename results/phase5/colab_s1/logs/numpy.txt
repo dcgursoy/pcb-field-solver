@@ -1,0 +1,8 @@
+attempt 1, threads 1: box-cpml-64 float32: median 21.27 Mpt/s, 19.82 to 21.47, 125 steps
+attempt 1, threads 1: box-cpml-64 float64: median 10.67 Mpt/s, 9.419 to 10.76, 72 steps
+attempt 1, threads 1: box-cpml-128 float32: median 18.4 Mpt/s, 17.41 to 19.19, 18 steps
+attempt 1, threads 1: box-cpml-128 float64: median 8.251 Mpt/s, 7.987 to 8.29, 8 steps
+attempt 1 again, threads 1: box-cpml-64 float32: median 21.06 Mpt/s, 17.68 to 21.23, 152 steps
+attempt 1 again, threads 1: box-cpml-64 float64: median 10.88 Mpt/s, 9.416 to 11.01, 86 steps
+box-cpml-64 float32, threads 1, plain: 1.010 of the time, steady
+box-cpml-64 float64, threads 1, plain: 0.981 of the time, steady

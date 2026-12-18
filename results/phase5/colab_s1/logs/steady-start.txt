@@ -1,0 +1,8 @@
+T35 box-cpml-256 float32 plain: 0.01689, pass
+box-cpml-256 float32: median 2081 Mpt/s, 2080 to 2082, 124 steps
+T34 2N over N box-cpml-256 float32 plain: 2, pass
+This is the first steady stage in this directory, so there is no drift yet.
+T35 box-cpml-256 float64 plain: -2.119e-05, pass
+box-cpml-256 float64: median 1075 Mpt/s, 1075 to 1075, 64 steps
+T34 2N over N box-cpml-256 float64 plain: 2, pass
+This is the first steady stage in this directory, so there is no drift yet.

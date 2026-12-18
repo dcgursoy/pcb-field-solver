@@ -1,0 +1,13 @@
+==WARNING== Note: Running with unmodified GPU clocks. If not controlled otherwise, profiling results may be inconsistent.
+==PROF== Connected to process 13690 (/usr/bin/python3.13)
+==PROF== Disconnected from process 13690
+==PROF== Report: /content/pcb-field-solver/phase5_output/colab_s1/ncu/bytes_box-cpml-256_float32_plain.ncu-rep
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Body Item Label","Metric Name","Metric Unit","Metric Value"
+"0","13690","python3.13","127.0.0.1","void update_h_kernel<float>(View<T1>, int)","1","7","(32, 4, 1)","(8, 64, 256)","0","7.5","Command line profiler metrics","","dram__bytes_read.sum","byte","574,294,720"
+"0","13690","python3.13","127.0.0.1","void update_h_kernel<float>(View<T1>, int)","1","7","(32, 4, 1)","(8, 64, 256)","0","7.5","Command line profiler metrics","","dram__bytes_write.sum","byte","273,874,592"
+"0","13690","python3.13","127.0.0.1","void update_h_kernel<float>(View<T1>, int)","1","7","(32, 4, 1)","(8, 64, 256)","0","7.5","Command line profiler metrics","","l1tex__t_sector_hit_rate.pct","%","57.60"
+"0","13690","python3.13","127.0.0.1","void update_h_kernel<float>(View<T1>, int)","1","7","(32, 4, 1)","(8, 64, 256)","0","7.5","Command line profiler metrics","","lts__t_sector_hit_rate.pct","%","52.65"
+"1","13690","python3.13","127.0.0.1","void update_e_kernel<float>(View<T1>, int)","1","7","(32, 4, 1)","(8, 64, 256)","0","7.5","Command line profiler metrics","","dram__bytes_read.sum","byte","1,152,453,120"
+"1","13690","python3.13","127.0.0.1","void update_e_kernel<float>(View<T1>, int)","1","7","(32, 4, 1)","(8, 64, 256)","0","7.5","Command line profiler metrics","","dram__bytes_write.sum","byte","272,419,680"
+"1","13690","python3.13","127.0.0.1","void update_e_kernel<float>(View<T1>, int)","1","7","(32, 4, 1)","(8, 64, 256)","0","7.5","Command line profiler metrics","","l1tex__t_sector_hit_rate.pct","%","44.06"
+"1","13690","python3.13","127.0.0.1","void update_e_kernel<float>(View<T1>, int)","1","7","(32, 4, 1)","(8, 64, 256)","0","7.5","Command line profiler metrics","","lts__t_sector_hit_rate.pct","%","29.11"

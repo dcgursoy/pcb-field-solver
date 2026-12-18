@@ -1,0 +1,5 @@
+box-cpml-192 float32: median 2062 Mpt/s, 2054 to 2065, 291 steps
+box-cpml-192 float64: median 1072 Mpt/s, 1071 to 1073, 152 steps
+via20 float32: median 1642 Mpt/s, 1641 to 1643, 506 steps
+via20 float64: median 952.5 Mpt/s, 952 to 953.4, 311 steps
+Not compared yet: 1 of the runs normal, without, without, normal

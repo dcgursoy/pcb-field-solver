@@ -2928,3 +2928,88 @@ refused. (Until 2026-12-17 this entry listed the single commands.)
   the question to Windows hangs (D-038).
 - **If the trial says "at least 20 %" in all four cases,** the flags are adopted (D-036), and the curves of the C++
   solver are run again in the environment with the flags. The script does that by itself.
+
+### V-015: the first session on Colab (2026-12-18)
+
+Session 1 of D-041 ran on a Tesla T4 (compute capability 7.5, driver 580.82.07, CUDA 13.0, ECC on) at commit
+7844b40, from 00:15 UTC for about 39 minutes. All 27 stages passed; none reached its time limit. The files are in
+`results/phase5/colab_s1/`, without the reports of Nsight Compute (`*.ncu-rep`, 17 MB): their tables are in
+`ncu/*.txt` and `ncu/*.json`. Every number below comes from `analysis/phase5_session1.py`, which reads these files,
+runs nothing and writes `findings.txt`.
+
+The laptop run of D-041 has not been made yet. Its numbers will be added to this entry.
+
+**The checks.**
+
+| Test | Result | Limit |
+|---|---|---|
+| the GPU tests, with T30a, the short T30b and T30c | 39 passed | |
+| T30b long | 8 passed | |
+| compute-sanitizer | 0 errors; the planted write past the end was found | |
+| T31 | identical to NumPy in all 96 cases | identical |
+| T32 `via80` double; single | 6.845e-10 at 2.6 GHz; 9.67e-5 at 0.25 GHz | 1e-8; 3e-4 |
+| T33 | 44 passed | |
+| T34, 2N over N steps; end over start | 2.000 and 2.001; 1.02 and 0.998 | 2 within 3 %; 1 within 5 % |
+| T35 | 10 passed, the largest 1.69 % (single, 256³) | 2 % |
+| triad: read over written; counted over known bytes | 1.944; 1.091 | 2 within 5 %; at most 1.15 |
+
+The counter of bytes passed its calibration, so bytes measured by `ncu` may be compared with counted ones, with a
+counter about 9 % high.
+
+**What limits the plain kernels.** The triad reached 257.4 GB/s. Plain in single on `box-cpml` 256³ ran at 2062
+Mpt/s. With 103.5 B per point counted (96 B and psi), that is 0.83 of the triad; on `via20` 0.68. Both are above 0.5,
+so the prediction of D-036 holds, and the list of changes stays as it is. The profile agrees: the memory is busy
+76 to 90 % of the time in both kernels and both precisions. In double the 64-bit units are busy 42 to 47 %, so they
+do not limit. Single runs 1.86 to 1.98 times as fast as double on `box-cpml`, below the ratio of the bytes, 2.00.
+
+`ncu` with its caches emptied before each kernel measured 135.5 B per point on 256³ in single, which would be 1.09
+of the triad. So the timed runs move fewer bytes than that profile shows: part of what one kernel reads is still in
+the cache from the kernel before.
+
+*The neighbors along x* (D-036) were predicted to add 8 B per point in single from 256³ to 320³, and 16 B in double
+from 192³ to 256³ and again to 320³. Measured: single 132.2, 135.5, 134.7 B; double 268.1, 267.4, 275.3 B. The
+prediction is wrong: only the last step in double grew, by 8 B. Why the larger planes cost less than counted is not
+known. Nothing depends on it, because no scheme that walks along x was to be written.
+
+**The changes of session 1** (verdicts as in D-036: median of five paired ratios, against the band of plain against
+plain).
+
+| Change | Measured | Prediction |
+|---|---|---|
+| 4.1 one launch for all probes | `via80` 1.251 single, 1.182 double; `via20` 1.072, 1.055; boxes no measurable effect | holds |
+| 4.2 block 1 x 128 | takes 3.73 times as long on `via20`, 4.64 on `box-cpml` 256³ | holds |
+| 4.2 blocks 64 x 4 and 128 x 1 | within 3.2 % of 32 x 4 | holds |
+| 4.2 rows of 255, 256, 257 points | 2060, 2385, 1938 Mpt/s: 256 is 1.158 times as fast as 255 and 1.230 as 257 | **refuted** |
+| 4.3 slabs of 1, 2, 4, 16 planes | slower in 18 of 24 cases, no measurable effect in the rest | |
+| 4.3 bytes of a step, caches kept, `box-cpml` 192³ | single: 132.8 B plain; 99.7, 110.6, 129.8, 133.9 B (-25, -17, -2, +1 %); double: 268.0 B; -13, -4, +2, 0 % | holds |
+| 4.4 without fused multiply-adds | 0.966 on `box-cpml` 192³ in double; 0.978 to 1.004 elsewhere; the two normal runs agree within 3 % | **refuted** |
+
+- **Slabs** save bytes as predicted but lose time: the many small launches cost more than the bytes they save. They
+  are removed with the other losers after session 2.
+- **Without fused multiply-adds** the build loses 3.4 % in one case. So the normal build stays the default, and the
+  build without them serves T31 only. Later variants are held to the limits of T30, not to 0.
+
+**Which rows of the conditional table of D-036 are written** (commit 16):
+
+- **Rows padded to a multiple of 32 points:** written, because rows of 256 were more than 5 % faster per point than
+  both others.
+- **h and E of a point in one kernel:** written. Plain reaches 0.83 of the bandwidth limit, and slabs of one plane
+  lowered the bytes by 25 %. Both rules of D-036 are met. The slabs show that the saving is real; whether one kernel
+  can keep it without their launches is what session 2 measures.
+- **A kernel for the points outside the layers:** not written. `box-cpml` 128³ takes 1.179 times as long as
+  `box-pec` 128³, and its counted bytes are 1.156 times as many. That leaves 2.0 %, far below 15 %.
+
+**The CPU of the same Colab machine** (Intel Xeon at 2.00 GHz, 2 processors). In the same session the T4 was 104 to
+116 times as fast as the C++ solver in single on `box-cpml` 64³ and 128³ and 73 times on `via80`, and 58 to 65 times
+(48 on `via80`) in double. Against NumPy it was 81 to 129 times as fast. The C++ solver is plain multithreaded C++,
+not hand-vectorized, and two processors are a small CPU. The comparison with the laptop follows its run.
+
+**For session 2.** The stage `changes` took 719 s of its 900. The list of session 2 has more pairs, so commit 17
+shortens it or raises the limit. Whether stopping a stage at its limit also stops the processes it started is still
+untested, because no stage reached its limit.
+
+**Kernels written before this session.** D-036 asks that no new kernel be written before the profile of the plain
+kernels has confirmed the prediction about what limits them. Three were written before this session on a local
+branch that was not pushed: the material table, mixed precision and the h kernel in shared memory (commits 13 to 15
+of the plan). That broke the order of D-036. The prediction held, so the list of changes did not have to be
+reconsidered. The three land after this entry, with all tests run again.

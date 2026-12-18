@@ -1,0 +1,12 @@
+box-cpml-192 float32: median 2052 Mpt/s, 2052 to 2053, 288 steps
+box-cpml-192 float64: median 1073 Mpt/s, 1073 to 1073, 152 steps
+via20 float32: median 1648 Mpt/s, 1645 to 1649, 531 steps
+via20 float64: median 953 Mpt/s, 952.3 to 955.7, 312 steps
+fmad normal again box-cpml-192 float32 plain: 1.005, pass
+box-cpml-192 float32 PCBFIELD_FMAD=OFF: 1.001, loses less than 3 %
+fmad normal again box-cpml-192 float64 plain: 0.9991, pass
+box-cpml-192 float64 PCBFIELD_FMAD=OFF: 0.966, loses 3 % or more
+fmad normal again via20 float32 plain: 0.996, pass
+via20 float32 PCBFIELD_FMAD=OFF: 1.004, loses less than 3 %
+fmad normal again via20 float64 plain: 0.9995, pass
+via20 float64 PCBFIELD_FMAD=OFF: 0.978, loses less than 3 %

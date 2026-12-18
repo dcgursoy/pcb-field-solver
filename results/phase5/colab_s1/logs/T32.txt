@@ -1,0 +1,4 @@
+wrote /content/pcb-field-solver/phase5_output/colab_s1/via80_cuda_float64_s.csv
+device cuda, fused_multiply_adds True, via via80, precision float64, points 731320, steps_l1 14000, steps_l6 14000, published_steps_l1 14000, published_steps_l6 14000, quiet True, change 6.845e-10, at_ghz 2.6, entry S21, limit 1e-08, run_seconds 25.4, model_to_s_seconds 45.6, test T32, result pass
+wrote /content/pcb-field-solver/phase5_output/colab_s1/via80_cuda_float32_s.csv
+device cuda, fused_multiply_adds True, via via80, precision float32, points 731320, steps_l1 14000, steps_l6 14000, published_steps_l1 14000, published_steps_l6 14000, quiet True, change 9.67e-05, at_ghz 0.25, entry S11, limit 0.0003, run_seconds 16.1, model_to_s_seconds 34.3, test T32, result pass

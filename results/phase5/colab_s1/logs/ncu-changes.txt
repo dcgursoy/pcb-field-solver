@@ -1,0 +1,28 @@
+profile via20 float32 plain: 0, pass
+    record_kernel: 0.08528 B read and 0 B written per point
+    update_e_kernel: 68.76 B read and 16.12 B written per point
+    update_h_kernel: 37.21 B read and 16.37 B written per point
+profile via20 float32 join_probes=True: 0, pass
+    record_joined_kernel: 0.01515 B read and 0 B written per point
+    update_e_kernel: 68.84 B read and 16.11 B written per point
+    update_h_kernel: 37.21 B read and 16.39 B written per point
+profile via20 float32 block_z=64 block_y=4: 0, pass
+    record_kernel: 0.08515 B read and 0 B written per point
+    update_e_kernel: 67.84 B read and 16.15 B written per point
+    update_h_kernel: 36.32 B read and 16.42 B written per point
+profile via20 float32 block_z=128 block_y=1: 0, pass
+    record_kernel: 0.0988 B read and 0 B written per point
+    update_e_kernel: 67.01 B read and 16.09 B written per point
+    update_h_kernel: 35.15 B read and 16.47 B written per point
+profile via20 float32 block_z=1 block_y=128: 0, pass
+    record_kernel: 0.08711 B read and 0 B written per point
+    update_e_kernel: 99.02 B read and 17.32 B written per point
+    update_h_kernel: 51.62 B read and 17.23 B written per point
+profile via20 float64 plain: 0, pass
+    record_kernel: 0.08947 B read and 0 B written per point
+    update_e_kernel: 142.9 B read and 33.23 B written per point
+    update_h_kernel: 68.87 B read and 33.23 B written per point
+profile via20 float64 join_probes=True: 0, pass
+    record_joined_kernel: 0.01638 B read and 0 B written per point
+    update_e_kernel: 142.3 B read and 33.19 B written per point
+    update_h_kernel: 68.55 B read and 33.1 B written per point

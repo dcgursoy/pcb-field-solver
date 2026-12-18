@@ -1,0 +1,92 @@
+T33 via80 float32 plain again: 0, pass
+via80 float32 plain again: plain takes 0.996 times as long, 0.996 to 0.997: noise band
+T33 via80 float32 join_probes=True: 0, pass
+via80 float32 join_probes=True: plain takes 1.251 times as long, 1.247 to 1.252: helped
+T33 via80 float64 plain again: 0, pass
+via80 float64 plain again: plain takes 1.002 times as long, 1.001 to 1.003: noise band
+T33 via80 float64 join_probes=True: 0, pass
+via80 float64 join_probes=True: plain takes 1.182 times as long, 1.179 to 1.184: helped
+T33 via20 float32 plain again: 0, pass
+via20 float32 plain again: plain takes 1.002 times as long, 1.000 to 1.002: noise band
+T33 via20 float32 join_probes=True: 0, pass
+via20 float32 join_probes=True: plain takes 1.072 times as long, 1.071 to 1.073: helped
+T33 via20 float32 block_z=64 block_y=4: 0, pass
+via20 float32 block_z=64 block_y=4: plain takes 1.024 times as long, 1.023 to 1.026: no measurable effect
+T33 via20 float32 block_z=128 block_y=1: 0, pass
+via20 float32 block_z=128 block_y=1: plain takes 1.032 times as long, 1.031 to 1.033: helped
+T33 via20 float32 block_z=1 block_y=128: 0, pass
+via20 float32 block_z=1 block_y=128: plain takes 0.268 times as long, 0.268 to 0.268: hurt
+T33 via20 float32 slab=1: 0, pass
+via20 float32 slab=1: plain takes 0.930 times as long, 0.929 to 0.931: hurt
+T33 via20 float32 slab=2: 0, pass
+via20 float32 slab=2: plain takes 0.992 times as long, 0.990 to 0.993: no measurable effect
+T33 via20 float32 slab=4: 0, pass
+via20 float32 slab=4: plain takes 0.941 times as long, 0.941 to 0.944: hurt
+T33 via20 float32 slab=16: 0, pass
+via20 float32 slab=16: plain takes 0.981 times as long, 0.979 to 0.982: no measurable effect
+T33 via20 float64 plain again: 0, pass
+via20 float64 plain again: plain takes 1.003 times as long, 1.002 to 1.004: noise band
+T33 via20 float64 join_probes=True: 0, pass
+via20 float64 join_probes=True: plain takes 1.055 times as long, 1.054 to 1.055: helped
+T33 via20 float64 slab=1: 0, pass
+via20 float64 slab=1: plain takes 0.900 times as long, 0.899 to 0.902: hurt
+T33 via20 float64 slab=2: 0, pass
+via20 float64 slab=2: plain takes 0.907 times as long, 0.906 to 0.907: hurt
+T33 via20 float64 slab=4: 0, pass
+via20 float64 slab=4: plain takes 0.921 times as long, 0.920 to 0.922: hurt
+T33 via20 float64 slab=16: 0, pass
+via20 float64 slab=16: plain takes 0.978 times as long, 0.978 to 0.980: no measurable effect
+T35 box-cpml-256 float32 plain: 0.01689, pass
+T35 box-cpml-256 float32 plain: 0.01447, pass
+T33 box-cpml-256 float32 plain again: 0, pass
+box-cpml-256 float32 plain again: plain takes 1.001 times as long, 1.000 to 1.002: noise band
+T33 box-cpml-256 float32 join_probes=True: 0, pass
+box-cpml-256 float32 join_probes=True: plain takes 1.001 times as long, 1.001 to 1.002: no measurable effect
+T33 box-cpml-256 float32 block_z=64 block_y=4: 0, pass
+box-cpml-256 float32 block_z=64 block_y=4: plain takes 0.997 times as long, 0.996 to 0.998: no measurable effect
+T33 box-cpml-256 float32 block_z=128 block_y=1: 0, pass
+box-cpml-256 float32 block_z=128 block_y=1: plain takes 0.994 times as long, 0.994 to 0.998: no measurable effect
+T33 box-cpml-256 float32 block_z=1 block_y=128: 0, pass
+box-cpml-256 float32 block_z=1 block_y=128: plain takes 0.216 times as long, 0.215 to 0.216: hurt
+T33 box-cpml-256 float32 slab=1: 0, pass
+box-cpml-256 float32 slab=1: plain takes 0.871 times as long, 0.871 to 0.872: hurt
+T33 box-cpml-256 float32 slab=2: 0, pass
+box-cpml-256 float32 slab=2: plain takes 0.875 times as long, 0.875 to 0.875: hurt
+T33 box-cpml-256 float32 slab=4: 0, pass
+box-cpml-256 float32 slab=4: plain takes 0.917 times as long, 0.917 to 0.918: hurt
+T33 box-cpml-256 float32 slab=16: 0, pass
+box-cpml-256 float32 slab=16: plain takes 0.979 times as long, 0.979 to 0.982: no measurable effect
+T35 box-cpml-256 float64 plain: 0.001187, pass
+T35 box-cpml-256 float64 plain: -2.119e-05, pass
+T33 box-cpml-256 float64 plain again: 0, pass
+box-cpml-256 float64 plain again: plain takes 1.002 times as long, 1.002 to 1.003: noise band
+T33 box-cpml-256 float64 join_probes=True: 0, pass
+box-cpml-256 float64 join_probes=True: plain takes 1.003 times as long, 1.002 to 1.003: no measurable effect
+T33 box-cpml-256 float64 slab=1: 0, pass
+box-cpml-256 float64 slab=1: plain takes 0.859 times as long, 0.859 to 0.859: hurt
+T33 box-cpml-256 float64 slab=2: 0, pass
+box-cpml-256 float64 slab=2: plain takes 0.881 times as long, 0.880 to 0.882: hurt
+T33 box-cpml-256 float64 slab=4: 0, pass
+box-cpml-256 float64 slab=4: plain takes 0.938 times as long, 0.937 to 0.939: hurt
+T33 box-cpml-256 float64 slab=16: 0, pass
+box-cpml-256 float64 slab=16: plain takes 0.986 times as long, 0.986 to 0.986: no measurable effect
+T33 box-cpml-192 float32 plain again: 0, pass
+box-cpml-192 float32 plain again: plain takes 1.010 times as long, 1.009 to 1.011: noise band
+T33 box-cpml-192 float32 slab=1: 0, pass
+box-cpml-192 float32 slab=1: plain takes 0.839 times as long, 0.838 to 0.841: hurt
+T33 box-cpml-192 float32 slab=2: 0, pass
+box-cpml-192 float32 slab=2: plain takes 0.907 times as long, 0.905 to 0.908: hurt
+T33 box-cpml-192 float32 slab=4: 0, pass
+box-cpml-192 float32 slab=4: plain takes 0.886 times as long, 0.884 to 0.886: hurt
+T33 box-cpml-192 float32 slab=16: 0, pass
+box-cpml-192 float32 slab=16: plain takes 0.966 times as long, 0.966 to 0.968: hurt
+T33 box-cpml-192 float64 plain again: 0, pass
+box-cpml-192 float64 plain again: plain takes 1.000 times as long, 1.000 to 1.001: noise band
+T33 box-cpml-192 float64 slab=1: 0, pass
+box-cpml-192 float64 slab=1: plain takes 0.851 times as long, 0.850 to 0.853: hurt
+T33 box-cpml-192 float64 slab=2: 0, pass
+box-cpml-192 float64 slab=2: plain takes 0.882 times as long, 0.880 to 0.883: hurt
+T33 box-cpml-192 float64 slab=4: 0, pass
+box-cpml-192 float64 slab=4: plain takes 0.902 times as long, 0.902 to 0.903: hurt
+T33 box-cpml-192 float64 slab=16: 0, pass
+box-cpml-192 float64 slab=16: plain takes 0.973 times as long, 0.972 to 0.973: no measurable effect

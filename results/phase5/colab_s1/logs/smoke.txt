@@ -1,0 +1,31 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0 -- /content/pcb-field-solver/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /content/pcb-field-solver
+configfile: pyproject.toml
+collecting ... collected 20 items
+
+tests/test_cuda_smoke.py::test_module_loads_and_reports_device_status PASSED [  5%]
+tests/test_cuda_smoke.py::test_kernels_were_compiled_as_the_environment_asks PASSED [ 10%]
+tests/test_cuda_smoke.py::test_kernel_launch_without_a_gpu_raises SKIPPED [ 15%]
+tests/test_cuda_smoke.py::test_fill_index_rejects_an_empty_array[0] PASSED [ 20%]
+tests/test_cuda_smoke.py::test_fill_index_rejects_an_empty_array[-1] PASSED [ 25%]
+tests/test_cuda_smoke.py::test_triad_rejects_empty_and_unequal_arrays[sizes0] PASSED [ 30%]
+tests/test_cuda_smoke.py::test_triad_rejects_empty_and_unequal_arrays[sizes1] PASSED [ 35%]
+tests/test_cuda_smoke.py::test_triad_rejects_empty_and_unequal_arrays[sizes2] PASSED [ 40%]
+tests/test_cuda_smoke.py::test_empty_kernel_runs PASSED                  [ 45%]
+tests/test_cuda_smoke.py::test_kernel_writes_every_element[1] PASSED     [ 50%]
+tests/test_cuda_smoke.py::test_kernel_writes_every_element[255] PASSED   [ 55%]
+tests/test_cuda_smoke.py::test_kernel_writes_every_element[256] PASSED   [ 60%]
+tests/test_cuda_smoke.py::test_kernel_writes_every_element[257] PASSED   [ 65%]
+tests/test_cuda_smoke.py::test_kernel_writes_every_element[1000003] PASSED [ 70%]
+tests/test_cuda_smoke.py::test_triad_values_after_one_and_three_launches[1] PASSED [ 75%]
+tests/test_cuda_smoke.py::test_triad_values_after_one_and_three_launches[255] PASSED [ 80%]
+tests/test_cuda_smoke.py::test_triad_values_after_one_and_three_launches[256] PASSED [ 85%]
+tests/test_cuda_smoke.py::test_triad_values_after_one_and_three_launches[257] PASSED [ 90%]
+tests/test_cuda_smoke.py::test_triad_values_after_one_and_three_launches[1000003] PASSED [ 95%]
+tests/test_cuda_smoke.py::test_device_info_is_plausible PASSED           [100%]
+
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_cuda_smoke.py:24: this machine has a GPU
+======================== 19 passed, 1 skipped in 0.98s =========================

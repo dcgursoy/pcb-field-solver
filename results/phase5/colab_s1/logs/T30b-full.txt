@@ -1,0 +1,18 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0 -- /content/pcb-field-solver/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /content/pcb-field-solver
+configfile: pyproject.toml
+testpaths: tests
+collecting ... collected 816 items / 808 deselected / 8 selected
+
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[cpml-float32-full] PASSED [ 12%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[cpml-float64-full] PASSED [ 25%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[pec-float32-full] PASSED [ 37%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[pec-float64-full] PASSED [ 50%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[pmc-float32-full] PASSED [ 62%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[pmc-float64-full] PASSED [ 75%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[mixed-float32-full] PASSED [ 87%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[mixed-float64-full] PASSED [100%]
+
+====================== 8 passed, 808 deselected in 15.55s ======================

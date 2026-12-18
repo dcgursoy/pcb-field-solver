@@ -1,0 +1,2 @@
+triad: median 257.4 GB/s
+triad values triad float32 : 0, pass

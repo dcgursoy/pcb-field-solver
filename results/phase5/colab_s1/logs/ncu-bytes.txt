@@ -1,0 +1,18 @@
+profile box-cpml-192 float32 plain: 0, pass
+    update_e_kernel: 63.09 B read and 17.01 B written per point
+    update_h_kernel: 35.18 B read and 16.94 B written per point
+profile box-cpml-192 float64 plain: 0, pass
+    update_e_kernel: 136 B read and 33.5 B written per point
+    update_h_kernel: 65.43 B read and 33.12 B written per point
+profile box-cpml-256 float32 plain: 0, pass
+    update_e_kernel: 68.69 B read and 16.24 B written per point
+    update_h_kernel: 34.23 B read and 16.32 B written per point
+profile box-cpml-256 float64 plain: 0, pass
+    update_e_kernel: 136.1 B read and 32.1 B written per point
+    update_h_kernel: 67.41 B read and 31.78 B written per point
+profile box-cpml-320 float32 plain: 0, pass
+    update_e_kernel: 69.14 B read and 15.85 B written per point
+    update_h_kernel: 33.85 B read and 15.83 B written per point
+profile box-cpml-320 float64 plain: 0, pass
+    update_e_kernel: 134.7 B read and 31.23 B written per point
+    update_h_kernel: 78.38 B read and 31.01 B written per point

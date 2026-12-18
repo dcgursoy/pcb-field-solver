@@ -1,0 +1,11 @@
+==WARNING== Note: Running with uncontrolled GPU caches. Profiling results may be inconsistent.
+==WARNING== Note: Running with unmodified GPU clocks. If not controlled otherwise, profiling results may be inconsistent.
+==PROF== Connected to process 15469 (/usr/bin/python3.13)
+==PROF== Disconnected from process 15469
+==PROF== Creating report from application replay data: 0%....100%
+==PROF== Report: /content/pcb-field-solver/phase5_output/colab_s1/ncu/reuse_box-cpml-192_float64_plain.ncu-rep
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Body Item Label","Metric Name","Metric Unit","Metric Value"
+"0","15469","python3.13","127.0.0.1","void update_h_kernel<double>(View<T1>, int)","1","7","(32, 4, 1)","(6, 48, 192)","0","7.5","Command line profiler metrics","","dram__bytes_read.sum","byte","459,072,960"
+"0","15469","python3.13","127.0.0.1","void update_h_kernel<double>(View<T1>, int)","1","7","(32, 4, 1)","(6, 48, 192)","0","7.5","Command line profiler metrics","","dram__bytes_write.sum","byte","234,364,960"
+"1","15469","python3.13","127.0.0.1","void update_e_kernel<double>(View<T1>, int)","1","7","(32, 4, 1)","(6, 48, 192)","0","7.5","Command line profiler metrics","","dram__bytes_read.sum","byte","966,153,632"
+"1","15469","python3.13","127.0.0.1","void update_e_kernel<double>(View<T1>, int)","1","7","(32, 4, 1)","(6, 48, 192)","0","7.5","Command line profiler metrics","","dram__bytes_write.sum","byte","237,457,856"

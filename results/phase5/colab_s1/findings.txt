@@ -1,0 +1,105 @@
+Session 1, commit 7844b40, Tesla T4
+Stages: 27 of 27 passed
+  T33: 44 x pass
+  T34 2N over N: 4 x pass
+  T34 end over start: 2 x pass
+  T35: 10 x pass
+  counted over known bytes: 1 x pass
+  first case again: 6 x steady
+  fmad normal again: 4 x pass
+  profile: 28 x pass
+  read over written: 1 x pass
+  triad values: 1 x pass
+
+Bandwidth and what limits the plain kernels (D-036)
+  triad: 257.4 GB/s
+  box-cpml-256 single: 2062 Mpt/s x 103.5 B counted = 0.83 of the triad; at least 0.5: holds
+  via20 single: 1668 Mpt/s x 105.3 B counted = 0.68 of the triad; at least 0.5: holds
+  box-cpml-256 single, bytes measured by ncu with the caches emptied: 135.5 B, 1.09 of the triad
+  box-cpml-256 float32: memory busy 86 % (h), 90 % (E); 64-bit units 0 % (h), 0 % (E)
+  box-cpml-256 float64: memory busy 89 % (h), 90 % (E); 64-bit units 46 % (h), 42 % (E)
+  via20 float32: memory busy 76 % (h), 88 % (E); 64-bit units 0 % (h), 0 % (E)
+  via20 float64: memory busy 88 % (h), 90 % (E); 64-bit units 47 % (h), 43 % (E)
+
+Single against double, plain kernels
+  box-cpml-64: speed 1.86, counted bytes 2.00
+  box-cpml-128: speed 1.91, counted bytes 2.00
+  box-cpml-192: speed 1.94, counted bytes 2.00
+  box-cpml-256: speed 1.91, counted bytes 2.00
+  box-cpml-320: speed 1.98, counted bytes 2.00
+  Bytes per point measured by ncu, caches emptied (the neighbors along x):
+    float32: 192 132.2 B, 256 135.5 B, 320 134.7 B
+    float64: 192 268.1 B, 256 267.4 B, 320 275.3 B
+
+4.1 One launch for all probes
+  via80 float32: 1.251, helped
+  via80 float64: 1.182, helped
+  via20 float32: 1.072, helped
+  via20 float64: 1.055, helped
+  box-cpml-256 float32: 1.001, no measurable effect
+  box-cpml-256 float64: 1.003, no measurable effect
+  prediction (via80 single gains at least 10 %): holds
+
+4.2 Memory coalescing, single
+  via20 block_z=64 block_y=4: 1.024, no measurable effect, time x 0.98
+  via20 block_z=128 block_y=1: 1.032, helped, time x 0.97
+  via20 block_z=1 block_y=128: 0.268, hurt, time x 3.73
+  box-cpml-256 block_z=64 block_y=4: 0.997, no measurable effect, time x 1.00
+  box-cpml-256 block_z=128 block_y=1: 0.994, no measurable effect, time x 1.01
+  box-cpml-256 block_z=1 block_y=128: 0.216, hurt, time x 4.64
+  rows of 255, 256, 257 points: 2060, 2385, 1938 Mpt/s
+  256 per point over 255: 1.158, over 257: 1.230
+  prediction, 1 x 128 at least 1.5 times as long: holds
+  prediction, other blocks within 5 %: holds
+  prediction, rows of 256 not more than 5 % faster than both others: REFUTED
+
+4.3 Slabs
+  box-cpml-192 float32 slab=1: 0.839, hurt
+  box-cpml-192 float32 slab=2: 0.907, hurt
+  box-cpml-192 float32 slab=4: 0.886, hurt
+  box-cpml-192 float32 slab=16: 0.966, hurt
+  box-cpml-192 float64 slab=1: 0.851, hurt
+  box-cpml-192 float64 slab=2: 0.882, hurt
+  box-cpml-192 float64 slab=4: 0.902, hurt
+  box-cpml-192 float64 slab=16: 0.973, no measurable effect
+  via20 float32 slab=1: 0.930, hurt
+  via20 float32 slab=2: 0.992, no measurable effect
+  via20 float32 slab=4: 0.941, hurt
+  via20 float32 slab=16: 0.981, no measurable effect
+  via20 float64 slab=1: 0.900, hurt
+  via20 float64 slab=2: 0.907, hurt
+  via20 float64 slab=4: 0.921, hurt
+  via20 float64 slab=16: 0.978, no measurable effect
+  box-cpml-256 float32 slab=1: 0.871, hurt
+  box-cpml-256 float32 slab=2: 0.875, hurt
+  box-cpml-256 float32 slab=4: 0.917, hurt
+  box-cpml-256 float32 slab=16: 0.979, no measurable effect
+  box-cpml-256 float64 slab=1: 0.859, hurt
+  box-cpml-256 float64 slab=2: 0.881, hurt
+  box-cpml-256 float64 slab=4: 0.938, hurt
+  box-cpml-256 float64 slab=16: 0.986, no measurable effect
+  Bytes of one step from memory, caches kept between launches, box-cpml-192:
+    float32: plain 132.8 B, slab=1 99.7 B (-25%), slab=2 110.6 B (-17%), slab=4 129.8 B (-2%), slab=16 133.9 B (+1%)
+    float64: plain 268.0 B, slab=1 233.0 B (-13%), slab=2 256.2 B (-4%), slab=4 272.9 B (+2%), slab=16 269.0 B (+0%)
+  prediction (the bytes fall for some slab): holds
+
+4.4 Without fused multiply-adds
+  box-cpml-192 float32: on 2062, off 2053, off 2064, on 2052 Mpt/s; normal runs agree: True; without 1.001, loses less than 3 %
+  box-cpml-192 float64: on 1072, off 1035, off 1036, on 1073 Mpt/s; normal runs agree: True; without 0.966, loses 3 % or more
+  via20 float32: on 1642, off 1653, off 1650, on 1648 Mpt/s; normal runs agree: True; without 1.004, loses less than 3 %
+  via20 float64: on 953, off 936, off 927, on 953 Mpt/s; normal runs agree: True; without 0.978, loses less than 3 %
+  prediction (loses less than 3 % everywhere): REFUTED
+
+Rows of 4.8: which are written
+  rows padded to a multiple of 32: written
+  h and E in one kernel: plain reaches half the bandwidth: True; slabs save 25% of the bytes in single, 10% asked: written
+  a kernel for the interior: box-cpml-128 takes 1.179 times as long as box-pec-128, its bytes 1.156, beyond them 1.020: not written
+
+The CPU of the same Colab machine (same session)
+  Intel(R) Xeon(R) CPU @ 2.00GHz, 2 processors
+  box-cpml-64 float32: T4 1718, C++ 16.5 (best thread count) Mpt/s, T4 x 104; NumPy 21.3 Mpt/s, T4 x 81
+  box-cpml-64 float64: T4 925, C++ 15.9 (best thread count) Mpt/s, T4 x 58; NumPy 10.7 Mpt/s, T4 x 87
+  box-cpml-128 float32: T4 2039, C++ 17.6 (best thread count) Mpt/s, T4 x 116; NumPy 18.4 Mpt/s, T4 x 111
+  box-cpml-128 float64: T4 1068, C++ 16.5 (best thread count) Mpt/s, T4 x 65; NumPy 8.3 Mpt/s, T4 x 129
+  via80 float32: T4 1300, C++ 17.7 (best thread count) Mpt/s, T4 x 73
+  via80 float64: T4 814, C++ 17.0 (best thread count) Mpt/s, T4 x 48

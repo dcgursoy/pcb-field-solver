@@ -1,0 +1,30 @@
+profile box-cpml-192 float32 plain: 0, pass
+    update_e_kernel: 63.58 B read and 17.07 B written per point
+    update_h_kernel: 35.14 B read and 16.96 B written per point
+profile box-cpml-192 float32 slab=1: 0, pass
+    update_e_kernel: 37.14 B read and 14.16 B written per point
+    update_h_kernel: 35.41 B read and 12.96 B written per point
+profile box-cpml-192 float32 slab=2: 0, pass
+    update_e_kernel: 41.33 B read and 15.93 B written per point
+    update_h_kernel: 38.07 B read and 15.24 B written per point
+profile box-cpml-192 float32 slab=4: 0, pass
+    update_e_kernel: 59.91 B read and 20.9 B written per point
+    update_h_kernel: 37.32 B read and 11.66 B written per point
+profile box-cpml-192 float32 slab=16: 0, pass
+    update_e_kernel: 64.41 B read and 18.35 B written per point
+    update_h_kernel: 35.72 B read and 15.43 B written per point
+profile box-cpml-192 float64 plain: 0, pass
+    update_e_kernel: 136.5 B read and 33.55 B written per point
+    update_h_kernel: 64.86 B read and 33.11 B written per point
+profile box-cpml-192 float64 slab=1: 0, pass
+    update_e_kernel: 92.43 B read and 29.94 B written per point
+    update_h_kernel: 80.37 B read and 30.29 B written per point
+profile box-cpml-192 float64 slab=2: 0, pass
+    update_e_kernel: 119 B read and 40.43 B written per point
+    update_h_kernel: 73.57 B read and 23.26 B written per point
+profile box-cpml-192 float64 slab=4: 0, pass
+    update_e_kernel: 137.6 B read and 38.59 B written per point
+    update_h_kernel: 69.81 B read and 26.84 B written per point
+profile box-cpml-192 float64 slab=16: 0, pass
+    update_e_kernel: 136.8 B read and 34.84 B written per point
+    update_h_kernel: 65.85 B read and 31.56 B written per point
