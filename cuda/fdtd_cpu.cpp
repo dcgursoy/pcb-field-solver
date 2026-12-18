@@ -28,20 +28,10 @@ public:
     void run(int steps) override {
         samples_.assign(probes_.size(), {});
         for (int s = 0; s < steps; ++s) {
-            for_all_points([](const View<Real>& v, int i, int j, int k) { update_h(v, i, j, k); });
-            if (storage_.materials() > 0) {
-                const MaterialView<Real> table = storage_.table();
-                for_all_points([table](const View<Real>& v, int i, int j, int k) {
-                    update_e(v, table, i, j, k);
-                });
-            } else if (storage_.mixed_precision()) {
-                const SingleCoefficients single = storage_.single();
-                for_all_points([single](const View<Real>& v, int i, int j, int k) {
-                    update_e(v, single, i, j, k);
-                });
+            if (storage_.one_kernel()) {
+                update_in_one_pass();
             } else {
-                for_all_points(
-                    [](const View<Real>& v, int i, int j, int k) { update_e(v, i, j, k); });
+                update_h_then_e();
             }
             apply_sources();
             record_probes();
@@ -78,8 +68,42 @@ public:
     std::size_t materials() const override { return storage_.materials(); }
     bool mixed_precision() const override { return storage_.mixed_precision(); }
     bool pad_rows() const override { return storage_.pad_rows(); }
+    bool one_kernel() const override { return storage_.one_kernel(); }
 
 private:
+    void update_h_then_e() {
+        for_all_points([](const View<Real>& v, int i, int j, int k) { update_h(v, i, j, k); });
+        if (storage_.materials() > 0) {
+            const MaterialView<Real> table = storage_.table();
+            for_all_points([table](const View<Real>& v, int i, int j, int k) {
+                update_e(v, table, i, j, k);
+            });
+        } else if (storage_.mixed_precision()) {
+            const SingleCoefficients single = storage_.single();
+            for_all_points([single](const View<Real>& v, int i, int j, int k) {
+                update_e(v, single, i, j, k);
+            });
+        } else {
+            for_all_points([](const View<Real>& v, int i, int j, int k) { update_e(v, i, j, k); });
+        }
+    }
+
+    // With one_kernel: h and E of each point together, from the current fields into the others.
+    void update_in_one_pass() {
+        const View<Real> out = storage_.next();
+        if (storage_.materials() > 0) {
+            const MaterialView<Real> table = storage_.table();
+            for_all_points([out, table](const View<Real>& old, int i, int j, int k) {
+                update_h_and_e(old, out, table, i, j, k);
+            });
+        } else {
+            for_all_points([out](const View<Real>& old, int i, int j, int k) {
+                update_h_and_e(old, out, i, j, k);
+            });
+        }
+        storage_.swap();
+    }
+
     template <typename Update>
     void for_all_points(Update update) {
         const View<Real> v = storage_.view();
@@ -124,14 +148,17 @@ private:
 
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem, bool material_table,
-                                          bool mixed_precision, bool pad_rows) {
+                                          bool mixed_precision, bool pad_rows, bool one_kernel) {
     CudaOptions options;  // the storage reads only those that change the arrays
     options.material_table = material_table;
     options.mixed_precision = mixed_precision;
     options.pad_rows = pad_rows;
+    options.one_kernel = one_kernel;
     return std::make_unique<CpuFdtd<Real>>(problem, options);
 }
-template std::unique_ptr<Fdtd<float>> make_cpu_fdtd(const Problem<float>&, bool, bool, bool);
-template std::unique_ptr<Fdtd<double>> make_cpu_fdtd(const Problem<double>&, bool, bool, bool);
+template std::unique_ptr<Fdtd<float>> make_cpu_fdtd(const Problem<float>&, bool, bool, bool,
+                                                     bool);
+template std::unique_ptr<Fdtd<double>> make_cpu_fdtd(const Problem<double>&, bool, bool, bool,
+                                                      bool);
 
 }  // namespace pcbfield

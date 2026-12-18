@@ -75,8 +75,8 @@ def stages_of_session_1(device, quick, output):
 
     It was planned for commit 7844b40, where no change needs a new kernel. The stages take all
     changes that the scripts and the tests know, so from D-042 on also the material table, from
-    D-043 on mixed precision, from D-044 on the kernel with shared memory, and from D-045 on padded
-    rows.
+    D-043 on mixed precision, from D-044 on the kernel with shared memory, from D-045 on padded
+    rows, and from D-046 on one kernel for h and E.
     """
     rehearsal = device == "cpu"
     files = ["--output", str(output), "--session", output.name]

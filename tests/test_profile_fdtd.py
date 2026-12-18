@@ -108,6 +108,11 @@ class StandIn:
             (True, False): "update_e_table_kernel",
             (False, True): "update_e_mixed_kernel",
         }[used.material_table, used.mixed_precision]
+        kernels = [kernel_for_h, kernel_for_e]
+        if used.one_kernel:
+            kernels = [
+                "update_h_and_e_table_kernel" if used.material_table else "update_h_and_e_kernel"
+            ]
         points = [len(probe.weights) for probe in model.probes.values()]
         if used.join_probes and points:
             probes = [("record_joined_kernel", ((sum(points) + 127) // 128, 1, 1))]
@@ -121,8 +126,8 @@ class StandIn:
             program["steps"] += steps
             for step in range(1, steps + 1):
                 for u in updates:
-                    launch(step, kernel_for_h, tuple(u.grid), tuple(u.block))
-                    launch(step, kernel_for_e, tuple(u.grid), tuple(u.block))
+                    for kernel in kernels:
+                        launch(step, kernel, tuple(u.grid), tuple(u.block))
                 launch(step, "add_source_kernel", (1, 1, 1), (128, 1, 1))
                 for kernel, grid in probes:
                     launch(step, kernel, grid, (128, 1, 1))
@@ -138,6 +143,7 @@ class StandIn:
             mixed_precision=lambda: used.mixed_precision,
             shared_memory=lambda: used.shared_memory,
             pad_rows=lambda: used.pad_rows,
+            one_kernel=lambda: used.one_kernel,
             device_bytes=dict,
         )
 
@@ -231,14 +237,17 @@ SLABS = [{"slab": n} for n in (1, 2, 4, 16)]
 TABLE = {"material_table": True}
 MIXED = {"mixed_precision": True}
 PAD = {"pad_rows": True}
+ONE = {"one_kernel": True}
 BLOCK = {"block_z": 32, "block_y": 8}
 SHARED = [BLOCK, BLOCK | {"shared_memory": True}]  # what it is compared with comes first
 # The profiles of D-036 and D-039: case, precision, options.
 PROFILES = {
     "limits": [(c, p, {}) for c in ("box-cpml-256", "via20") for p in (SINGLE, DOUBLE)],
     "bytes": [(f"box-cpml-{n}", p, {}) for n in (192, 256, 320) for p in (SINGLE, DOUBLE)],
-    "changes": [("via20", SINGLE, options) for options in ({}, JOIN, *BLOCKS, TABLE, PAD, *SHARED)]
-    + [("via20", DOUBLE, options) for options in ({}, JOIN, TABLE, MIXED, PAD, *SHARED)],
+    "changes": [
+        ("via20", SINGLE, options) for options in ({}, JOIN, *BLOCKS, TABLE, PAD, ONE, *SHARED)
+    ]
+    + [("via20", DOUBLE, options) for options in ({}, JOIN, TABLE, MIXED, PAD, ONE, *SHARED)],
     "reuse": [("box-cpml-192", p, options) for p in (SINGLE, DOUBLE) for options in ({}, *SLABS)],
 }
 
@@ -277,6 +286,7 @@ def test_new_kernels_are_profiled_under_their_names(scripts, stand_in, tmp_path)
     rows = read(tmp_path / "profile.csv")
     for variant, kernels in {
         "mixed_precision=True": {"update_h_kernel", "update_e_mixed_kernel"},
+        "one_kernel=True": {"update_h_and_e_kernel"},
         "block_z=32 block_y=8": {"update_h_kernel", "update_e_kernel"},
         "block_z=32 block_y=8 shared_memory=True": {"update_h_shared_kernel", "update_e_kernel"},
     }.items():
@@ -300,25 +310,29 @@ def test_every_launch_of_the_third_step_is_profiled(scripts, stand_in, tmp_path)
     def updates(grid, block):
         return [("update_h_kernel", grid, block), ("update_e_kernel", grid, block)]
 
-    assert profiled == {
-        str({}): PLAIN,
-        str(JOIN): [*PLAIN, ("record_joined_kernel", (2, 1, 1), (128, 1, 1))],
-        str(TABLE): [PLAIN[0], ("update_e_table_kernel", *PLAIN[1][1:]), *probes],
-        str(PAD): PLAIN + probes,  # the same kernels on other arrays
-        str(SHARED[0]): updates((3, 1, 5), (32, 8, 1)) + probes,
-        str(SHARED[1]): [
-            ("update_h_shared_kernel", (3, 1, 5), (32, 8, 1)),
-            ("update_e_kernel", (3, 1, 5), (32, 8, 1)),
-            *probes,
-        ],
-        str(BLOCKS[0]): updates((2, 2, 5), (64, 4, 1)) + probes,
-        str(BLOCKS[1]): updates((1, 6, 5), (128, 1, 1)) + probes,
-        str(BLOCKS[2]): updates((70, 1, 5), (1, 128, 1)) + probes,
-        str(SLABS[0]): updates((3, 2, 1), (32, 4, 1)) * 5,
-        str(SLABS[1]): updates((3, 2, 2), (32, 4, 1)) * 2 + updates((3, 2, 1), (32, 4, 1)),
-        str(SLABS[2]): updates((3, 2, 4), (32, 4, 1)) + updates((3, 2, 1), (32, 4, 1)),
-        str(SLABS[3]): PLAIN,
-    }
+    assert (
+        profiled
+        == {
+            str({}): PLAIN,
+            str(JOIN): [*PLAIN, ("record_joined_kernel", (2, 1, 1), (128, 1, 1))],
+            str(TABLE): [PLAIN[0], ("update_e_table_kernel", *PLAIN[1][1:]), *probes],
+            str(PAD): PLAIN + probes,  # the same kernels on other arrays
+            str(ONE): [("update_h_and_e_kernel", *PLAIN[0][1:]), *probes],
+            str(SHARED[0]): updates((3, 1, 5), (32, 8, 1)) + probes,
+            str(SHARED[1]): [
+                ("update_h_shared_kernel", (3, 1, 5), (32, 8, 1)),
+                ("update_e_kernel", (3, 1, 5), (32, 8, 1)),
+                *probes,
+            ],
+            str(BLOCKS[0]): updates((2, 2, 5), (64, 4, 1)) + probes,
+            str(BLOCKS[1]): updates((1, 6, 5), (128, 1, 1)) + probes,
+            str(BLOCKS[2]): updates((70, 1, 5), (1, 128, 1)) + probes,
+            str(SLABS[0]): updates((3, 2, 1), (32, 4, 1)) * 5,
+            str(SLABS[1]): updates((3, 2, 2), (32, 4, 1)) * 2 + updates((3, 2, 1), (32, 4, 1)),
+            str(SLABS[2]): updates((3, 2, 4), (32, 4, 1)) + updates((3, 2, 1), (32, 4, 1)),
+            str(SLABS[3]): PLAIN,
+        }
+    )
 
 
 # ---- what is written -----------------------------------------------------------------------------
@@ -435,6 +449,7 @@ def test_case_that_does_not_fit_is_a_failure(scripts, stand_in, tmp_path, monkey
         ("mixed_precision", "changes", DOUBLE),
         ("shared_memory", "changes", SINGLE),
         ("pad_rows", "changes", SINGLE),
+        ("one_kernel", "changes", SINGLE),
         ("slab", "reuse", SINGLE),
     ],
 )
@@ -467,6 +482,7 @@ def test_account_of_the_solver_is_compared(scripts):
     account = where | {"steps": 10, "update_launches": [[[3, 2, 5], [32, 4, 1]]]}
     account |= {"probe_launches": 10, "materials": 0}
     account |= {"mixed_precision": False, "shared_memory": False, "pad_rows": False}
+    account |= {"one_kernel": False}
     options = {}
     assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
     for name, value in {
@@ -478,6 +494,7 @@ def test_account_of_the_solver_is_compared(scripts):
         "mixed_precision": True,
         "shared_memory": True,
         "pad_rows": True,
+        "one_kernel": True,
     }.items():
         differs = scripts.profile_fdtd.why_solver_differs(account | {name: value}, where, asked, {})
         assert len(differs) == 1
@@ -496,6 +513,15 @@ def test_account_of_the_solver_is_compared(scripts):
     options = {"pad_rows": True}  # which no launch shows
     assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked, options)) == 1
     account["pad_rows"] = True
+    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
+    asked[:2] = [("update_h_and_e_kernel", *PLAIN[0][1:])]
+    account |= {"mixed_precision": False, "shared_memory": False}
+    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked, options)) == 1
+    account["one_kernel"] = True
+    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
+    asked[0] = ("update_h_and_e_table_kernel", *PLAIN[0][1:])
+    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked, options)) == 1
+    account["materials"] = 5
     assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
 
 

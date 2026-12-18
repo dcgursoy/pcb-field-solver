@@ -69,9 +69,9 @@ def main(arguments):
     # arrays. Mixed precision is left out: it rounds ca and cb to single, so it cannot give the
     # numbers of NumPy.
     variants = [{}, *fdtd_cases.LAUNCH_OPTIONS, *fdtd_cases.TABLE_OPTIONS]
-    variants += fdtd_cases.SHARED_OPTIONS
+    variants += [*fdtd_cases.SHARED_OPTIONS, *fdtd_cases.ONE_KERNEL_OPTIONS]
     if options.device == "cpu":
-        variants = [{}, {"material_table": True}, {"pad_rows": True}]
+        variants = [{}, {"material_table": True}, {"pad_rows": True}, {"one_kernel": True}]
     rows = []
     for name, boundaries in fdtd_cases.BOUNDARIES.items():
         model = fdtd_cases.busy_model_with_more_probes(boundaries)

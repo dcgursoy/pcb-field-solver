@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "fdtd.h"
@@ -36,7 +37,8 @@ class Storage {
 public:
     // Reads only the options that change the arrays. With material_table, the table takes the place of
     // the arrays ca and cb. With mixed_precision, copies of them in single do. With pad_rows, all
-    // arrays of the grid have longer rows.
+    // arrays of the grid have longer rows. With one_kernel, there is a second copy of E, h and the psi
+    // of E.
     Storage(const Problem<Real>& problem, const CudaOptions& options) {
         const bool material_table = options.material_table;
         const bool mixed_precision = options.mixed_precision;
@@ -52,6 +54,10 @@ public:
         if (material_table && problem.materials.empty()) {
             throw std::invalid_argument("the problem has no material table");
         }
+        if (options.one_kernel && mixed_precision) {
+            throw std::invalid_argument(
+                "one_kernel and mixed_precision exclude each other: there is no such kernel");
+        }
         const bool plain = !material_table && !mixed_precision;
         const std::array<int, 3>& size = problem.size;
         pad_rows_ = options.pad_rows;
@@ -61,6 +67,7 @@ public:
             row_ = (size[2] + ROW_MULTIPLE - 1) / ROW_MULTIPLE * ROW_MULTIPLE;  // rounded up
         }
         const int stride[3] = {size[1] * row_, row_, 1};
+        int psi_e_count[3][3];  // values in each array of psi of E
         points_ = size[0] * size[1] * size[2];
         values_ = size[0] * stride[0];
         view_.c_dt = problem.c_dt;
@@ -82,6 +89,19 @@ public:
                 const int count = points_ / size[a] * layers;
                 view_.psi_e[f][a] = count > 0 ? zeros(count, bytes_.psi) : nullptr;
                 view_.psi_h[f][a] = count > 0 ? zeros(count, bytes_.psi) : nullptr;
+                psi_e_count[f][a] = count;
+            }
+        }
+        next_ = view_;  // shares everything but the second copy
+        one_kernel_ = options.one_kernel;
+        if (one_kernel_) {
+            for (int a = 0; a < 3; ++a) {
+                next_.e[a] = zeros(values_, bytes_.fields);
+                next_.h[a] = zeros(values_, bytes_.fields);
+                for (int f = 0; f < 3; ++f) {
+                    const int count = psi_e_count[f][a];
+                    next_.psi_e[f][a] = count > 0 ? zeros(count, bytes_.psi) : nullptr;
+                }
             }
         }
         if (material_table) {
@@ -103,6 +123,12 @@ public:
     const SingleCoefficients& single() const { return single_; }  // only if mixed_precision()
     bool mixed_precision() const { return !single_arrays_.empty(); }
     bool pad_rows() const { return pad_rows_; }
+    bool one_kernel() const { return one_kernel_; }
+    // With one_kernel: the fields and psi of E that the next step writes. ca, cb, the tables of the axes
+    // and the psi of h are those of view().
+    const View<Real>& next() const { return next_; }
+    // After that step: what it wrote becomes the current fields.
+    void swap() { std::swap(view_, next_); }
     int values() const { return values_; }  // in each array of the grid, with the padding
     Real* field(int number) const { return number < 3 ? view_.e[number] : view_.h[number - 3]; }
     // Only the arrays in here. A solver adds its sources and probes.
@@ -154,9 +180,11 @@ private:
     }
 
     View<Real> view_;
+    View<Real> next_;
     MaterialView<Real> table_{};
     SingleCoefficients single_{};
     bool pad_rows_;
+    bool one_kernel_;
     int length_;  // of a row along z: the points of the grid
     int row_;     // distance in memory from one row along z to the next
     int points_;  // of the grid

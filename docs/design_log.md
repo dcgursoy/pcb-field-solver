@@ -3246,3 +3246,104 @@ D-042, with the threads of a block in reversed order:
   column, and an account that `profile_fdtd.py` does not compare. 22 mutations in all.
 
 **Open:** whether it is faster, and T30b, T31 and T33 on a GPU. That is for the second session on Colab.
+
+### D-046: h and E of a point in one kernel, out of place, an option of the CUDA and the C++ solver (2026-12-18)
+
+`one_kernel=True` replaces the two kernels of a step by `update_h_and_e_kernel`. It was written after the first session,
+as V-015 decided: the plain kernels in single reached 0.83 of the bandwidth limit, and slabs of one plane lowered the
+bytes of a step by 25 %, so both rules of D-036 were met. The plain kernels stay the default and the baseline. The
+choices that D-036 left open:
+
+- **Out of place, as D-036 describes.** The kernel reads E, h and the psi of E of the current copy and writes them to a
+  second one, which then becomes the current copy. So no thread can find a value that another thread has updated
+  already, and threads never wait for each other. The psi of h belongs to one point and is only read and written by
+  its own thread, so it has one copy, as have ca and cb and the tables of the axes.
+- **Each thread computes again the six values of h that its E needs** from the points before it: h_z and h_y at the
+  points before it along y and z for E_x, and so on. They are computed from the current copy as their own threads
+  compute them, but not stored. Their psi are left to their own threads too.
+- **The update is in `fdtd_update.h`** (`update_h_and_e`), so the C++ solver runs it too, and CI tests it. The C++
+  solver fuses no operations, and its results with the option are identical to those without it, with the arrays and
+  with the material table, in single and double. The functions of the plain update did not change.
+- **Combinations.** With the material table it has a kernel of its own, `update_h_and_e_table_kernel`, because the
+  table saves the most bytes and the two may be combined in the second session. It combines with joined probes and
+  padded rows. It refuses mixed precision (there is no such kernel), the kernel for h in shared memory (both replace
+  the kernel for h) and slabs (they let the kernel for E find in the cache what the kernel for h left there, and here
+  there is no second kernel). Each refusal is an error that says why, and is tested.
+- **Loops over the three components are unrolled on the GPU** (`UNROLL` in `fdtd_update.h`). Without it, nvcc kept the
+  small arrays of the new functions, such as the three new values of h, in local memory: 151 references to it in the
+  PTX of the kernel, where the plain kernels have none. Unrolled, it has none either, and `ptxas` reports no spills.
+  It takes 34 registers per thread in single and 44 in double; the plain kernels take 24 and 28 for h and 28 and 36 for
+  E (trial, not kept in the repo). On the CPU the macro is empty.
+- **The plain kernels did not change.** Compiled before and after this change, every kernel that existed before has the
+  same PTX except for the numbers in its labels, and the same machine code byte for byte, in single and double, with
+  and without fused multiply-adds (trial, not kept in the repo).
+
+**Counted: operations.** For a point outside the layers that has all its neighbors, the code of the plain kernels has
+21 additions, subtractions and multiplications for h and 24 for E, 45 in all. The new kernel has 87: the 45, and 42 for
+the six values of h that it computes again, 7 each. D-036 counted 39 and 75, with each update of a value as one fused
+multiply-add. In the PTX, with every branch of the layers, the plain kernels have 78 floating point operations
+together and the new one 156, of which 15 and 27 are fused; without fused multiply-adds 93 and 183.
+
+**Counted: bytes per point,** by the rule of D-036 (each value read or written once, neighbors free):
+
+| | Plain kernels | One kernel | Table, two kernels | Table, one kernel |
+|---|---|---|---|---|
+| single | 96 B | 72 B | 75 B | 51 B |
+| double | 192 B | 144 B | 147 B | 99 B |
+
+The kernel reads E, h, ca and cb and writes h and E: 18 values in place of 24, because E and h are read once and not by
+both kernels. Each psi value still costs 8 B (16 B in double): the old one is read and the new one written. The bound
+from the bytes of fields and coefficients alone is 96 / 72 = 1.33. With the 7.5 B of psi per point that V-015 counts on
+`box-cpml` 256³ in single (103.5 B in all), it is 103.5 / 79.5 = 1.30, the bound of about 1.3 in the plan of D-036.
+
+**Counted: memory,** with `profile_target.py CASE --device cpu --options '{"one_kernel": true}' --account FILE`. The
+second copy of E and h takes 24 B per point in single (48 in double), and the psi of E half of all psi values:
+
+| Case | Single, plain | Single, one kernel | Double, plain | Double, one kernel |
+|---|---|---|---|---|
+| `via80` | 39.6 MiB | 59.5 MiB | 79.3 MiB | 118.9 MiB |
+| `via20` | 152.3 MiB | 228.4 MiB | 304.5 MiB | 456.8 MiB |
+| `box-cpml-256` | 828.0 MiB | 1242.0 MiB | 1656.0 MiB | 2484.0 MiB |
+
+These are fields, coefficients and psi. In every case the option takes 50.0 % more: the fields take as much as ca and
+cb, and the psi of E are half of all psi values.
+
+**Prediction (from the plan of D-036, not a result).** The bound of 1.30 holds only while the neighbors along x, one
+plane away, are still in the 4 MiB L2 cache when they are needed. On `via20` one plane of all arrays that the kernel
+uses takes 3.8 MiB in single (3.1 with the table) and 6.0 to 7.6 MiB in double (counted for the plan). So in single it
+may gain, and in double a loss is expected. The six values of h computed again double the arithmetic. In double the
+64-bit units were busy 42 to 47 % of the time in the plain kernels (V-015), so twice the operations may make them the
+limit there too.
+
+- **The limits are those of another kernel:** T30a, 1e-4 in single and 1e-12 in double against NumPy, and T33, 2e-5 and
+  5e-14 against plain if operations are fused. Every value is computed with the same operations in the same order as
+  in the plain update. So without fused multiply-adds T31 asks for identical results, and T33 too. The C++ solver
+  shows that this holds where nothing is fused.
+- **`bench_fdtd.py` compares it** on `via80`, `via20` and `box-cpml-256` in both precisions. The stage `changes` has 79
+  pairs, 6 of them new (counted). `profile_fdtd.py` collects its bytes on `via20`, where `ncu` has to see
+  `update_h_and_e_kernel` and no plain kernel. A column of every timed run and the account of the profiled solver say
+  whether the solver used the option. `phase5_identical.py` has it in T31, with the table and with joined probes and
+  padded rows.
+- **The tests on the GPU** are T30a on `busy_model`, alone and with the table, in 10 and in 1000 steps, each in two
+  runs, and T30b: with joined probes and padded rows it is identical to the kernel alone. 21 new tests need a GPU and
+  are skipped here.
+
+**Checked so far, without a GPU** (trials, not kept in the repo). The CUDA code was compiled for the CPU again, as in
+D-042, with the threads of a block in reversed order: in place, a thread would then find the values of the threads after
+it already updated.
+- The GPU tests of 10 steps passed there, also under the address sanitizer with a check of every array index, and so
+  did the CPU tests. T31 passed in all its cases with one kernel, also with the table and with padded rows.
+- The tests of 1000 steps passed.
+- 28 mutations were tried, and 27 were caught: the psi of E or the new h written into the current copy, h or E read
+  from the new copy, the h before a point taken from memory in place of computed again or computed at the wrong point,
+  a wrong sign in the curl of h, the copies not swapped (in either solver), no second copy of psi, a wrong coefficient
+  with the table, the table ignored (in either solver), any of the three refusals left out, a solver that says it is
+  not one kernel, the option missing from the C++ solver, from T31 on either device, from `bench_fdtd.py`, its column
+  or its limit of T33, and `profile_fdtd.py` with a pattern that misses the kernel, with two kernels expected, without
+  a look at the account, or without the name of the kernel with the table.
+
+**What the tests cannot tell:** which kernels ran. The mutation that survived launches the plain kernels in place and
+never swaps the copies: it gives the same numbers, and the solver still says that it uses one kernel. As for the kernel
+with shared memory (D-044), `profile_fdtd.py` would find it, since `ncu` has to see `update_h_and_e_kernel`.
+
+**Open:** whether it is faster, and T30a, T31 and T33 on a GPU. That is for the second session on Colab.

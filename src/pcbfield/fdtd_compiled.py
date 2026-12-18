@@ -8,7 +8,7 @@ from pcbfield.fdtd_numpy import FIELDS
 MAX_MATERIALS = 256  # as many as one byte can tell apart
 # The options in cuda/fdtd.h that the C++ solver has too: those that change the arrays. The others
 # are about launches and blocks.
-CPU_OPTIONS = {"material_table", "mixed_precision", "pad_rows"}
+CPU_OPTIONS = {"material_table", "mixed_precision", "pad_rows", "one_kernel"}
 
 
 class CompiledProblem:
@@ -79,7 +79,7 @@ class CompiledFdtd:
 
         problem is CompiledProblem(model, dtype) if it already exists.
         options are those of CudaOptions in cuda/fdtd.h, for example slab=4. "cpu" has only those in
-        CPU_OPTIONS. material_table=True and mixed_precision=True exclude each other.
+        CPU_OPTIONS. mixed_precision=True excludes material_table=True and one_kernel=True.
         """
         from pcbfield import _cuda
 
@@ -161,3 +161,7 @@ class CompiledFdtd:
         field() and probe() give the same numbers either way.
         """
         return self.solver.pad_rows()
+
+    def one_kernel(self):
+        """Whether the solver updates h and E of a point together, out of place."""
+        return self.solver.one_kernel()

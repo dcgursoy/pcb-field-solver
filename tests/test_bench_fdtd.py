@@ -34,17 +34,18 @@ SLABS = ["slab=1", "slab=2", "slab=4", "slab=16"]
 TABLE = ["material_table=True"]
 MIXED = ["mixed_precision=True"]
 PAD = ["pad_rows=True"]
+ONE = ["one_kernel=True"]
 # Compared with the plain kernels on blocks of the same shape, after the others.
 BLOCK = "block_z=32 block_y=8"
 SHARED = f"{BLOCK} shared_memory=True"
 SHARED_PAIRS = [f"{BLOCK} again", SHARED]
 CHANGES = {
-    ("via80", "float32"): JOIN + TABLE + PAD,
-    ("via80", "float64"): JOIN + TABLE + MIXED + PAD,
-    ("via20", "float32"): JOIN + BLOCKS + SLABS + TABLE + PAD,
-    ("via20", "float64"): JOIN + SLABS + TABLE + MIXED + PAD,
-    ("box-cpml-256", "float32"): JOIN + BLOCKS + SLABS + TABLE,
-    ("box-cpml-256", "float64"): JOIN + SLABS + TABLE + MIXED,
+    ("via80", "float32"): JOIN + TABLE + PAD + ONE,
+    ("via80", "float64"): JOIN + TABLE + MIXED + PAD + ONE,
+    ("via20", "float32"): JOIN + BLOCKS + SLABS + TABLE + PAD + ONE,
+    ("via20", "float64"): JOIN + SLABS + TABLE + MIXED + PAD + ONE,
+    ("box-cpml-256", "float32"): JOIN + BLOCKS + SLABS + TABLE + ONE,
+    ("box-cpml-256", "float64"): JOIN + SLABS + TABLE + MIXED + ONE,
     ("box-cpml-192", "float32"): SLABS,
     ("box-cpml-192", "float64"): SLABS,
     ("rows-255", "float32"): PAD,
@@ -152,6 +153,9 @@ class StandIn:
 
             def pad_rows(self):
                 return self.options.get("pad_rows", False)
+
+            def one_kernel(self):
+                return self.options.get("one_kernel", False)
 
             def device_bytes(self):
                 return {"fields": 600, "coefficients": 300, "psi": 60, "sources": 0} | {
@@ -265,6 +269,7 @@ def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
                 assert row["mixed_precision"] == str(solver.label == MIXED[0])
                 assert row["shared_memory"] == str(solver.label == SHARED)
                 assert row["pad_rows"] == str(solver.label == PAD[0])
+                assert row["one_kernel"] == str(solver.label == ONE[0])
                 # The state of the GPU right before and right after this run, not of another one.
                 assert float(row["sm_mhz_after"]) - float(row["sm_mhz_before"]) == pytest.approx(
                     1.1 * float(row["seconds"])
@@ -301,13 +306,13 @@ def test_wrong_variant_is_not_timed(
     assert bench_fdtd.main([*command, "--precisions", "float32"]) == 1
     results = {row["variant"]: row["result"] for row in read(tmp_path / "correctness.csv")}
     assert results.pop("join_probes=True") == "FAIL"
-    assert list(results) == ["plain again", *BLOCKS, *SLABS, *TABLE, *PAD, *SHARED_PAIRS]
+    assert list(results) == ["plain again", *BLOCKS, *SLABS, *TABLE, *PAD, *ONE, *SHARED_PAIRS]
     assert set(results.values()) == {"pass"}
     timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
     assert timed == {row["change"] for row in read(tmp_path / "verdicts.csv")} == set(results)
 
 
-@pytest.mark.parametrize("variant", [TABLE[0], SHARED])
+@pytest.mark.parametrize("variant", [TABLE[0], SHARED, ONE[0]])
 @pytest.mark.parametrize(
     ("precision", "fused", "error", "passes"),
     [
@@ -338,7 +343,7 @@ def test_limit_of_t33_for_other_kernels(
     assert bench_fdtd.main([*command, "--precisions", precision]) == (0 if passes else 1)
     rows = {row["variant"]: row for row in read(tmp_path / "correctness.csv")}
     limit = {"float32": "2e-05", "float64": "5e-14"}[precision] if fused else "identical"
-    assert rows[TABLE[0]]["limit"] == rows[SHARED]["limit"] == limit
+    assert rows[TABLE[0]]["limit"] == rows[SHARED]["limit"] == rows[ONE[0]]["limit"] == limit
     assert rows[variant]["result"] == ("pass" if passes else "FAIL")
     timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
     everything = {"plain again", *CHANGES["via80", precision], *SHARED_PAIRS}
@@ -359,11 +364,11 @@ def test_limit_of_t33_for_mixed_precision(
     assert bench_fdtd.main([*command, "--precisions", "float64"]) == (0 if passes else 1)
     limits = {row["variant"]: row["limit"] for row in read(tmp_path / "correctness.csv")}
     assert limits.pop("mixed_precision=True") == "2e-05"
-    for variant in (*TABLE, SHARED):
+    for variant in (*TABLE, SHARED, *ONE):
         assert limits.pop(variant) == ("5e-14" if fused else "identical")
     assert set(limits.values()) == {"identical"}
     timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
-    expected = {"plain again", *JOIN, *TABLE, *PAD, *SHARED_PAIRS}
+    expected = {"plain again", *JOIN, *TABLE, *PAD, *ONE, *SHARED_PAIRS}
     assert timed == expected | set(MIXED if passes else [])
 
 
@@ -380,19 +385,20 @@ def test_nothing_is_compared_with_a_plain_solver_that_does_not_repeat(
 
 
 def test_rehearsal_of_the_changes_says_that_plain_ran(bench_fdtd, tmp_path, capsys):
-    """Only the table and mixed precision are options of the C++ solver too, and have to run."""
+    """Only the table, mixed precision and one kernel are options of the C++ solver too, and run."""
     command = ["changes", "--device", "cpu", "--quick", "--cases", "box-cpml-256"]
     command += ["--precisions", "float64"]
     assert bench_fdtd.main([*command, "--output", str(tmp_path)]) == 0
     assert "Plain runs in place of each change" in capsys.readouterr().out
     labels = ["plain again", *(f"plain instead of {change}" for change in JOIN + SLABS)]
-    labels += TABLE + MIXED + [f"plain instead of {name}" for name in SHARED_PAIRS]
+    labels += TABLE + MIXED + ONE + [f"plain instead of {name}" for name in SHARED_PAIRS]
     rows = read(tmp_path / "pairs.csv")
     assert [row["change"] for row in rows] == [name for name in labels for _ in range(10)]
     assert {row["variant"] for row in rows} == {"plain", f"plain instead of {BLOCK}", *labels}
     for row in rows:
         assert (int(row["materials"]) > 0) == (row["variant"] in TABLE)
         assert row["mixed_precision"] == str(row["variant"] in MIXED)
+        assert row["one_kernel"] == str(row["variant"] in ONE)
     limits = {row["variant"]: row["limit"] for row in read(tmp_path / "correctness.csv")}
     assert limits.pop(MIXED[0]) == "2e-05"
     assert set(limits.values()) == {"identical"}

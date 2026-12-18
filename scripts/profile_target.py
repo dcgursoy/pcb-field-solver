@@ -8,8 +8,8 @@ whether the profiler can read the counters at all (gpu_check.py).
 
 The solver writes its own account of what it launched into FILE. profile_fdtd.py compares that with
 what the profiler saw. The account also has the bytes of its arrays, the number of pairs in its
-material table, whether it keeps ca and cb in single and whether its rows are padded, which need no
-GPU:
+material table, whether it keeps ca and cb in single, whether its rows are padded and whether one
+kernel updates h and E, which need no GPU:
 
     python scripts/profile_target.py via20 --device cpu --options '{"material_table": true}' \\
         --account FILE
@@ -33,7 +33,7 @@ def run_triad(points):
     make_triad(points).run(STEPS)
     account = {"points": points, "precision": SINGLE, "steps": STEPS}
     account |= {"materials": 0, "mixed_precision": False, "shared_memory": False}
-    account |= {"pad_rows": False}
+    account |= {"pad_rows": False, "one_kernel": False}
     return account | {"update_launches": [], "probe_launches": 0}
 
 
@@ -52,6 +52,7 @@ def run_solver(case, device, precision, options, quick):
         "mixed_precision": solver.mixed_precision(),
         "shared_memory": solver.shared_memory(),
         "pad_rows": solver.pad_rows(),
+        "one_kernel": solver.one_kernel(),
         "update_launches": [[launch.grid, launch.block] for launch in solver.launches()],
         "probe_launches": solver.probe_launches(),
     }

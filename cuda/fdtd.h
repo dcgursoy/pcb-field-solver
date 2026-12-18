@@ -101,6 +101,12 @@ struct CudaOptions {
     // ROW_MULTIPLE points in memory. The kernels are the same, and so are the results. Only the arrays
     // of the grid are padded, not those of psi, which the kernels index without the strides.
     bool pad_rows = false;
+    // Update h and then E of a point in one kernel, out of place: it reads the fields and the psi of E
+    // of one copy and writes another. Each thread computes again the six values of h before its point
+    // that its E needs. The kernel reads 18 in place of 24 values per point and takes twice the memory
+    // for E, h and the psi of E. Another kernel again, so the last bits may differ. Not with
+    // mixed_precision, shared_memory or slab.
+    bool one_kernel = false;
 };
 
 constexpr int ROW_MULTIPLE = 32;  // points: one warp, and 128 B in single
@@ -141,6 +147,8 @@ public:
     virtual bool shared_memory() const { return false; }
     // Whether the rows of its arrays are padded, see CudaOptions.
     virtual bool pad_rows() const = 0;
+    // Whether it updates h and E in one kernel, see CudaOptions.
+    virtual bool one_kernel() const = 0;
 };
 
 // The solver copies what it needs, so one problem can be used for several solvers. Real is float or
@@ -150,7 +158,7 @@ public:
 // fails. The CPU solver has those options of CudaOptions that change the arrays, not the launches.
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem, bool material_table,
-                                          bool mixed_precision, bool pad_rows);
+                                          bool mixed_precision, bool pad_rows, bool one_kernel);
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cuda_fdtd(const Problem<Real>& problem, const CudaOptions& options);
 

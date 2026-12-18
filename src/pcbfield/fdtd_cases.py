@@ -67,6 +67,15 @@ SHARED_OPTIONS = [
     {**SHARED_BLOCK, "shared_memory": True, "pad_rows": True},
 ]
 
+# h and E of a point in one kernel, out of place, alone and with options that it combines with. It
+# is another kernel and has the limits of the material table. It refuses slabs, so only joined
+# probes move its launches.
+ONE_KERNEL_OPTIONS = [
+    {"one_kernel": True},
+    {"one_kernel": True, "join_probes": True, "pad_rows": True},
+    {"one_kernel": True, "material_table": True},
+]
+
 
 def plane_wave_speed(make_solver, frequencies, cell=MM, eps_r=1.0):
     """Phase velocity of a plane wave that travels along x, in m/s.

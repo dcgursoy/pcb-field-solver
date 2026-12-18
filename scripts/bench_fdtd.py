@@ -1,4 +1,4 @@
-"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038, D-041 to D-045).
+"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038, D-041 to D-046).
 
 Usage: uv run --no-sync python scripts/bench_fdtd.py STAGE --device DEVICE --output DIRECTORY
            [--session NAME] [--cases NAME ...] [--precisions float32 float64] [--threads N ...]
@@ -104,13 +104,16 @@ T33_MIXED = 2e-5
 def t33_limit(options, precision, fused_multiply_adds):
     """How far a variant may be off after the first steps, "identical" if it may not be off at all.
 
-    Options that only move launches change no operation. The material table and shared memory need
-    other kernels. In these the compiler may fuse other multiplications and additions, if it fuses
-    any. Mixed precision rounds ca and cb to single in every build.
+    Options that only move launches or data change no operation. The material table, shared memory
+    and one kernel for h and E need other kernels. In these the compiler may fuse other
+    multiplications and additions, if it fuses any. Mixed precision rounds ca and cb to single in
+    every build.
     """
     if options.get("mixed_precision"):
         return T33_MIXED
-    other_kernel = options.get("material_table") or options.get("shared_memory")
+    other_kernel = any(
+        options.get(name) for name in ("material_table", "shared_memory", "one_kernel")
+    )
     if other_kernel and fused_multiply_adds:
         return T33_LIMIT[precision]
     return "identical"
@@ -272,6 +275,7 @@ CHANGES = (
     Change({"mixed_precision": True}, ("via80", "via20", "box-cpml-256"), (DOUBLE,)),
     # Where the rows are not a multiple of 32 points already. On box-cpml-256 it changes nothing.
     Change({"pad_rows": True}, ("via80", "via20", "rows-255", "rows-257")),
+    Change({"one_kernel": True}, ("via80", "via20", "box-cpml-256")),
     Change(
         {**fdtd_cases.SHARED_BLOCK, "shared_memory": True},
         ("via80", "via20", "box-cpml-256"),
@@ -314,9 +318,9 @@ RUN += ["attempt", "fused_multiply_adds", "x86_64_v3", "case", "points", "precis
 TIMED = [*RUN, "variant", "steps", "round", "order", "seconds"]
 # What the solver says about itself: the pairs in its material table (0 without one), whether it has
 # ca and cb in single and the fields in double, whether it uses shared memory, whether its rows are
-# padded, the launches of each update kernel per step, the planes and the block of the first one,
-# and the launches for the probes during the whole run.
-TIMED += ["materials", "mixed_precision", "shared_memory", "pad_rows"]
+# padded, whether one kernel updates h and E, the launches of each update kernel per step, the
+# planes and the block of the first one, and the launches for the probes during the whole run.
+TIMED += ["materials", "mixed_precision", "shared_memory", "pad_rows", "one_kernel"]
 TIMED += ["update_launches", "planes", "block", "probe_launches"]
 TIMED += [f"{name}_{when}" for when in ("before", "after") for name in STATE]
 COLUMNS = {
@@ -535,6 +539,7 @@ def variant_columns(solver):
         return {}
     columns = {"materials": solver.materials(), "mixed_precision": solver.mixed_precision()}
     columns |= {"shared_memory": solver.shared_memory(), "pad_rows": solver.pad_rows()}
+    columns |= {"one_kernel": solver.one_kernel()}
     launches = solver.launches()
     if not launches:  # not on the GPU
         return columns

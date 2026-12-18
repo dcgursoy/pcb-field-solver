@@ -12,6 +12,7 @@ from pcbfield.fdtd_cases import (
     BOUNDARIES,
     LAUNCH_OPTIONS,
     MIXED_OPTIONS,
+    ONE_KERNEL_OPTIONS,
     SHARED_OPTIONS,
     TABLE_OPTIONS,
 )
@@ -107,6 +108,7 @@ def assert_launched_as_asked(solver, options, model, steps):
     assert solver.mixed_precision() == options.get("mixed_precision", False), options
     assert solver.shared_memory() == options.get("shared_memory", False), options
     assert solver.pad_rows() == options.get("pad_rows", False), options
+    assert solver.one_kernel() == options.get("one_kernel", False), options
 
 
 def test_launches_of_one_step(cuda_module):
@@ -402,6 +404,66 @@ def test_shared_memory_needs_its_block(cuda_module):
     assert not CompiledFdtd(model, "cpu").shared_memory()
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("boundaries", ["cpml", "mixed"])
+def test_one_kernel_gives_identical_results_on_the_cpu(cuda_module, boundaries, dtype):
+    """The C++ solver runs the update of the kernel for h and E (fdtd_update.h).
+
+    It fuses no operations, so its numbers have to be those of the plain update, all of them. With
+    "cpml" the layers lie on all faces, so every array of psi has its second copy. The first run has
+    an odd number of steps, so the second starts from the other copy.
+    """
+    model = fdtd_cases.busy_model_with_more_probes(BOUNDARIES[boundaries])
+    problem = CompiledProblem(model, dtype)
+    for options in ({}, {"material_table": True}):
+        plain, one = (
+            CompiledFdtd(model, "cpu", dtype, problem=problem, one_kernel=use, **options)
+            for use in (False, True)
+        )
+        assert one.one_kernel() and not plain.one_kernel()
+        for solver in (plain, one):
+            run_from_noise(solver, model, (41, 59))
+        assert_identical(one, plain, str(options))
+
+
+@pytest.mark.cuda
+@pytest.mark.parametrize("steps", SHORT_AND_FULL)
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("boundaries", BOUNDARIES)
+def test_one_kernel_on_the_gpu(gpu, boundaries, dtype, steps):
+    """T30a, alone and with the table. Moving launches or data changes nothing (T30b)."""
+    model = fdtd_cases.busy_model_with_more_probes(BOUNDARIES[boundaries])
+    problem = CompiledProblem(model, dtype)
+    reference = run_from_noise(NumpyFdtd(model, dtype), model, steps)
+    alone, moved, with_table = (
+        run_from_noise(CompiledFdtd(model, "cuda", dtype, problem=problem, **options), model, steps)
+        for options in ONE_KERNEL_OPTIONS
+    )
+    for solver, options in zip((alone, moved, with_table), ONE_KERNEL_OPTIONS, strict=True):
+        assert_launched_as_asked(solver, options, model, steps)
+    for solver in (alone, with_table):
+        assert_close(solver, reference, LATE_TOLERANCE[dtype])
+    assert_identical(moved, alone)
+
+
+@pytest.mark.parametrize("solver", ["cpu", "cuda"])
+def test_one_kernel_with_mixed_precision_is_refused(cuda_module, solver):
+    """There is no such kernel. A solver that ignored an option would run under a wrong name."""
+    model = fdtd_cases.busy_model()
+    with pytest.raises(ValueError, match="one_kernel and mixed_precision exclude each other"):
+        CompiledFdtd(model, solver, np.float64, one_kernel=True, mixed_precision=True)
+
+
+def test_one_kernel_refuses_what_it_replaces(cuda_module):
+    """The kernel for h in shared memory is a kernel for h, and slabs are made for two kernels."""
+    model = fdtd_cases.busy_model()
+    with pytest.raises(ValueError, match="one_kernel and shared_memory exclude each other"):
+        CompiledFdtd(model, "cuda", one_kernel=True, shared_memory=True, **fdtd_cases.SHARED_BLOCK)
+    for slab in (1, 4, 1000):
+        with pytest.raises(ValueError, match="one_kernel takes no slabs"):
+            CompiledFdtd(model, "cuda", one_kernel=True, slab=slab)
+
+
 def test_solver_without_its_material_table_is_refused(cuda_module):
     """Python makes the table first. C++ code that forgets it would read from a null pointer."""
     problem = CompiledProblem(fdtd_cases.busy_model(), np.float32)
@@ -462,9 +524,9 @@ def test_every_feature_of_the_busy_model_matters():
         assert np.abs(final_field(change) - original).max() > 1e-3 * np.abs(original).max()
 
 
-@pytest.mark.parametrize("pad_rows", [False, True])
+@pytest.mark.parametrize("options", [{}, {"pad_rows": True}, {"one_kernel": True}])
 @pytest.mark.parametrize("shape", [(2, 2, 2), (3, 34, 5), (33, 5, 66)])
-def test_grid_sizes_around_the_block_size(device, shape, pad_rows):
+def test_grid_sizes_around_the_block_size(device, shape, options):
     """The kernels work on blocks of 32 x 4 points, which rarely fit the grid exactly.
 
     Padded, the rows of 2, 5 and 66 points take 32, 32 and 96.
@@ -473,7 +535,7 @@ def test_grid_sizes_around_the_block_size(device, shape, pad_rows):
 
     model = FdtdModel(*(np.arange(n) * 1e-3 for n in shape), boundaries="pmc")
     reference = NumpyFdtd(model)
-    solver = CompiledFdtd(model, device, np.float64, pad_rows=pad_rows)
+    solver = CompiledFdtd(model, device, np.float64, **options)
     for s in (reference, solver):
         fdtd_cases.start_from_noise(s, model)
         s.run(20)
@@ -542,6 +604,8 @@ def test_problem_of_another_model_or_precision_is_refused(cuda_module):
         (np.float32, ("pad_rows",)),
         (np.float64, ("pad_rows", "material_table")),
         (np.float64, ("pad_rows", "mixed_precision")),
+        (np.float32, ("one_kernel",)),
+        (np.float64, ("one_kernel", "material_table", "pad_rows")),
     ],
 )
 def test_counted_bytes(device, dtype, options):
@@ -557,12 +621,13 @@ def test_counted_bytes(device, dtype, options):
         ca_and_cb = 3 * values + solver.materials() * 2 * real
     if "mixed_precision" in options:
         ca_and_cb = 6 * values * 4
+    copies = 2 if "one_kernel" in options else 1  # of E and h, and of the psi of E
     expected = {
-        "fields": 6 * values * real,
+        "fields": copies * 6 * values * real,
         # besides them, three factors at every grid line and between the lines
         "coefficients": ca_and_cb + 3 * sum(2 * n - 1 for n in model.shape) * real,
         # per axis, two components of E and two of h have a derivative along it. Never padded.
-        "psi": 4 * 2 * 5 * (ny * nz + nx * nz) * real,
+        "psi": (2 * copies + 2) * 2 * 5 * (ny * nz + nx * nz) * real,
         "sources": (5 + 1) * (4 + real),  # an index of 4 bytes and a weight per point
         "probes": 7 * 5 * 4,
         "records": 0,

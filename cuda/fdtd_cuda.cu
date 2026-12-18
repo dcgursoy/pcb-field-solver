@@ -1,6 +1,7 @@
 // FDTD on the GPU: one kernel per field update, one thread per grid point. CudaOptions choose how the
-// work is split into launches and blocks, where the kernel for E finds ca and cb, and where the kernel
-// for h finds E. The defaults are the plain version.
+// work is split into launches and blocks, where the kernel for E finds ca and cb, where the kernel for
+// h finds E, how the arrays are laid out, and whether one kernel updates both. The defaults are the
+// plain version.
 #include <algorithm>
 #include <stdexcept>
 
@@ -159,6 +160,30 @@ __global__ void update_e_mixed_kernel(View<Real> v, SingleCoefficients coefficie
     }
 }
 
+// Takes the place of update_h_kernel and update_e_kernel with the option one_kernel. It reads the
+// fields of `old` and writes those of `out`, so its threads never wait for each other.
+template <typename Real>
+__global__ void update_h_and_e_kernel(View<Real> old, View<Real> out, int first) {
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    const int j = blockIdx.y * blockDim.y + threadIdx.y;
+    const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
+    if (i < old.size[0] && j < old.size[1] && k < old.size[2]) {
+        update_h_and_e(old, out, i, j, k);
+    }
+}
+
+// The same with ca and cb from the material table.
+template <typename Real>
+__global__ void update_h_and_e_table_kernel(View<Real> old, View<Real> out, MaterialView<Real> table,
+                                            int first) {
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    const int j = blockIdx.y * blockDim.y + threadIdx.y;
+    const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
+    if (i < old.size[0] && j < old.size[1] && k < old.size[2]) {
+        update_h_and_e(old, out, table, i, j, k);
+    }
+}
+
 template <typename Real>
 __global__ void add_source_kernel(Real* e, const int* index, const Real* weights, int count,
                                   Real amplitude) {
@@ -289,6 +314,7 @@ public:
     bool mixed_precision() const override { return storage_.mixed_precision(); }
     bool shared_memory() const override { return shared_memory_; }
     bool pad_rows() const override { return storage_.pad_rows(); }
+    bool one_kernel() const override { return storage_.one_kernel(); }
 
 private:
     struct DeviceSource {
@@ -316,6 +342,10 @@ private:
     };
 
     void update_fields() {
+        if (storage_.one_kernel()) {
+            update_in_one_kernel();
+            return;
+        }
         const View<Real> v = storage_.view();
         for (const Launch& launch : launches_) {
             const dim3 grid = to_dim3(launch.grid);
@@ -335,6 +365,22 @@ private:
             }
             check(cudaGetLastError(), "launching the kernel for E");
         }
+    }
+
+    void update_in_one_kernel() {
+        const View<Real> old = storage_.view();
+        const View<Real> out = storage_.next();
+        for (const Launch& launch : launches_) {  // one, since slabs are refused
+            const dim3 grid = to_dim3(launch.grid);
+            const dim3 block = to_dim3(launch.block);
+            if (storage_.materials() > 0) {
+                update_h_and_e_table_kernel<<<grid, block>>>(old, out, storage_.table(), launch.first);
+            } else {
+                update_h_and_e_kernel<<<grid, block>>>(old, out, launch.first);
+            }
+            check(cudaGetLastError(), "launching the kernel for h and E");
+        }
+        storage_.swap();  // for the sources, the probes and the next step
     }
 
     void apply_sources() {
@@ -420,6 +466,15 @@ std::vector<Launch> make_launches(const std::array<int, 3>& size, const CudaOpti
     }
     if (options.slab < 0) {
         throw std::invalid_argument("slab must not be negative");
+    }
+    if (options.one_kernel && options.shared_memory) {
+        throw std::invalid_argument(
+            "one_kernel and shared_memory exclude each other: both replace the kernel for h");
+    }
+    if (options.one_kernel && options.slab > 0) {
+        throw std::invalid_argument(
+            "one_kernel takes no slabs: there is no second kernel that could find its inputs in the "
+            "cache");
     }
     // One slab after the other, in the direction of x. The new h of a point needs the old E there and
     // at the next points, the new E needs the new h there and at the points before. So in this order,

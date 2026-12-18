@@ -70,8 +70,9 @@ SECTIONS = {
 RATIO_LIMIT = 0.05  # read over written bytes of the triad, which has to be 2
 COUNTED_OVER_KNOWN = (0.95, 1.15)
 
-UPDATES = "update_(h|h_shared|e|e_table|e_mixed)_kernel"
-UPDATES_AND_PROBES = "(update_(h|h_shared|e|e_table|e_mixed)|record|record_joined)_kernel"
+KERNELS = "h|h_shared|h_and_e|h_and_e_table|e|e_table|e_mixed"
+UPDATES = f"update_({KERNELS})_kernel"
+UPDATES_AND_PROBES = f"(update_({KERNELS})|record|record_joined)_kernel"
 
 
 @dataclass(frozen=True)
@@ -124,10 +125,14 @@ def launches_of_a_step(module, shape, points_of_probes, options):
         kernel_for_e = "update_e_table_kernel"
     if options.get("mixed_precision"):
         kernel_for_e = "update_e_mixed_kernel"
+    kernels = [kernel_for_h, kernel_for_e]
+    if options.get("one_kernel"):
+        table = "_table" if options.get("material_table") else ""
+        kernels = [f"update_h_and_e{table}_kernel"]
     launches = []
     for launch in module.make_launches(shape, cuda_options):
         grid, block = tuple(launch.grid), tuple(launch.block)
-        launches += [(kernel_for_h, grid, block), (kernel_for_e, grid, block)]
+        launches += [(kernel, grid, block) for kernel in kernels]
     if options.get("join_probes") and points_of_probes:
         launches.append(("record_joined_kernel", *in_blocks(sum(points_of_probes), 128)))
     else:
@@ -154,12 +159,15 @@ def why_solver_differs(account, where, asked, options):
     if updates != asked_updates:
         reasons.append(f"the solver updated the fields with other launches: {updates}")
     kernels = {kernel for kernel, *_ in asked}
-    if (account["materials"] > 0) != ("update_e_table_kernel" in kernels):
+    tables = {"update_e_table_kernel", "update_h_and_e_table_kernel"}
+    if (account["materials"] > 0) != bool(tables & kernels):
         reasons.append(f"the solver has a material table of {account['materials']} pairs")
     if account["mixed_precision"] != ("update_e_mixed_kernel" in kernels):
         reasons.append(f"the solver has mixed_precision={account['mixed_precision']}")
     if account["shared_memory"] != ("update_h_shared_kernel" in kernels):
         reasons.append(f"the solver has shared_memory={account['shared_memory']}")
+    if account["one_kernel"] != any(kernel.startswith("update_h_and_e") for kernel in kernels):
+        reasons.append(f"the solver has one_kernel={account['one_kernel']}")
     if account["pad_rows"] != options.get("pad_rows", False):
         reasons.append(f"the solver has pad_rows={account['pad_rows']}")
     probes = account["steps"] * sum(kernel.startswith("record") for kernel, *_ in asked)

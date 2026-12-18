@@ -31,8 +31,9 @@ def test_cpu_solver_is_identical_to_numpy(phase5_identical, tmp_path):
     with (tmp_path / "identical.csv").open() as file:
         rows = list(csv.DictReader(file))
     cases = {(row["boundaries"], row["precision"], row["variant"]) for row in rows}
-    assert len(rows) == len(cases) == 4 * 2 * 3
-    assert {row["variant"] for row in rows} == {"plain", "material_table=True", "pad_rows=True"}
+    assert len(rows) == len(cases) == 4 * 2 * 4
+    variants = {"plain", "material_table=True", "pad_rows=True", "one_kernel=True"}
+    assert {row["variant"] for row in rows} == variants
     for row in rows:
         assert (row["steps"], row["identical"]) == ("100", "True")
         assert float(row["field_difference"]) == float(row["probe_difference"]) == 0
@@ -70,7 +71,7 @@ def test_all_cases_of_t31_are_run_and_compared(phase5_identical, cuda_module, mo
     assert phase5_identical.main(["cuda", "--steps", "2", "1"]) == 0
 
     variants = 1 + len(fdtd_cases.LAUNCH_OPTIONS) + len(fdtd_cases.TABLE_OPTIONS)
-    variants += len(fdtd_cases.SHARED_OPTIONS)
+    variants += len(fdtd_cases.SHARED_OPTIONS) + len(fdtd_cases.ONE_KERNEL_OPTIONS)
     assert len(solvers) == len({solver.case for solver in solvers}) == 4 * 2 * variants
     for solver in solvers:
         assert solver.device == "cuda"
