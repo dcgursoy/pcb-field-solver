@@ -33,19 +33,22 @@ BLOCKS = ["block_z=64 block_y=4", "block_z=128 block_y=1", "block_z=1 block_y=12
 SLABS = ["slab=1", "slab=2", "slab=4", "slab=16"]
 TABLE = ["material_table=True"]
 MIXED = ["mixed_precision=True"]
+PAD = ["pad_rows=True"]
 # Compared with the plain kernels on blocks of the same shape, after the others.
 BLOCK = "block_z=32 block_y=8"
 SHARED = f"{BLOCK} shared_memory=True"
 SHARED_PAIRS = [f"{BLOCK} again", SHARED]
 CHANGES = {
-    ("via80", "float32"): JOIN + TABLE,
-    ("via80", "float64"): JOIN + TABLE + MIXED,
-    ("via20", "float32"): JOIN + BLOCKS + SLABS + TABLE,
-    ("via20", "float64"): JOIN + SLABS + TABLE + MIXED,
+    ("via80", "float32"): JOIN + TABLE + PAD,
+    ("via80", "float64"): JOIN + TABLE + MIXED + PAD,
+    ("via20", "float32"): JOIN + BLOCKS + SLABS + TABLE + PAD,
+    ("via20", "float64"): JOIN + SLABS + TABLE + MIXED + PAD,
     ("box-cpml-256", "float32"): JOIN + BLOCKS + SLABS + TABLE,
     ("box-cpml-256", "float64"): JOIN + SLABS + TABLE + MIXED,
     ("box-cpml-192", "float32"): SLABS,
     ("box-cpml-192", "float64"): SLABS,
+    ("rows-255", "float32"): PAD,
+    ("rows-257", "float32"): PAD,
 }
 
 
@@ -147,6 +150,9 @@ class StandIn:
             def shared_memory(self):
                 return self.options.get("shared_memory", False)
 
+            def pad_rows(self):
+                return self.options.get("pad_rows", False)
+
             def device_bytes(self):
                 return {"fields": 600, "coefficients": 300, "psi": 60, "sources": 0} | {
                     "probes": 40,
@@ -218,7 +224,7 @@ def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
     groups = []  # which changes are compared with which plain solver
     for (case, precision), changes in CHANGES.items():
         groups.append((case, precision, "plain", changes))
-        if case != "box-cpml-192":
+        if case in ("via80", "via20", "box-cpml-256"):
             groups.append((case, precision, BLOCK, SHARED_PAIRS[1:]))
     for case, precision, base, changes in groups:
         steps = {"float32": 500, "float64": 250}[precision]  # 1 s of plain
@@ -258,6 +264,7 @@ def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
                 assert int(row["materials"]) == (5 if solver.label == TABLE[0] else 0)
                 assert row["mixed_precision"] == str(solver.label == MIXED[0])
                 assert row["shared_memory"] == str(solver.label == SHARED)
+                assert row["pad_rows"] == str(solver.label == PAD[0])
                 # The state of the GPU right before and right after this run, not of another one.
                 assert float(row["sm_mhz_after"]) - float(row["sm_mhz_before"]) == pytest.approx(
                     1.1 * float(row["seconds"])
@@ -294,7 +301,7 @@ def test_wrong_variant_is_not_timed(
     assert bench_fdtd.main([*command, "--precisions", "float32"]) == 1
     results = {row["variant"]: row["result"] for row in read(tmp_path / "correctness.csv")}
     assert results.pop("join_probes=True") == "FAIL"
-    assert list(results) == ["plain again", *BLOCKS, *SLABS, *TABLE, *SHARED_PAIRS]
+    assert list(results) == ["plain again", *BLOCKS, *SLABS, *TABLE, *PAD, *SHARED_PAIRS]
     assert set(results.values()) == {"pass"}
     timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
     assert timed == {row["change"] for row in read(tmp_path / "verdicts.csv")} == set(results)
@@ -356,7 +363,8 @@ def test_limit_of_t33_for_mixed_precision(
         assert limits.pop(variant) == ("5e-14" if fused else "identical")
     assert set(limits.values()) == {"identical"}
     timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
-    assert timed == {"plain again", *JOIN, *TABLE, *SHARED_PAIRS, *(MIXED if passes else [])}
+    expected = {"plain again", *JOIN, *TABLE, *PAD, *SHARED_PAIRS}
+    assert timed == expected | set(MIXED if passes else [])
 
 
 def test_nothing_is_compared_with_a_plain_solver_that_does_not_repeat(

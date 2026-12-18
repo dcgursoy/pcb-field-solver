@@ -31,8 +31,8 @@ def test_cpu_solver_is_identical_to_numpy(phase5_identical, tmp_path):
     with (tmp_path / "identical.csv").open() as file:
         rows = list(csv.DictReader(file))
     cases = {(row["boundaries"], row["precision"], row["variant"]) for row in rows}
-    assert len(rows) == len(cases) == 4 * 2 * 2
-    assert {row["variant"] for row in rows} == {"plain", "material_table=True"}
+    assert len(rows) == len(cases) == 4 * 2 * 3
+    assert {row["variant"] for row in rows} == {"plain", "material_table=True", "pad_rows=True"}
     for row in rows:
         assert (row["steps"], row["identical"]) == ("100", "True")
         assert float(row["field_difference"]) == float(row["probe_difference"]) == 0

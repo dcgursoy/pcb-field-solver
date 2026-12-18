@@ -14,10 +14,16 @@ using HostArray = std::vector<T>;
 template <typename Real>
 class CpuFdtd : public Fdtd<Real> {
 public:
-    CpuFdtd(const Problem<Real>& problem, bool material_table, bool mixed_precision)
-        : storage_(problem, material_table, mixed_precision),
-          sources_(problem.sources),
-          probes_(problem.probes) {}
+    CpuFdtd(const Problem<Real>& problem, const CudaOptions& options)
+        : storage_(problem, options), sources_(problem.sources), probes_(problem.probes) {
+        // The points of sources and probes, in the arrays of the storage.
+        for (PointSource<Real>& source : sources_) {
+            source.index = storage_.indices(source.index);
+        }
+        for (Probe& probe : probes_) {
+            probe.index = storage_.indices(probe.index);
+        }
+    }
 
     void run(int steps) override {
         samples_.assign(probes_.size(), {});
@@ -45,11 +51,12 @@ public:
 
     std::vector<Real> field(int field) const override {
         const Real* values = storage_.field(field);
-        return std::vector<Real>(values, values + storage_.points());
+        return storage_.unpadded(std::vector<Real>(values, values + storage_.values()));
     }
 
     void set_field(int field, const std::vector<Real>& values) override {
-        std::copy(values.begin(), values.end(), storage_.field(field));
+        const std::vector<Real> padded = storage_.padded(values);
+        std::copy(padded.begin(), padded.end(), storage_.field(field));
     }
 
     std::vector<Real> samples(int probe) const override { return samples_.at(probe); }
@@ -70,6 +77,7 @@ public:
 
     std::size_t materials() const override { return storage_.materials(); }
     bool mixed_precision() const override { return storage_.mixed_precision(); }
+    bool pad_rows() const override { return storage_.pad_rows(); }
 
 private:
     template <typename Update>
@@ -116,10 +124,14 @@ private:
 
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem, bool material_table,
-                                          bool mixed_precision) {
-    return std::make_unique<CpuFdtd<Real>>(problem, material_table, mixed_precision);
+                                          bool mixed_precision, bool pad_rows) {
+    CudaOptions options;  // the storage reads only those that change the arrays
+    options.material_table = material_table;
+    options.mixed_precision = mixed_precision;
+    options.pad_rows = pad_rows;
+    return std::make_unique<CpuFdtd<Real>>(problem, options);
 }
-template std::unique_ptr<Fdtd<float>> make_cpu_fdtd(const Problem<float>&, bool, bool);
-template std::unique_ptr<Fdtd<double>> make_cpu_fdtd(const Problem<double>&, bool, bool);
+template std::unique_ptr<Fdtd<float>> make_cpu_fdtd(const Problem<float>&, bool, bool, bool);
+template std::unique_ptr<Fdtd<double>> make_cpu_fdtd(const Problem<double>&, bool, bool, bool);
 
 }  // namespace pcbfield

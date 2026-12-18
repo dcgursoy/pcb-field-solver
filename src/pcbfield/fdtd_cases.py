@@ -20,8 +20,9 @@ BOUNDARIES = {
     "mixed": (("cpml", "pmc"), ("pec", "cpml"), ("pmc", "pec")),
 }
 
-# Options of the CUDA solver that do not change the results (T30b, T31). The grid of busy_model
-# has 22 planes along x, so the last slab of 3, 4 or 16 is cut short, and slabs end inside layers.
+# Options of the CUDA solver that do not change the results (T30b, T31): they only move launches or
+# data. The grid of busy_model has 22 planes along x, so the last slab of 3, 4 or 16 is cut short,
+# and slabs end inside layers. Its rows of 20 points along z become rows of 32 with pad_rows.
 LAUNCH_OPTIONS = [
     {"block_z": 64, "block_y": 4},
     {"block_z": 128, "block_y": 1},
@@ -34,14 +35,17 @@ LAUNCH_OPTIONS = [
     {"slab": 3, "block_z": 1, "block_y": 128},
     {"join_probes": True},
     {"join_probes": True, "slab": 4},
+    {"pad_rows": True},
+    {"pad_rows": True, "join_probes": True, "slab": 4},
 ]
 
-# The material table, alone and with options that move launches. On the GPU it needs another kernel
-# for E, which rounds differently from the plain one if operations are fused. So it is held to the
-# limits of T30a, and has to be identical only without fused operations (T31).
+# The material table, alone and with options that move launches or data. On the GPU it needs another
+# kernel for E, which rounds differently from the plain one if operations are fused. So it is held
+# to the limits of T30a, and has to be identical only without fused operations (T31).
 TABLE_OPTIONS = [
     {"material_table": True},
     {"material_table": True, "join_probes": True, "slab": 4},
+    {"material_table": True, "pad_rows": True},
 ]
 
 # Mixed precision, for solvers in double only. It rounds ca and cb to single, so it is compared with
@@ -49,16 +53,18 @@ TABLE_OPTIONS = [
 MIXED_OPTIONS = [
     {"mixed_precision": True},
     {"mixed_precision": True, "join_probes": True, "slab": 4},
+    {"mixed_precision": True, "pad_rows": True},
 ]
 
-# The kernel for h that uses shared memory, alone and with options that move launches. It has the
-# same limits as the material table. It is written for blocks of this shape only. busy_model has 20
-# points along z and so a single block there, which the grid cuts off. For blocks with a neighbor
-# along z there is a test of its own in test_fdtd_compiled.py.
+# The kernel for h that uses shared memory, alone and with options that move launches or data. It
+# has the same limits as the material table. It is written for blocks of this shape only. busy_model
+# has 20 points along z and so a single block there, which the grid cuts off. For blocks with a
+# neighbor along z there is a test of its own in test_fdtd_compiled.py.
 SHARED_BLOCK = {"block_z": 32, "block_y": 8}
 SHARED_OPTIONS = [
     {**SHARED_BLOCK, "shared_memory": True},
     {**SHARED_BLOCK, "shared_memory": True, "join_probes": True, "slab": 4},
+    {**SHARED_BLOCK, "shared_memory": True, "pad_rows": True},
 ]
 
 

@@ -4,6 +4,8 @@
 //
 // Components and axes are numbered x = 0, y = 1, z = 2. Grid point (i, j, k) is entry
 // (i * ny + j) * nz + k of every field array, so neighbors along z are next to each other in memory.
+// That is the layout of a Problem and of what a solver hands back. With the option pad_rows, the
+// solver itself keeps rows that are longer than nz.
 #pragma once
 
 #include <array>
@@ -95,7 +97,13 @@ struct CudaOptions {
     // 32 x 8 points, and to be compared with the plain version on such blocks. Again another kernel, so
     // the last bits may differ. No other option changes what it does.
     bool shared_memory = false;
+    // Leave room at the end of each row along z, so that every row starts on a multiple of
+    // ROW_MULTIPLE points in memory. The kernels are the same, and so are the results. Only the arrays
+    // of the grid are padded, not those of psi, which the kernels index without the strides.
+    bool pad_rows = false;
 };
+
+constexpr int ROW_MULTIPLE = 32;  // points: one warp, and 128 B in single
 
 // One launch of the kernel for h and then of the one for E, on some planes along x.
 struct Launch {
@@ -131,16 +139,18 @@ public:
     virtual bool mixed_precision() const = 0;
     // Whether the solver uses shared memory to update h. The CPU has none.
     virtual bool shared_memory() const { return false; }
+    // Whether the rows of its arrays are padded, see CudaOptions.
+    virtual bool pad_rows() const = 0;
 };
 
 // The solver copies what it needs, so one problem can be used for several solvers. Real is float or
 // double. Both throw std::invalid_argument if the material table is asked for and the problem has none,
 // and if mixed precision is asked for together with the table or for a problem in single. The CUDA
 // version also throws it if an option has an impossible value, and std::runtime_error if a CUDA call
-// fails.
+// fails. The CPU solver has those options of CudaOptions that change the arrays, not the launches.
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem, bool material_table,
-                                          bool mixed_precision);
+                                          bool mixed_precision, bool pad_rows);
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cuda_fdtd(const Problem<Real>& problem, const CudaOptions& options);
 

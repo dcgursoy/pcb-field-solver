@@ -3185,3 +3185,64 @@ the plain one under the name of the new one would pass. `profile_fdtd.py` would 
 the kernels that `ncu` saw with those that were asked for.
 
 **Open:** whether it is faster, and T30a, T31 and T33 on a GPU. That is for the second session on Colab.
+
+### D-045: rows padded to a multiple of 32 points, an option of the CUDA and the C++ solver (2026-12-18)
+
+`pad_rows=True` leaves room at the end of each row along z, so that every row of the arrays of the grid starts on a
+multiple of 32 points in memory: 128 B in single, 256 B in double. It was written after the first session, as V-015
+decided: rows of 256 points were 1.158 and 1.230 times as fast per point as rows of 255 and 257, more than the 5 % of
+D-036. The plain layout stays the default and the baseline. The choices that D-036 left open:
+
+- **What is padded:** every array with one value per grid point. These are the six fields, ca and cb, their copies in
+  single for mixed precision, and the bytes of the material table. The values at the end of a row are 0, and no kernel
+  reads them: a thread only updates points of the grid, and the last point of a row has no next point along z
+  (`derivative_of_e` returns 0 there).
+- **psi is not padded.** The kernels find a psi value from the coordinates of its point (`to_derivative` in
+  `fdtd_update.h`), not from the strides. Padding psi would have meant changing the plain kernels.
+- **The kernels are the same.** All they see of the padding is the distance between rows in `View::stride`. Compiled
+  before and after this change, every kernel has the same PTX and the same machine code byte for byte, in single and
+  double, with and without fused multiply-adds (trial, not kept in the repo).
+- **Outside the solver nothing changes.** A `Problem` and Python keep rows of nz points. The solver moves the points of
+  sources and probes into its rows when it is made, and `field()` and `set_field()` take the padding away and put it
+  back. So a padded solver is compared with the plain one directly.
+- **The C++ solver takes the option too,** although it has nothing to gain from it. It keeps the same arrays as the GPU,
+  so CI checks that every array and every point of a source or probe is found in the longer rows: the results are
+  identical to those without padding, with the arrays, with the material table and with mixed precision. The first
+  version of the storage read the length of a row before it had set it. It passed the tests in the normal build by
+  chance and crashed in the emulation below, before it was committed.
+- **Every other option combines with it.** The tests on the GPU take it alone, with joined probes and slabs, with the
+  material table, with mixed precision and with the kernel for h in shared memory.
+- **The limits:** padding only moves data, so T30b, T31 and T33 ask for identical results, in every build.
+- **`bench_fdtd.py` compares it** on `via80`, `via20`, `rows-255` and `rows-257`. Not on `box-cpml-256`, whose rows of
+  256 points are aligned already: there the padded solver has the arrays of the plain one (0 extra bytes, below). The
+  stage `changes` now also takes the two cases of rows, and has 73 pairs, 8 of them new (counted, with the noise
+  bands). Its time limit is left to the list of the second session. A column of every timed run says whether the
+  solver padded its rows. `profile_fdtd.py` collects its bytes on `via20`. It launches the plain kernels, so the
+  profile cannot tell it from plain by their names. The solver's own account has to say that it padded.
+
+**Counted:** the extra bytes, with `profile_target.py CASE --device cpu --options '{"pad_rows": true}' --account FILE`,
+in the same way as in D-042. Fields, ca and cb and the small tables of the axes, per point; psi does not change.
+
+| Case | Rows | Padded | Single, plain | Single, padded | Double, plain | Double, padded | Extra, single |
+|---|---|---|---|---|---|---|---|
+| `via80` | 389 | 416 | 48.0 B | 51.3 B | 96.0 B | 102.7 B | 2.3 MiB, 6.9 % |
+| `via20` | 425 | 448 | 48.0 B | 50.6 B | 96.0 B | 101.2 B | 7.5 MiB, 5.4 % |
+| `rows-255` | 255 | 256 | 48.0 B | 48.2 B | | | 0.8 MiB, 0.4 % |
+| `rows-257` | 257 | 288 | 48.0 B | 53.8 B | | | 23.3 MiB, 12.1 % |
+| `box-cpml-256` | 256 | 256 | 48.0 B | 48.0 B | 96.0 B | 96.0 B | 0 |
+
+The extra bytes in double are twice those in single. With psi counted too, `via80` and `via20` take 5.9 % and 4.9 %
+more memory. The padding costs memory but no reads: a thread beyond the end of a row loads nothing.
+
+**Checked so far, without a GPU** (trials, not kept in the repo). The CUDA code was compiled for the CPU again, as in
+D-042, with the threads of a block in reversed order:
+- The GPU tests of 200 steps passed, also under the address sanitizer with a check of every array index, and so did the
+  CPU tests there. T31 passed in all its cases with padding.
+- The tests of 1000 steps passed.
+- Mutations were caught by the tests: points of sources or probes left where they were (in either solver), `field()`
+  or `set_field()` without the padding, ca and cb, their copies in single or the bytes of the table not padded,
+  strides that ignore it, rows one point longer in place of a multiple of 32, a solver that says it pads when it does
+  not or the reverse, the option missing from the C++ solver, from T31 on the CPU, from `bench_fdtd.py` and from its
+  column, and an account that `profile_fdtd.py` does not compare. 22 mutations in all.
+
+**Open:** whether it is faster, and T30b, T31 and T33 on a GPU. That is for the second session on Colab.

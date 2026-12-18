@@ -200,14 +200,20 @@ public:
     CudaFdtd(const Problem<Real>& problem, const CudaOptions& options)
         : launches_(make_launches(problem.size, options)),
           shared_memory_(options.shared_memory),
-          storage_(problem, options.material_table, options.mixed_precision) {
-        for (const PointSource<Real>& s : problem.sources) {
+          storage_(problem, options) {
+        // The points of sources and probes, in the arrays of the storage.
+        for (PointSource<Real> s : problem.sources) {
+            s.index = storage_.indices(s.index);
             sources_.push_back(std::make_unique<DeviceSource>(s));
         }
-        if (options.join_probes && !problem.probes.empty()) {
-            joined_ = std::make_unique<JoinedProbes>(join(problem.probes));
+        std::vector<Probe> probes = problem.probes;
+        for (Probe& p : probes) {
+            p.index = storage_.indices(p.index);
+        }
+        if (options.join_probes && !probes.empty()) {
+            joined_ = std::make_unique<JoinedProbes>(join(probes));
         } else {
-            for (const Probe& p : problem.probes) {
+            for (const Probe& p : probes) {
                 probes_.push_back(std::make_unique<DeviceProbe>(p));
             }
         }
@@ -239,11 +245,12 @@ public:
     }
 
     std::vector<Real> field(int field) const override {
-        return download(storage_.field(field), storage_.points());
+        return storage_.unpadded(download(storage_.field(field), storage_.values()));
     }
 
     void set_field(int field, const std::vector<Real>& values) override {
-        check(cudaMemcpy(storage_.field(field), values.data(), values.size() * sizeof(Real),
+        const std::vector<Real> padded = storage_.padded(values);
+        check(cudaMemcpy(storage_.field(field), padded.data(), padded.size() * sizeof(Real),
                          cudaMemcpyHostToDevice),
               "copying a field to the GPU");
     }
@@ -281,6 +288,7 @@ public:
     std::size_t materials() const override { return storage_.materials(); }
     bool mixed_precision() const override { return storage_.mixed_precision(); }
     bool shared_memory() const override { return shared_memory_; }
+    bool pad_rows() const override { return storage_.pad_rows(); }
 
 private:
     struct DeviceSource {

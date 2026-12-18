@@ -139,8 +139,12 @@ def in_blocks(points, per_block):
     return (-(-points // per_block), 1, 1), (per_block, 1, 1)  # rounded up
 
 
-def why_solver_differs(account, where, asked):
-    """Compare what the solver says about itself (profile_target.py) with what was asked for."""
+def why_solver_differs(account, where, asked, options):
+    """Compare what the solver says about itself (profile_target.py) with what was asked for.
+
+    asked are the launches of a step. Padded rows do not show in them, so they are taken from the
+    options.
+    """
     reasons = []
     for name in ("points", "precision"):
         if account[name] != where[name]:
@@ -156,6 +160,8 @@ def why_solver_differs(account, where, asked):
         reasons.append(f"the solver has mixed_precision={account['mixed_precision']}")
     if account["shared_memory"] != ("update_h_shared_kernel" in kernels):
         reasons.append(f"the solver has shared_memory={account['shared_memory']}")
+    if account["pad_rows"] != options.get("pad_rows", False):
+        reasons.append(f"the solver has pad_rows={account['pad_rows']}")
     probes = account["steps"] * sum(kernel.startswith("record") for kernel, *_ in asked)
     if account["probe_launches"] != probes:
         reasons.append(f"it launched {account['probe_launches']} kernels for probes, not {probes}")
@@ -226,7 +232,7 @@ def profile(bench, stage, case, where, options, asked):
     if status != 0 or not account.exists():
         reasons = [f"exit status {status}", text.strip()]
     else:
-        reasons = why_solver_differs(json.loads(account.read_text()), where, asked)
+        reasons = why_solver_differs(json.loads(account.read_text()), where, asked, options)
         if bench.device == "cuda":
             try:
                 launches = read_launches(text)

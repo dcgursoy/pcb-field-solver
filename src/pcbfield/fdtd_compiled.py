@@ -6,8 +6,9 @@ from pcbfield.fdtd_model import C0
 from pcbfield.fdtd_numpy import FIELDS
 
 MAX_MATERIALS = 256  # as many as one byte can tell apart
-# The options in cuda/fdtd.h that the C++ solver has too. The others are about launches and blocks.
-CPU_OPTIONS = {"material_table", "mixed_precision"}
+# The options in cuda/fdtd.h that the C++ solver has too: those that change the arrays. The others
+# are about launches and blocks.
+CPU_OPTIONS = {"material_table", "mixed_precision", "pad_rows"}
 
 
 class CompiledProblem:
@@ -77,8 +78,8 @@ class CompiledFdtd:
         """device is "cuda" for the GPU or "cpu" for all cores of the CPU.
 
         problem is CompiledProblem(model, dtype) if it already exists.
-        options are those of CudaOptions in cuda/fdtd.h, for example slab=4. "cpu" has only two of
-        them, material_table=True and mixed_precision=True. These two exclude each other.
+        options are those of CudaOptions in cuda/fdtd.h, for example slab=4. "cpu" has only those in
+        CPU_OPTIONS. material_table=True and mixed_precision=True exclude each other.
         """
         from pcbfield import _cuda
 
@@ -102,7 +103,7 @@ class CompiledFdtd:
         elif device == "cpu":
             if unknown := options.keys() - CPU_OPTIONS:
                 raise TypeError(f"the CPU solver has no option {', '.join(sorted(unknown))}")
-            self.solver = _cuda.make_cpu_fdtd(problem.arrays, material_table, mixed_precision)
+            self.solver = _cuda.make_cpu_fdtd(problem.arrays, **options)
         else:
             raise ValueError(f"unknown device {device!r}")
 
@@ -153,3 +154,10 @@ class CompiledFdtd:
     def shared_memory(self):
         """Whether the solver copies E into shared memory to update h. Never on the CPU."""
         return self.solver.shared_memory()
+
+    def pad_rows(self):
+        """Whether the solver keeps rows along z that start on a multiple of 32 points.
+
+        field() and probe() give the same numbers either way.
+        """
+        return self.solver.pad_rows()

@@ -137,6 +137,7 @@ class StandIn:
             materials=lambda: 5 if used.material_table else 0,
             mixed_precision=lambda: used.mixed_precision,
             shared_memory=lambda: used.shared_memory,
+            pad_rows=lambda: used.pad_rows,
             device_bytes=dict,
         )
 
@@ -229,14 +230,15 @@ BLOCKS = [{"block_z": z, "block_y": y} for z, y in ((64, 4), (128, 1), (1, 128))
 SLABS = [{"slab": n} for n in (1, 2, 4, 16)]
 TABLE = {"material_table": True}
 MIXED = {"mixed_precision": True}
+PAD = {"pad_rows": True}
 BLOCK = {"block_z": 32, "block_y": 8}
 SHARED = [BLOCK, BLOCK | {"shared_memory": True}]  # what it is compared with comes first
 # The profiles of D-036 and D-039: case, precision, options.
 PROFILES = {
     "limits": [(c, p, {}) for c in ("box-cpml-256", "via20") for p in (SINGLE, DOUBLE)],
     "bytes": [(f"box-cpml-{n}", p, {}) for n in (192, 256, 320) for p in (SINGLE, DOUBLE)],
-    "changes": [("via20", SINGLE, options) for options in ({}, JOIN, *BLOCKS, TABLE, *SHARED)]
-    + [("via20", DOUBLE, options) for options in ({}, JOIN, TABLE, MIXED, *SHARED)],
+    "changes": [("via20", SINGLE, options) for options in ({}, JOIN, *BLOCKS, TABLE, PAD, *SHARED)]
+    + [("via20", DOUBLE, options) for options in ({}, JOIN, TABLE, MIXED, PAD, *SHARED)],
     "reuse": [("box-cpml-192", p, options) for p in (SINGLE, DOUBLE) for options in ({}, *SLABS)],
 }
 
@@ -302,6 +304,7 @@ def test_every_launch_of_the_third_step_is_profiled(scripts, stand_in, tmp_path)
         str({}): PLAIN,
         str(JOIN): [*PLAIN, ("record_joined_kernel", (2, 1, 1), (128, 1, 1))],
         str(TABLE): [PLAIN[0], ("update_e_table_kernel", *PLAIN[1][1:]), *probes],
+        str(PAD): PLAIN + probes,  # the same kernels on other arrays
         str(SHARED[0]): updates((3, 1, 5), (32, 8, 1)) + probes,
         str(SHARED[1]): [
             ("update_h_shared_kernel", (3, 1, 5), (32, 8, 1)),
@@ -431,6 +434,7 @@ def test_case_that_does_not_fit_is_a_failure(scripts, stand_in, tmp_path, monkey
         ("material_table", "changes", SINGLE),
         ("mixed_precision", "changes", DOUBLE),
         ("shared_memory", "changes", SINGLE),
+        ("pad_rows", "changes", SINGLE),
         ("slab", "reuse", SINGLE),
     ],
 )
@@ -462,8 +466,9 @@ def test_account_of_the_solver_is_compared(scripts):
     asked = [*PLAIN, ("record_kernel", (1, 1, 1), (128, 1, 1))]
     account = where | {"steps": 10, "update_launches": [[[3, 2, 5], [32, 4, 1]]]}
     account |= {"probe_launches": 10, "materials": 0}
-    account |= {"mixed_precision": False, "shared_memory": False}
-    assert scripts.profile_fdtd.why_solver_differs(account, where, asked) == []
+    account |= {"mixed_precision": False, "shared_memory": False, "pad_rows": False}
+    options = {}
+    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
     for name, value in {
         "points": 2101,
         "precision": DOUBLE,
@@ -472,22 +477,26 @@ def test_account_of_the_solver_is_compared(scripts):
         "materials": 5,
         "mixed_precision": True,
         "shared_memory": True,
+        "pad_rows": True,
     }.items():
-        assert (
-            len(scripts.profile_fdtd.why_solver_differs(account | {name: value}, where, asked)) == 1
-        )
+        differs = scripts.profile_fdtd.why_solver_differs(account | {name: value}, where, asked, {})
+        assert len(differs) == 1
     asked[1] = ("update_e_table_kernel", *PLAIN[1][1:])
-    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked)) == 1
+    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked, options)) == 1
     account["materials"] = 5
-    assert scripts.profile_fdtd.why_solver_differs(account, where, asked) == []
+    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
     asked[1] = ("update_e_mixed_kernel", *PLAIN[1][1:])
-    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked)) == 2
+    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked, options)) == 2
     account |= {"materials": 0, "mixed_precision": True}
-    assert scripts.profile_fdtd.why_solver_differs(account, where, asked) == []
+    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
     asked[0] = ("update_h_shared_kernel", *PLAIN[0][1:])
-    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked)) == 1
+    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked, options)) == 1
     account["shared_memory"] = True
-    assert scripts.profile_fdtd.why_solver_differs(account, where, asked) == []
+    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
+    options = {"pad_rows": True}  # which no launch shows
+    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked, options)) == 1
+    account["pad_rows"] = True
+    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
 
 
 # ---- triad ---------------------------------------------------------------------------------------

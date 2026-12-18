@@ -2,6 +2,7 @@
 // with DeviceArray on the GPU.
 #pragma once
 
+#include <algorithm>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -17,13 +18,28 @@ std::size_t bytes_of(const Array& array) {
     return array.size() * sizeof(*array.data());
 }
 
+// Copies the rows of a grid, `length` values each, from an array whose rows start every `from` values
+// to one whose rows start every `to` values. What lies between the rows becomes 0.
+template <typename T>
+std::vector<T> copy_rows(const std::vector<T>& values, int length, int from, int to) {
+    const std::size_t rows = values.size() / from;
+    std::vector<T> result(rows * to, T(0));
+    for (std::size_t row = 0; row < rows; ++row) {
+        std::copy_n(values.begin() + row * from, length, result.begin() + row * to);
+    }
+    return result;
+}
+
 // Array<T> has to have a constructor from std::vector<T> that copies, data() and size().
 template <typename Real, template <typename> class Array>
 class Storage {
 public:
-    // With material_table, the table takes the place of the arrays ca and cb. With mixed_precision,
-    // copies of them in single do.
-    Storage(const Problem<Real>& problem, bool material_table, bool mixed_precision) {
+    // Reads only the options that change the arrays. With material_table, the table takes the place of
+    // the arrays ca and cb. With mixed_precision, copies of them in single do. With pad_rows, all
+    // arrays of the grid have longer rows.
+    Storage(const Problem<Real>& problem, const CudaOptions& options) {
+        const bool material_table = options.material_table;
+        const bool mixed_precision = options.mixed_precision;
         if (mixed_precision && std::is_same_v<Real, float>) {
             throw std::invalid_argument(
                 "mixed_precision needs fields in double: in single, ca and cb are in single anyway");
@@ -38,16 +54,23 @@ public:
         }
         const bool plain = !material_table && !mixed_precision;
         const std::array<int, 3>& size = problem.size;
-        const int stride[3] = {size[1] * size[2], size[2], 1};
-        points_ = size[0] * stride[0];
+        pad_rows_ = options.pad_rows;
+        length_ = size[2];
+        row_ = size[2];
+        if (pad_rows_) {
+            row_ = (size[2] + ROW_MULTIPLE - 1) / ROW_MULTIPLE * ROW_MULTIPLE;  // rounded up
+        }
+        const int stride[3] = {size[1] * row_, row_, 1};
+        points_ = size[0] * size[1] * size[2];
+        values_ = size[0] * stride[0];
         view_.c_dt = problem.c_dt;
         for (int a = 0; a < 3; ++a) {
             view_.size[a] = size[a];
             view_.stride[a] = stride[a];
-            view_.e[a] = zeros(points_, bytes_.fields);
-            view_.h[a] = zeros(points_, bytes_.fields);
-            view_.ca[a] = plain ? copy(problem.ca[a], bytes_.coefficients) : nullptr;
-            view_.cb[a] = plain ? copy(problem.cb[a], bytes_.coefficients) : nullptr;
+            view_.e[a] = zeros(values_, bytes_.fields);
+            view_.h[a] = zeros(values_, bytes_.fields);
+            view_.ca[a] = plain ? copy_grid(problem.ca[a], bytes_.coefficients) : nullptr;
+            view_.cb[a] = plain ? copy_grid(problem.cb[a], bytes_.coefficients) : nullptr;
             if (mixed_precision) {
                 single_.ca[a] = copy_in_single(problem.ca[a]);
                 single_.cb[a] = copy_in_single(problem.cb[a]);
@@ -66,7 +89,7 @@ public:
             bytes_.coefficients += bytes_of(*materials_);
             table_.materials = materials_->data();
             for (int a = 0; a < 3; ++a) {
-                const std::vector<std::uint8_t>& numbers = problem.material_numbers[a];
+                const std::vector<std::uint8_t> numbers = padded(problem.material_numbers[a]);
                 numbers_[a] = std::make_unique<Array<std::uint8_t>>(numbers);
                 bytes_.coefficients += bytes_of(*numbers_[a]);
                 table_.numbers[a] = numbers_[a]->data();
@@ -79,10 +102,29 @@ public:
     std::size_t materials() const { return materials_ ? materials_->size() : 0; }
     const SingleCoefficients& single() const { return single_; }  // only if mixed_precision()
     bool mixed_precision() const { return !single_arrays_.empty(); }
-    int points() const { return points_; }
+    bool pad_rows() const { return pad_rows_; }
+    int values() const { return values_; }  // in each array of the grid, with the padding
     Real* field(int number) const { return number < 3 ? view_.e[number] : view_.h[number - 3]; }
     // Only the arrays in here. A solver adds its sources and probes.
     const DeviceBytes& bytes() const { return bytes_; }
+
+    // Arrays of a Problem have rows of size[2] values. These give them the rows of the arrays here,
+    // and take them away again.
+    template <typename T>
+    std::vector<T> padded(const std::vector<T>& values) const {
+        return copy_rows(values, length_, length_, row_);
+    }
+    std::vector<Real> unpadded(const std::vector<Real>& values) const {
+        return copy_rows(values, length_, row_, length_);
+    }
+    // The entries of points in the arrays here, from those in the arrays of a Problem.
+    std::vector<int> indices(const std::vector<int>& in_problem) const {
+        std::vector<int> result;
+        for (int n : in_problem) {
+            result.push_back(n / length_ * row_ + n % length_);  // row, and point in the row
+        }
+        return result;
+    }
 
 private:
     // Adds the size of the new array to `bytes`.
@@ -91,12 +133,16 @@ private:
         bytes += bytes_of(*arrays_.back());
         return arrays_.back()->data();
     }
+    // The same for an array of the grid. Without padding it is not copied twice.
+    Real* copy_grid(const std::vector<Real>& values, std::size_t& bytes) {
+        return pad_rows_ ? copy(padded(values), bytes) : copy(values, bytes);
+    }
     Real* zeros(int count, std::size_t& bytes) {
         return copy(std::vector<Real>(count, Real(0)), bytes);
     }
     const float* copy_in_single(const std::vector<Real>& values) {
         const std::vector<float> rounded(values.begin(), values.end());
-        single_arrays_.push_back(std::make_unique<Array<float>>(rounded));
+        single_arrays_.push_back(std::make_unique<Array<float>>(padded(rounded)));
         bytes_.coefficients += bytes_of(*single_arrays_.back());
         return single_arrays_.back()->data();
     }
@@ -110,7 +156,11 @@ private:
     View<Real> view_;
     MaterialView<Real> table_{};
     SingleCoefficients single_{};
-    int points_;
+    bool pad_rows_;
+    int length_;  // of a row along z: the points of the grid
+    int row_;     // distance in memory from one row along z to the next
+    int points_;  // of the grid
+    int values_;  // in an array of the grid
     DeviceBytes bytes_;
     std::vector<std::unique_ptr<Array<Real>>> arrays_;
     std::unique_ptr<Array<Material<Real>>> materials_;  // null without the material table

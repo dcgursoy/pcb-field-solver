@@ -91,6 +91,24 @@ def as_tuples(launches):
     return [(launch.first, tuple(launch.grid), tuple(launch.block)) for launch in launches]
 
 
+def assert_launched_as_asked(solver, options, model, steps):
+    """What the solver says about itself has to match its options.
+
+    Otherwise one that ignores an option would pass the comparisons, and a benchmark would compare
+    the plain version with itself.
+    """
+    launches = as_tuples(solver.launches())
+    block = (options.get("block_z", 32), options.get("block_y", 4), 1)
+    assert {launch[2] for launch in launches} == {block}, options
+    assert launches[0][1][2] == options.get("slab", model.shape[0]), options
+    launches_per_step = 1 if options.get("join_probes") else len(model.probes)
+    assert solver.probe_launches() == launches_per_step * steps[-1], options
+    assert (solver.materials() > 0) == options.get("material_table", False), options
+    assert solver.mixed_precision() == options.get("mixed_precision", False), options
+    assert solver.shared_memory() == options.get("shared_memory", False), options
+    assert solver.pad_rows() == options.get("pad_rows", False), options
+
+
 def test_launches_of_one_step(cuda_module):
     """Blocks along z, y, x and points per block along z, y, x, for 22 x 18 x 20 points."""
 
@@ -121,9 +139,7 @@ def test_launches_of_one_step(cuda_module):
 def test_launch_options_do_not_change_the_result(gpu, boundaries, dtype, steps):
     """T30b: every operation gets the same operands as in the plain version, so nothing may differ.
 
-    T30a for the plain version comes first. Otherwise kernels that do nothing would pass. And each
-    solver has to say that it launches what was asked for. Otherwise one that ignores its options
-    would pass, and a benchmark would compare the plain version with itself.
+    T30a for the plain version comes first. Otherwise kernels that do nothing would pass.
     """
     model = fdtd_cases.busy_model_with_more_probes(BOUNDARIES[boundaries])
     problem = CompiledProblem(model, dtype)
@@ -134,12 +150,7 @@ def test_launch_options_do_not_change_the_result(gpu, boundaries, dtype, steps):
     for options in LAUNCH_OPTIONS:
         solver = CompiledFdtd(model, "cuda", dtype, problem=problem, **options)
         run_from_noise(solver, model, steps)
-        launches = as_tuples(solver.launches())
-        block = (options.get("block_z", 32), options.get("block_y", 4), 1)
-        assert {launch[2] for launch in launches} == {block}, options
-        assert launches[0][1][2] == options.get("slab", model.shape[0]), options
-        launches_per_step = 1 if options.get("join_probes") else len(model.probes)
-        assert solver.probe_launches() == launches_per_step * steps[-1], options
+        assert_launched_as_asked(solver, options, model, steps)
         assert_identical(solver, plain, str(options))
 
 
@@ -174,12 +185,11 @@ def test_material_table_on_the_gpu(gpu, boundaries, dtype, steps):
         run_from_noise(CompiledFdtd(model, "cuda", dtype, problem=problem, **options), model, steps)
         for options in TABLE_OPTIONS
     )
-    assert alone.materials() > 0  # it does use the table
+    assert_launched_as_asked(alone, TABLE_OPTIONS[0], model, steps)
     assert_close(alone, reference, LATE_TOLERANCE[dtype])
     for solver, options in zip(others, TABLE_OPTIONS[1:], strict=True):
         assert solver.materials() == alone.materials()
-        assert len(solver.launches()) > 1 == len(alone.launches())
-        assert solver.probe_launches() == steps[-1]  # one for all probes in each step
+        assert_launched_as_asked(solver, options, model, steps)
         assert_identical(solver, alone, str(options))
 
 
@@ -199,6 +209,31 @@ def test_material_table_gives_identical_results_on_the_cpu(cuda_module, boundari
     for solver in (plain, table):
         run_from_noise(solver, model, (80, 120))
     assert_identical(table, plain)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_padded_rows_give_identical_results_on_the_cpu(cuda_module, dtype):
+    """T30b for the arrays: the C++ solver keeps the same padded arrays as the GPU.
+
+    So CI can check that every array of the grid, and the points of sources and probes, are found in
+    the longer rows. busy_model has 20 points along z, which become 32. Its mixed boundaries have
+    layers, electric and magnetic walls. The pulse of the sources ends in the second run.
+    """
+    model = fdtd_cases.busy_model_with_more_probes(BOUNDARIES["mixed"])
+    problem = CompiledProblem(model, dtype)
+    variants = [{}, {"material_table": True}]
+    if dtype == np.float64:
+        variants.append({"mixed_precision": True})
+    for options in variants:
+        plain, padded = (
+            CompiledFdtd(model, "cpu", dtype, problem=problem, pad_rows=pad, **options)
+            for pad in (False, True)
+        )
+        assert padded.pad_rows() and not plain.pad_rows()
+        for solver in (plain, padded):
+            run_from_noise(solver, model, (40, 60))
+        assert padded.field("Ez").shape == model.shape
+        assert_identical(padded, plain, str(options))
 
 
 def test_material_table_has_room_for_256_pairs(cuda_module):
@@ -284,13 +319,11 @@ def test_mixed_precision_on_the_gpu(gpu, boundaries, steps):
         )
         for options in MIXED_OPTIONS
     )
-    assert alone.mixed_precision()
+    assert_launched_as_asked(alone, MIXED_OPTIONS[0], model, steps)
     assert_close(alone, in_double, MIXED_TOLERANCE)
     assert_close(alone, rounded, LATE_TOLERANCE[np.float64])
     for solver, options in zip(others, MIXED_OPTIONS[1:], strict=True):
-        assert solver.mixed_precision()
-        assert len(solver.launches()) > 1 == len(alone.launches())
-        assert solver.probe_launches() == steps[-1]  # one for all probes in each step
+        assert_launched_as_asked(solver, options, model, steps)
         assert_identical(solver, alone, str(options))
 
 
@@ -319,15 +352,15 @@ def test_shared_memory_on_the_gpu(gpu, boundaries, dtype, steps):
     model = fdtd_cases.busy_model_with_more_probes(BOUNDARIES[boundaries])
     problem = CompiledProblem(model, dtype)
     reference = run_from_noise(NumpyFdtd(model, dtype), model, steps)
-    alone, in_slabs = (
+    alone, *others = (
         run_from_noise(CompiledFdtd(model, "cuda", dtype, problem=problem, **options), model, steps)
         for options in SHARED_OPTIONS
     )
-    assert alone.shared_memory() and in_slabs.shared_memory()
-    assert len(in_slabs.launches()) > 1 == len(alone.launches())
-    assert in_slabs.probe_launches() == steps[-1]  # one for all probes in each step
+    assert_launched_as_asked(alone, SHARED_OPTIONS[0], model, steps)
     assert_close(alone, reference, LATE_TOLERANCE[dtype])
-    assert_identical(in_slabs, alone)
+    for solver, options in zip(others, SHARED_OPTIONS[1:], strict=True):
+        assert_launched_as_asked(solver, options, model, steps)
+        assert_identical(solver, alone, str(options))
 
 
 @pytest.mark.cuda
@@ -429,13 +462,18 @@ def test_every_feature_of_the_busy_model_matters():
         assert np.abs(final_field(change) - original).max() > 1e-3 * np.abs(original).max()
 
 
+@pytest.mark.parametrize("pad_rows", [False, True])
 @pytest.mark.parametrize("shape", [(2, 2, 2), (3, 34, 5), (33, 5, 66)])
-def test_grid_sizes_around_the_block_size(device, shape):
-    """The kernels work on blocks of 32 x 4 points, which rarely fit the grid exactly."""
+def test_grid_sizes_around_the_block_size(device, shape, pad_rows):
+    """The kernels work on blocks of 32 x 4 points, which rarely fit the grid exactly.
+
+    Padded, the rows of 2, 5 and 66 points take 32, 32 and 96.
+    """
     from pcbfield.fdtd_model import FdtdModel
 
     model = FdtdModel(*(np.arange(n) * 1e-3 for n in shape), boundaries="pmc")
-    reference, solver = NumpyFdtd(model), CompiledFdtd(model, device, np.float64)
+    reference = NumpyFdtd(model)
+    solver = CompiledFdtd(model, device, np.float64, pad_rows=pad_rows)
     for s in (reference, solver):
         fdtd_cases.start_from_noise(s, model)
         s.run(20)
@@ -494,32 +532,36 @@ def test_problem_of_another_model_or_precision_is_refused(cuda_module):
 
 
 @pytest.mark.parametrize(
-    ("dtype", "option"),
+    ("dtype", "options"),
     [
-        (np.float32, None),
-        (np.float64, None),
-        (np.float32, "material_table"),
-        (np.float64, "material_table"),
-        (np.float64, "mixed_precision"),
+        (np.float32, ()),
+        (np.float64, ()),
+        (np.float32, ("material_table",)),
+        (np.float64, ("material_table",)),
+        (np.float64, ("mixed_precision",)),
+        (np.float32, ("pad_rows",)),
+        (np.float64, ("pad_rows", "material_table")),
+        (np.float64, ("pad_rows", "mixed_precision")),
     ],
 )
-def test_counted_bytes(device, dtype, option):
+def test_counted_bytes(device, dtype, options):
     model = fdtd_cases.busy_model(BOUNDARIES["mixed"])  # layers of 5 cells along x and y, not z
-    solver = CompiledFdtd(model, device, dtype, **({option: True} if option else {}))
+    solver = CompiledFdtd(model, device, dtype, **dict.fromkeys(options, True))
     real = np.dtype(dtype).itemsize
     nx, ny, nz = model.shape
-    points = nx * ny * nz
+    # Values in an array of the grid. Padded, the rows of 20 points take 32.
+    values = nx * ny * (32 if "pad_rows" in options else nz)
     # ca and cb per E component; with the table, one byte per E component and ca and cb per pair
-    ca_and_cb = 6 * points * real
-    if option == "material_table":
-        ca_and_cb = 3 * points + solver.materials() * 2 * real
-    if option == "mixed_precision":
-        ca_and_cb = 6 * points * 4
+    ca_and_cb = 6 * values * real
+    if "material_table" in options:
+        ca_and_cb = 3 * values + solver.materials() * 2 * real
+    if "mixed_precision" in options:
+        ca_and_cb = 6 * values * 4
     expected = {
-        "fields": 6 * points * real,
+        "fields": 6 * values * real,
         # besides them, three factors at every grid line and between the lines
         "coefficients": ca_and_cb + 3 * sum(2 * n - 1 for n in model.shape) * real,
-        # per axis, two components of E and two of h have a derivative along it
+        # per axis, two components of E and two of h have a derivative along it. Never padded.
         "psi": 4 * 2 * 5 * (ny * nz + nx * nz) * real,
         "sources": (5 + 1) * (4 + real),  # an index of 4 bytes and a weight per point
         "probes": 7 * 5 * 4,
@@ -529,6 +571,17 @@ def test_counted_bytes(device, dtype, option):
     solver.run(3)
     solver.run(2)
     assert solver.device_bytes() == expected | {"records": 2 * 7 * 5 * real}  # the last run only
+
+
+@pytest.mark.parametrize("nz", [32, 64])
+def test_rows_on_a_multiple_of_32_are_not_padded(device, nz):
+    """Rows that already start on a multiple of 32 points get no extra points (box-cpml-256)."""
+    from pcbfield.fdtd_model import FdtdModel
+
+    model = FdtdModel(*(np.arange(n) * 1e-3 for n in (3, 4, nz)), boundaries="pmc")
+    plain, padded = (CompiledFdtd(model, device, np.float32, pad_rows=pad) for pad in (False, True))
+    assert padded.pad_rows()
+    assert padded.device_bytes() == plain.device_bytes()
 
 
 @pytest.mark.cuda

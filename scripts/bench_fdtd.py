@@ -1,4 +1,4 @@
-"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038, D-041 to D-044).
+"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038, D-041 to D-045).
 
 Usage: uv run --no-sync python scripts/bench_fdtd.py STAGE --device DEVICE --output DIRECTORY
            [--session NAME] [--cases NAME ...] [--precisions float32 float64] [--threads N ...]
@@ -270,6 +270,8 @@ CHANGES = (
     *(Change({"slab": n}, ("via20", "box-cpml-256", "box-cpml-192")) for n in (1, 2, 4, 16)),
     Change({"material_table": True}, ("via80", "via20", "box-cpml-256")),
     Change({"mixed_precision": True}, ("via80", "via20", "box-cpml-256"), (DOUBLE,)),
+    # Where the rows are not a multiple of 32 points already. On box-cpml-256 it changes nothing.
+    Change({"pad_rows": True}, ("via80", "via20", "rows-255", "rows-257")),
     Change(
         {**fdtd_cases.SHARED_BLOCK, "shared_memory": True},
         ("via80", "via20", "box-cpml-256"),
@@ -279,7 +281,7 @@ CHANGES = (
 
 STAGE_CASES = {
     "steady": ("box-cpml-256",),
-    "changes": ("via80", "via20", "box-cpml-256", "box-cpml-192"),
+    "changes": ("via80", "via20", "box-cpml-256", "box-cpml-192", "rows-255", "rows-257"),
     "fmad": ("box-cpml-192", "via20"),
     "flags": ("box-cpml-128", "via80"),
     "triad": (),
@@ -311,10 +313,10 @@ RUN = ["commit", "session", "started", "stage", "machine", "device", "threads"]
 RUN += ["attempt", "fused_multiply_adds", "x86_64_v3", "case", "points", "precision"]
 TIMED = [*RUN, "variant", "steps", "round", "order", "seconds"]
 # What the solver says about itself: the pairs in its material table (0 without one), whether it has
-# ca and cb in single and the fields in double, whether it uses shared memory, the launches of each
-# update kernel per step, the planes and the block of the first one, and the launches for the probes
-# during the whole run.
-TIMED += ["materials", "mixed_precision", "shared_memory"]
+# ca and cb in single and the fields in double, whether it uses shared memory, whether its rows are
+# padded, the launches of each update kernel per step, the planes and the block of the first one,
+# and the launches for the probes during the whole run.
+TIMED += ["materials", "mixed_precision", "shared_memory", "pad_rows"]
 TIMED += ["update_launches", "planes", "block", "probe_launches"]
 TIMED += [f"{name}_{when}" for when in ("before", "after") for name in STATE]
 COLUMNS = {
@@ -532,7 +534,7 @@ def variant_columns(solver):
     if not isinstance(solver, CompiledFdtd):  # NumPy or the triad
         return {}
     columns = {"materials": solver.materials(), "mixed_precision": solver.mixed_precision()}
-    columns |= {"shared_memory": solver.shared_memory()}
+    columns |= {"shared_memory": solver.shared_memory(), "pad_rows": solver.pad_rows()}
     launches = solver.launches()
     if not launches:  # not on the GPU
         return columns
