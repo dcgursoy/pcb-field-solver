@@ -1,4 +1,4 @@
-"""One session of Phase 5 on a GPU: its stages, the most important ones first (D-036, D-041).
+"""One session of Phase 5 on a GPU: its stages, the most important ones first (D-036, D-041, D-047).
 
 Run it through scripts/phase5_session.sh SESSION [--group GROUP] [--output DIRECTORY]
            [--device cpu] [--quick]
@@ -11,8 +11,8 @@ which failed are left out. No stage starts later than 45 minutes after the first
 downloads the files in between. All calls with the same directory are one session with one clock.
 A stage runs only once in it, also after an interruption.
 
-The directory (phase5_output/colab_s1 by default) holds the files of bench_fdtd.py, profile_fdtd.py,
-phase5_identical.py and phase5_via.py, and
+The directory (phase5_output/colab_s1, or _s2, by default) holds the files of bench_fdtd.py,
+profile_fdtd.py, phase5_identical.py and phase5_via.py, and
     status.json     state, exit status and time of each stage
     logs/NAME.txt   everything that a stage printed
 
@@ -70,47 +70,58 @@ class Stage:
     failed: str = ""
 
 
-def stages_of_session_1(device, quick, output):
-    """The plain kernels with their profile, and the changes against them.
+@dataclass(frozen=True)
+class Commands:
+    """The commands of the stages, for one device and one directory."""
 
-    It was planned for commit 7844b40, where no change needs a new kernel. The stages take all
-    changes that the scripts and the tests know, so from D-042 on also the material table, from
-    D-043 on mixed precision, from D-044 on the kernel with shared memory, from D-045 on padded
-    rows, and from D-046 on one kernel for h and E.
-    """
-    rehearsal = device == "cpu"
-    files = ["--output", str(output), "--session", output.name]
-    tiny = ["--quick"] if quick else []
+    device: str
+    quick: bool
+    output: Path
 
-    def bench(stage, *cases, device=device):
-        script = [*UV_RUN, "python", "scripts/bench_fdtd.py", stage, "--device", device]
-        return [*script, *files, *tiny, *cases]
+    @property
+    def rehearsal(self):
+        return self.device == "cpu"
 
-    def profile(stage, case=None):
+    def bench(self, stage, *arguments, device=None):
+        script = [
+            *UV_RUN,
+            "python",
+            "scripts/bench_fdtd.py",
+            stage,
+            "--device",
+            device or self.device,
+        ]
+        return [*script, *self.files(), *self.tiny(), *arguments]
+
+    def profile(self, stage, *arguments, case=None):
         """A rehearsal takes one case, in single precision."""
-        script = [*UV_RUN, "python", "scripts/profile_fdtd.py", stage, "--device", device]
+        script = [*UV_RUN, "python", "scripts/profile_fdtd.py", stage, "--device", self.device]
         less = ["--precisions", "float32", *(["--cases", case] if case else [])]
-        return [*script, *files, *tiny, *(less if rehearsal else [])]
+        return [*script, *self.files(), *self.tiny(), *(less if self.rehearsal else []), *arguments]
 
-    def rehearse(*arguments):
-        return arguments if rehearsal else ()
+    def files(self):
+        return ["--output", str(self.output), "--session", self.output.name]
 
-    def on_gpu(*command):
-        return None if rehearsal else list(command)
+    def tiny(self):
+        return ["--quick"] if self.quick else []
 
-    one_curve = rehearse("--cases", "box-cpml-64", "--precisions", "float32", "--threads", "1")
-    one_numpy_curve = one_curve[:4]
-    one_build = rehearse("--cases", "box-cpml-192", "--precisions", "float32")
-    one_via = rehearse("--precisions", "float32")
-    few_steps = ["--steps", "2", "1"] if quick else []
-    t31 = [*UV_RUN, "python", "analysis/phase5_identical.py", device, str(output), *few_steps]
-    t32 = [*UV_RUN, "python", "analysis/phase5_via.py", device, str(output), "--vias", "via80"]
+    def rehearse(self, *arguments):
+        """Arguments for a rehearsal only."""
+        return arguments if self.rehearsal else ()
+
+    def on_gpu(self, *command):
+        """A command that a rehearsal leaves out."""
+        return None if self.rehearsal else list(command)
+
+
+def checks(c):
+    """Both builds, the GPU tests with and without the sanitizer, and T31."""
+    few_steps = ["--steps", "2", "1"] if c.quick else []
+    t31 = [*UV_RUN, "python", "analysis/phase5_identical.py", c.device, str(c.output), *few_steps]
     short_tests = [*PYTEST, "-m", "cuda and not many_launches"]
     mistake = [*SANITIZER, "--destroy-on-device-error", "kernel", "python", "-c"]
-    on_colab = ("--cases", "box-cpml-64", "box-cpml-128", "via80")
-
     return [
-        Stage("gpu", "checks", 1, on_gpu("nvidia-smi", "-q")),
+        Stage("gpu", "checks", 1, c.on_gpu("nvidia-smi", "-q")),
         Stage("build", "checks", 10, ["uv", "sync", "--locked"]),
         Stage("smoke", "checks", 3, [*UV_RUN, *PYTEST, SMOKE_TEST]),
         Stage("tests", "checks", 5, [*UV_RUN, *short_tests]),
@@ -120,11 +131,11 @@ def stages_of_session_1(device, quick, output):
             "sanitizer-finds-mistake",
             "checks",
             2,
-            on_gpu(*mistake, DELIBERATE_MISTAKE),
+            c.on_gpu(*mistake, DELIBERATE_MISTAKE),
             status=86,
             passed="Invalid __global__ write",
         ),
-        Stage("sanitizer", "checks", 5, on_gpu(*SANITIZER, *short_tests)),
+        Stage("sanitizer", "checks", 5, c.on_gpu(*SANITIZER, *short_tests)),
         Stage("build-unfused", "checks", 10, ["uv", "sync", "--locked"], unfused=True),
         # This test also compares the build with the environment, see unfused_environment.
         Stage("smoke-unfused", "checks", 3, [*UV_RUN, *PYTEST, SMOKE_TEST], unfused=True),
@@ -137,32 +148,88 @@ def stages_of_session_1(device, quick, output):
             passed="^IDENTICAL TO NUMPY$",
             failed="^NOT IDENTICAL TO NUMPY$",
         ),
-        # The two steady stages are T34, so they enclose all other speeds of the plain solver.
-        Stage("steady-start", "speeds", 4, bench("steady")),
-        Stage("triad", "speeds", 2, bench("triad")),
-        Stage("curves", "speeds", 15, bench("curves", *one_curve)),
-        Stage("changes", "speeds", 15, bench("changes", *rehearse("--cases", "via80"))),
-        Stage("steady-end", "speeds", 4, bench("steady")),
-        Stage("T32", "more", 8, [*t32, *tiny, *one_via]),
-        Stage("fmad-1-on", "more", 3, bench("fmad", *one_build)),
-        Stage("fmad-2-off", "more", 3, bench("fmad", *one_build), unfused=True),
-        Stage("fmad-3-off", "more", 3, bench("fmad", *one_build), unfused=True),
-        Stage("fmad-4-on", "more", 3, bench("fmad", *one_build)),
-        Stage("ncu-triad", "profile", 3, profile("triad")),
-        Stage("ncu-limits", "profile", 8, profile("limits", "via20")),
-        Stage("ncu-bytes", "profile", 8, profile("bytes", "box-cpml-192")),
-        Stage("ncu-reuse", "profile", 10, profile("reuse")),
-        Stage("ncu-changes", "profile", 8, profile("changes")),
-        # Eight tests with about 220,000 launches each. Eight of the material table, four of mixed
-        # precision and eight of shared memory have about 24,000 each. How long a T4 takes for them
-        # is not known, so they come after everything that only this session can tell.
-        Stage("T30b-full", "profile", 6, [*UV_RUN, *PYTEST, "-m", "cuda and many_launches"]),
-        Stage("numpy", "cpu", 5, bench("curves", *one_numpy_curve, device="numpy")),
-        Stage("cpu", "cpu", 10, bench("curves", *(one_curve or on_colab), device="cpu")),
     ]
 
 
-SESSIONS = {1: stages_of_session_1}
+# The tests of 1000 steps: eight of the options that move launches or data, with about 240,000
+# launches each; eight of the material table, four of mixed precision and eight of shared memory
+# with about 35,000 each; eight of one kernel with about 22,000; and eight of the largest
+# combinations with 5,000 to 8,000 (counted from make_launches, D-047). Session 1 had the first
+# eight, which took 16 s.
+T30B_FULL = [*UV_RUN, *PYTEST, "-m", "cuda and many_launches"]
+
+
+def stages_of_session_1(device, quick, output):
+    """The plain kernels with their profile, and the changes against them.
+
+    It was planned for commit 7844b40, where no change needs a new kernel. The stages take all
+    changes that the scripts and the tests know, so from D-042 on also the material table, from
+    D-043 on mixed precision, from D-044 on the kernel with shared memory, from D-045 on padded
+    rows, and from D-046 on one kernel for h and E.
+    """
+    c = Commands(device, quick, output)
+    one_curve = c.rehearse("--cases", "box-cpml-64", "--precisions", "float32", "--threads", "1")
+    one_numpy_curve = one_curve[:4]
+    one_build = c.rehearse("--cases", "box-cpml-192", "--precisions", "float32")
+    one_via = c.rehearse("--precisions", "float32")
+    t32 = [*UV_RUN, "python", "analysis/phase5_via.py", device, str(output), "--vias", "via80"]
+    on_colab = ("--cases", "box-cpml-64", "box-cpml-128", "via80")
+
+    return [
+        *checks(c),
+        # The two steady stages are T34, so they enclose all other speeds of the plain solver.
+        Stage("steady-start", "speeds", 4, c.bench("steady")),
+        Stage("triad", "speeds", 2, c.bench("triad")),
+        Stage("curves", "speeds", 15, c.bench("curves", *one_curve)),
+        Stage("changes", "speeds", 15, c.bench("changes", *c.rehearse("--cases", "via80"))),
+        Stage("steady-end", "speeds", 4, c.bench("steady")),
+        Stage("T32", "more", 8, [*t32, *c.tiny(), *one_via]),
+        Stage("fmad-1-on", "more", 3, c.bench("fmad", *one_build)),
+        Stage("fmad-2-off", "more", 3, c.bench("fmad", *one_build), unfused=True),
+        Stage("fmad-3-off", "more", 3, c.bench("fmad", *one_build), unfused=True),
+        Stage("fmad-4-on", "more", 3, c.bench("fmad", *one_build)),
+        Stage("ncu-triad", "profile", 3, c.profile("triad")),
+        Stage("ncu-limits", "profile", 8, c.profile("limits", case="via20")),
+        Stage("ncu-bytes", "profile", 8, c.profile("bytes", case="box-cpml-192")),
+        Stage("ncu-reuse", "profile", 10, c.profile("reuse")),
+        Stage("ncu-changes", "profile", 8, c.profile("changes")),
+        # How long a T4 takes for these was not known, so they come after everything that only this
+        # session can tell.
+        Stage("T30b-full", "profile", 6, T30B_FULL),
+        Stage("numpy", "cpu", 5, c.bench("curves", *one_numpy_curve, device="numpy")),
+        Stage("cpu", "cpu", 10, c.bench("curves", *(one_curve or on_colab), device="cpu")),
+    ]
+
+
+# The changes of D-042 to D-046, which session 1 did not measure. Blocks, slabs and joined probes
+# have their verdicts from V-015.
+NEW_CHANGES = ("material_table", "mixed_precision", "shared_memory", "pad_rows", "one_kernel")
+
+
+def stages_of_session_2(device, quick, output):
+    """The changes of D-042 to D-046 against the plain kernels, and their combination (D-047).
+
+    The combination chooses its changes from the rows that the stage changes wrote, and joined
+    probes, which helped in session 1. The groups more and cpu have no stages here.
+    """
+    c = Commands(device, quick, output)
+    via80 = c.rehearse("--cases", "via80")
+    return [
+        *checks(c),
+        # In session 1 the eight of them took 16 s. They come before the speeds now, so that no
+        # kernel is timed before it has passed them.
+        Stage("T30b-full", "checks", 6, T30B_FULL),
+        # The two steady stages are T34, so they enclose all other speeds of the plain solver.
+        Stage("steady-start", "speeds", 4, c.bench("steady")),
+        # The limits of changes and combination follow from session 1 (D-047).
+        Stage("changes", "speeds", 15, c.bench("changes", "--changes", *NEW_CHANGES, *via80)),
+        Stage("combination", "speeds", 15, c.bench("combination", *via80)),
+        Stage("steady-end", "speeds", 4, c.bench("steady")),
+        Stage("ncu-changes", "profile", 8, c.profile("changes", "--changes", *NEW_CHANGES)),
+    ]
+
+
+SESSIONS = {1: stages_of_session_1, 2: stages_of_session_2}
 GROUPS = ("checks", "speeds", "more", "profile", "cpu")
 ALL_IS_WELL = ("passed", "needs a GPU")
 

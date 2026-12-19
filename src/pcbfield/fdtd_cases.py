@@ -76,6 +76,21 @@ ONE_KERNEL_OPTIONS = [
     {"one_kernel": True, "material_table": True},
 ]
 
+# The largest sets of changes that the stage combination of scripts/bench_fdtd.py can put together
+# (D-047): the solver refuses mixed precision with the table or with one kernel, and one kernel with
+# shared memory. The first two have the limits of the material table. The last one is for double
+# only and has those of mixed precision.
+COMBINED_OPTIONS = [
+    {"join_probes": True, "material_table": True, "pad_rows": True, **SHARED_OPTIONS[0]},
+    {"join_probes": True, "material_table": True, "pad_rows": True, "one_kernel": True},
+]
+COMBINED_MIXED_OPTIONS = {
+    "join_probes": True,
+    "mixed_precision": True,
+    "pad_rows": True,
+    **SHARED_OPTIONS[0],
+}
+
 
 def plane_wave_speed(make_solver, frequencies, cell=MM, eps_r=1.0):
     """Phase velocity of a plane wave that travels along x, in m/s.

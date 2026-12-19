@@ -10,6 +10,8 @@ import pytest
 from pcbfield import fdtd_cases
 from pcbfield.fdtd_cases import (
     BOUNDARIES,
+    COMBINED_MIXED_OPTIONS,
+    COMBINED_OPTIONS,
     LAUNCH_OPTIONS,
     MIXED_OPTIONS,
     ONE_KERNEL_OPTIONS,
@@ -462,6 +464,32 @@ def test_one_kernel_refuses_what_it_replaces(cuda_module):
     for slab in (1, 4, 1000):
         with pytest.raises(ValueError, match="one_kernel takes no slabs"):
             CompiledFdtd(model, "cuda", one_kernel=True, slab=slab)
+
+
+@pytest.mark.cuda
+@pytest.mark.parametrize("steps", SHORT_AND_FULL)
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("boundaries", BOUNDARIES)
+def test_largest_combinations_on_the_gpu(gpu, boundaries, dtype, steps):
+    """T30a, and in double T30c, for the largest sets of changes that session 2 may combine.
+
+    No test of a single change has more than three of them at once.
+    """
+    model = fdtd_cases.busy_model_with_more_probes(BOUNDARIES[boundaries])
+    problem = CompiledProblem(model, dtype)
+    reference = run_from_noise(NumpyFdtd(model, dtype), model, steps)
+    for options in COMBINED_OPTIONS:
+        solver = CompiledFdtd(model, "cuda", dtype, problem=problem, **options)
+        run_from_noise(solver, model, steps)
+        assert_launched_as_asked(solver, options, model, steps)
+        assert_close(solver, reference, LATE_TOLERANCE[dtype], str(options))
+    if dtype == np.float64:
+        mixed = CompiledFdtd(model, "cuda", dtype, problem=problem, **COMBINED_MIXED_OPTIONS)
+        run_from_noise(mixed, model, steps)
+        rounded = run_from_noise(numpy_with_coefficients_in_single(model), model, steps)
+        assert_launched_as_asked(mixed, COMBINED_MIXED_OPTIONS, model, steps)
+        assert_close(mixed, reference, MIXED_TOLERANCE)
+        assert_close(mixed, rounded, LATE_TOLERANCE[dtype])
 
 
 def test_solver_without_its_material_table_is_refused(cuda_module):

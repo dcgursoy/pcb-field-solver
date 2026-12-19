@@ -2899,7 +2899,8 @@ GPU, so anything in this session can fail for the first time. These choices foll
 - **All files are downloaded after each group,** so a machine that is lost costs one group.
 - **The notebook checks out one fixed commit, 7844b40** (since 2026-12-17). Before, it took the newest state of `main`,
   so a later commit could have changed what the session measures. A correction that the session needs has to change
-  this commit too.
+  this commit too. (2026-12-18: for session 2 it checks out the commit that adds the stages of session 2, D-047. That
+  commit cannot hold its own hash, so the notebook gets it, with `SESSION = 2`, in the commit after it.)
 
 **The rehearsal.** `phase5_session.sh 1 --device cpu --quick` runs the same stages with the C++ solver on tiny grids,
 on the laptop and in CI. It leaves out `nvidia-smi` and the memory check, and the GPU tests are skipped. It checks the
@@ -3347,3 +3348,154 @@ never swaps the copies: it gives the same numbers, and the solver still says tha
 with shared memory (D-044), `profile_fdtd.py` would find it, since `ncu` has to see `update_h_and_e_kernel`.
 
 **Open:** whether it is faster, and T30a, T31 and T33 on a GPU. That is for the second session on Colab.
+
+### D-047: the list of session 2, its time limits, and how the script chooses the combination (2026-12-18)
+
+`scripts/phase5_session.sh 2` runs the second session on Colab. It measures the changes of D-042 to D-046 against the
+plain kernels, and then the combination of D-036: all changes that may stay, together, and together without each one.
+`bench_fdtd.py` chooses the combination from the rows that the same session has just written. These choices were made
+before session 2.
+
+| Group | Stages, in this order |
+|---|---|
+| `checks` | both builds, the GPU tests, the sanitizer, T31, the long T30b |
+| `speeds` | T34 at the start, `changes`, `combination`, T34 at the end |
+| `profile` | `ncu-changes`: bytes of each new change and of the combination on `via20` |
+
+The groups `more` and `cpu` have no stages in session 2. The notebook still calls them, so their zips hold the same
+files as the one before.
+
+- **Not measured again:** blocks, slabs and the build without fused multiply-adds, which have their verdicts from
+  V-015. Joined probes are not measured alone again either, but they enter the combination, because they helped in
+  V-015 (`via80` 1.251 in single). Slabs lost time in 18 of 24 cases and stay out.
+- **The changes** are those of D-042 to D-046, on their cases: the material table, one kernel and shared memory on
+  `via80`, `via20` and `box-cpml-256` in both precisions, mixed precision on the same in double, padded rows on `via80`
+  and `via20` in both precisions and on `rows-255` and `rows-257` in single. That is 41 pairs with the noise bands.
+  `bench_fdtd.py` and `profile_fdtd.py` take them with `--changes`.
+- **The long T30b comes before the speeds now.** In session 1 its eight tests took 16 s, so its duration is no longer
+  unknown (D-041), and no kernel is timed before it has passed 1000 steps.
+- **The largest combinations are tested.** No test had more than three changes at once, but the combination may have
+  four: joined probes, the table, padded rows, and shared memory or one kernel; in double also joined probes, mixed
+  precision, padded rows and shared memory. These three sets are in `fdtd_cases.py`, in T31 and in a new GPU test
+  (T30a, and T30c for the set with mixed precision), 8 tests of 10 steps and 8 of 1000. A test checks that they are the
+  largest sets that the solvers accept. With the C++ solver, T31 also runs the table, padded rows and one kernel
+  together.
+
+**How the combination is chosen.** The stage `combination` reads `verdicts.csv` of the stage `changes` of the same
+session and applies the rule of D-036. The cases of the rule are `via80`, `via20` and `box-cpml-256`.
+
+1. *Which changes may enter.* Alone, a change has to have the verdict "helped" on one of the cases of the rule in one
+   precision, and no median ratio on them may be below 0.97. It has to be measured on all of them. How much it gains
+   is not asked here: D-036 counts the gain in the combination, and the time limits below already allow for the
+   largest combination that the solvers accept, so a filter on the gain alone would save no planned time. The limit
+   on losses is applied alone too: a change that lost more than 3 % alone has already broken the rule on that case,
+   and next to the others it would shift their gains. The material table may also enter with no gain, if it loses no
+   more than 3 %. Joined probes enter from V-015.
+2. *Changes that exclude each other.* The solvers refuse the table with mixed precision, one kernel with mixed
+   precision, and one kernel with shared memory. In each precision the change with the largest median ratio alone is
+   taken first (for shared memory, its ratio against plain on blocks of 32 x 8), and one that the solver cannot
+   combine with a change taken before is left out. So single and double
+   may get different combinations, not only because mixed precision is for double. A test checks that these three
+   pairs are exactly those that the solvers refuse.
+3. *The pairs.* On each case of the rule and in each precision: plain against a second plain solver and against all
+   changes together; then all together against a second such solver and against all together without each change. A
+   combination of three changes thus takes six pairs.
+4. *What stays.* The gain of a change is the time without it over the time with all changes. It counts if its pair has
+   the verdict "hurt" (without the change the solver was measurably slower). A change stays if a counted gain reaches
+   what it needs, and no gain is below 0.97, on all three cases in every precision in which it was combined. The table
+   also stays with no gain if it loses no more than 3 %. A change with a missing pair does not stay. If a change is
+   dropped here, the gains of the others were measured next to it; session 3 measures the final code anyway.
+   Without shared memory, the solver goes back to the default blocks of 32 x 4, because that is what the code would
+   run without it (V-015 found no other block shape better by more than 3 %). So its gain together includes the
+   change of block shape, unlike its ratio alone against 32 x 8 (D-044).
+5. *T33.* Each solver is compared with the one of its pair after 200 steps, and held to the limit of both together:
+   that of another kernel if either has the table, shared memory or one kernel, that of mixed precision if either has
+   it. For the stage `changes` nothing changes, since the plain solvers there have no such option. If all changes
+   together fail T33 against plain on a case, they are not timed and are not the reference of the pairs without
+   one change there, since those could agree with a wrong solver. No change of that precision stays, and
+   `choice.csv` gives the case as the reason.
+
+`combination.json` holds the changes and options of each precision, and is written before the first pair.
+`choice.csv` holds the decision for each change, with its lines, the gain it needs, its best ratio alone, the
+precisions in which it was combined, its smallest and largest gain together, and the reason. `ncu-changes` profiles
+the combination from `combination.json`.
+
+**The gain that a change needs.** D-036 asks 10 %, or 15 % for a change of more than about 30 lines. The lines that
+each change added were counted in the commit that added it: lines of code in `cuda/` and in
+`src/pcbfield/fdtd_compiled.py` after the commit less before it, without empty lines, comments and docstrings (a
+script, not kept in the repo). Tests, scripts and documentation do not count.
+
+| Change | Commit | Lines | Gain needed |
+|---|---|---|---|
+| joined probes | 1b268d5 | 95 | 15 % |
+| material table | 594b6e1 | 117 | 15 % |
+| mixed precision | 1203209 | 69 | 15 % |
+| shared memory | 86d6061 | 74 | 15 % |
+| padded rows | f48c953 | 68 | 15 % |
+| one kernel | 7977d14 | 205 | 15 % |
+
+All of them have more than 30 lines, so each needs 15 %. The plan expected about 25 lines for joined probes; the
+commit has 95. D-044 counted 70 lines for shared memory in `fdtd_cuda.cu`; the net count there is 68, and 74 with
+`fdtd.h`, the bindings and Python. The table is `LINES` in `bench_fdtd.py`, so the script applies the rule itself.
+
+**Time limits,** from the durations of session 1 (`results/phase5/colab_s1/`). `test_session_2_fits_in_its_time`
+computes them:
+
+- The stage `changes` of session 1 ran 44 pairs (with the noise bands; D-044 counted 65 for the code after session 1)
+  in 718.8 s: 16.3 s per pair, with the models, T33 and the ten timed runs. `ncu-changes` took 7.6 s per profile, for 7.
+- Session 2 has 41 pairs in `changes` and at most 42 in `combination` (four changes in each precision, seven pairs per
+  case and precision). At 16.3 s per pair that is 670 s and 686 s. Their limits are 15 minutes, 1.3 times as long, the
+  same as in session 1. `ncu-changes` has 15 profiles, 114 s, with its old limit of 8 minutes.
+- The sanitizer ran 39 tests in 69.1 s in session 1. There are 107 now, which at the same rate take 190 s, within its
+  limit of 5 minutes. The other limits of session 1 stay too.
+- The whole session, with the stages of tests in proportion to their tests (107 short, 44 long) and T31 to its variants
+  (200 against 96), takes 33.2 minutes at these rates: within the 30 to 40 of D-036. The test asks every stage to fit
+  1.3 times into its limit. If `changes` and `combination`
+  both reached their limits, the last T34 would start in minute 37.8, before 45. No limit is above 15 minutes, so the
+  stages end within an hour. These are plans from the rates of session 1, not measurements.
+
+**The notebook** stays pinned (D-041). Session 2 has to run the commit that adds these stages, which cannot name
+itself. So the notebook gets `SESSION = 2` and the full hash of that commit in the commit after it.
+
+**The rehearsal** `phase5_session.sh 2 --device cpu --quick` runs on the laptop and in CI, after that of session 1. On
+the CPU only the changes of the C++ solver can be combined: the table, mixed precision, padded rows and one kernel.
+Times of a rehearsal cannot decide, so every change that was measured enters, and `choice.csv` says "not judged".
+
+**Checked so far, without a GPU:**
+- Tests on made-up rows of `verdicts.csv`: which changes enter, with a change that gains 12 % alone and enters, one
+  of 5 % that enters too, one that did not help and stays out, a loss of 0.969 that keeps a change out and one of
+  0.970 that does not, the table without a gain, a gain whose five ratios were not all above the noise, the order of
+  the changes and the pairs that exclude each other, in single and double, also with a table that gains more in
+  single but less than mixed precision in double. Then what stays: a change that helped alone and loses 5 %
+  together, one of 205 lines that gains 14.9 % together, one that gains exactly 15 %, a change of 30 lines that needs
+  10 % and one of 31 that needs 15 %, the table that gains nothing, the table that loses 5 %, a missing pair, and a
+  combination that failed T33 in one precision.
+- The stage with a stand-in for the solver whose times follow from the options: padded rows gain 22 % alone and nothing
+  next to the table, and do not stay; joined probes and the table do. The pairs, their order, the labels, `choice.csv`
+  and `combination.json` are as described above. A variant without the table, 1e-6 away from the combination, passes
+  T33 in a build with fused multiply-adds. When all changes together fail T33, and the solver without the table is
+  wrong by the same number, only the noise band is timed and nothing stays.
+- The rehearsal of session 2 passed on the laptop.
+- The CUDA code was compiled for the CPU again, as in D-042, with the threads of a block in reversed order. The new GPU
+  test passed there in 10 and in 1000 steps, also in forward order and under the address sanitizer with a check of
+  every array index; T31 was identical in all 200 cases, the 16 of the largest combinations among them. The stages
+  `changes` and `combination` ran on tiny grids with the emulated CUDA solver: they combined joined probes, padded rows,
+  the table and one kernel in single, and joined probes, padded rows, mixed precision and shared memory in double, and
+  no T33 failed.
+- 27 mutations were tried, and all were caught in the end. 25 were in the scripts: the rule alone and together (the
+  loss, the gain, 30 lines, the verdicts that count, the inverse of the ratio, the table, missing pairs), the order of
+  the changes and the pairs that exclude each other, rows of another session, the variants compared with plain in
+  place of the combination, the limit of T33, joined probes, the order of the options, the profile without the
+  combination or without `--changes`, the list, the order and the limits of session 2, and T31 without the
+  combinations. Two of them survived at first, a gain alone that counted without the verdict "helped" and options in
+  the order of the gains, and tests were added for both. Two more were in the emulated kernels, a sign in the kernel
+  with shared memory and a kernel with the table that leaves out a plane, and the new GPU test caught both.
+- A review before the commit found that the entry asked 15 % alone and that a combination that failed T33 still served
+  as a reference; both are fixed as described above. Ten more mutations of the rule were then tried and all are caught:
+  the combination timed after it failed T33, the failure left out of the decision, the variants all reported as
+  passed, no help asked alone, help without the verdict, no loss limit alone, 15 % asked alone again, the table's
+  exception checked before the loss together, the clash settled by the larger gain of either precision, and the gain
+  together asked to be above 15 % instead of at least 15 %. Three of these survived the earlier tests. The loss limit
+  together at exactly 0.97 cannot be tested: the gain is 1 / median, which is never exactly 0.97 in floating point.
+
+**Open:** all of session 2 on a GPU.

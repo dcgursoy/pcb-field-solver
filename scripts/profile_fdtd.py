@@ -1,13 +1,16 @@
 """What limits the CUDA kernels: hardware counters from Nsight Compute (design log, D-036, D-039).
 
 Usage: uv run --no-sync python scripts/profile_fdtd.py STAGE --output DIRECTORY [--session NAME]
-           [--cases NAME ...] [--precisions float32 float64] [--quick] [--device cpu]
+           [--cases NAME ...] [--precisions float32 float64] [--changes NAME ...] [--quick]
+           [--device cpu]
 
 STAGE is one of
     triad    do the counters of bytes agree with a kernel whose bytes are known?
     limits   the plain kernels: how busy the parts of the GPU are and what the threads wait for
     bytes    the plain kernels on three sizes: bytes read and written, and cache hit rates
-    changes  bytes of each change that does not depend on what the kernel before left in the cache
+    changes  bytes of each change that does not depend on what the kernel before left in the cache.
+             --changes chooses them by their names in CHANGES of bench_fdtd.py, all by default.
+             If the directory has the combination.json of bench_fdtd.py, also all of them together
     reuse    bytes of the plain kernels and of slabs, with the caches kept from kernel to kernel
 
 Each profile is a process of its own, profile_target.py under ncu. It takes ten time steps, and the
@@ -40,6 +43,7 @@ from pathlib import Path
 from bench_fdtd import (
     CHANGES,
     DOUBLE,
+    NAMES,
     SINGLE,
     TRIAD_BYTES,
     TRIAD_POINTS,
@@ -96,18 +100,31 @@ STAGES = {
 }
 
 
-def variants(stage, case, precision):
+def variants(stage, case, precision, names=NAMES, together=None):
     """The options of each profile. What slabs save only shows if the caches are kept.
 
-    What a change is compared with comes before it.
+    What a change is compared with comes before it. together are the options of all changes
+    together, or None.
     """
     options = [{}]
     for change in CHANGES if stage.changes else ():
+        if change.name not in names:
+            continue
         if case not in change.cases or precision not in change.precisions:
             continue
         if ("slab" in change.options) == stage.keep_caches:
             options += [o for o in (change.against, change.options) if o not in options]
+    if together and together not in options:
+        options.append(together)
     return options
+
+
+def combined_options(bench, stage, precision):
+    """All changes together, as the stage combination of bench_fdtd.py chose them, or None."""
+    path = bench.options.output / "combination.json"
+    if not stage.changes or stage.keep_caches or not path.exists():
+        return None
+    return json.loads(path.read_text()).get(precision, {}).get("options")
 
 
 # ---- the launches that have to be there ----------------------------------------------------------
@@ -311,6 +328,7 @@ def parse(argv):
     parser.add_argument("--cases", nargs="+", metavar="NAME")
     parser.add_argument("--precisions", nargs="+", choices=(SINGLE, DOUBLE))
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    parser.add_argument("--changes", nargs="+", choices=NAMES, metavar="NAME", help="for changes")
     parser.add_argument("--quick", action="store_true", help="tiny grids")
     parser.set_defaults(any_load=False, child="")  # for Bench
     options = parser.parse_args(argv)
@@ -320,6 +338,9 @@ def parse(argv):
     if unknown := set(options.cases) - set(STAGES[options.stage].cases):
         parser.error(f"{options.stage} has no case {', '.join(sorted(unknown))}")
     options.precisions = options.precisions or [SINGLE, DOUBLE]
+    if options.changes and options.stage != "changes":
+        parser.error("--changes is only for the stage changes")
+    options.changes = options.changes or NAMES
     options.output = options.output.resolve()
     return options
 
@@ -351,7 +372,8 @@ def profile_solver(bench, stage, ecc):
                 print("REHEARSAL: the C++ solver takes the steps, without ncu")
                 profile(bench, stage, case.name, where, {}, [])
                 continue
-            for options in variants(stage, case.name, precision):
+            together = combined_options(bench, stage, precision)
+            for options in variants(stage, case.name, precision, bench.options.changes, together):
                 asked = launches_of_a_step(bench.module, shape, points_of_probes, options)
                 launches = profile(bench, stage, case.name, where, options, asked)
                 write_profile(bench, stage, where, label(options), launches, ecc)

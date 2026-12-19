@@ -1,8 +1,8 @@
-"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038, D-041 to D-046).
+"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038, D-041 to D-047).
 
 Usage: uv run --no-sync python scripts/bench_fdtd.py STAGE --device DEVICE --output DIRECTORY
            [--session NAME] [--cases NAME ...] [--precisions float32 float64] [--threads N ...]
-           [--flags-python PATH] [--quick] [--any-load]
+           [--changes NAME ...] [--flags-python PATH] [--quick] [--any-load]
 
 STAGE is one of
     triad    a[i] = b[i] + s * c[i], for the bandwidth that a simple kernel reaches
@@ -10,7 +10,12 @@ STAGE is one of
              the first steady stage that wrote to this directory?
     curves   speed and memory of the plain solver on each case
     changes  each change of the CUDA solver against the plain one, in pairs. The kernel with shared
-             memory is compared with the plain one on blocks of the same shape
+             memory is compared with the plain one on blocks of the same shape. --changes chooses
+             changes by their names in CHANGES, all of them by default
+    combination
+             which changes may stay, by the rows that the stage changes wrote to this directory; all
+             of them together against plain, and together against together without one of them;
+             then which of them stay (D-036, D-047)
     fmad     curves on the two cases that compare the builds with and without fused multiply-adds.
              It runs in four processes: normal, without, without, normal. The last one compares them
     flags    is the C++ solver faster with -march=x86-64-v3 -ffp-contract=off? Such a build needs an
@@ -27,12 +32,15 @@ the machine was not steady, and on the laptop everything is run once more. --any
 it runs at once and only once, and labels every row "machine not steady".
 
 --quick is a rehearsal on tiny grids. It runs the same code, but its times mean nothing. Only a
-rehearsal may run steady, changes, fmad or triad without a GPU.
+rehearsal may run steady, changes, combination, fmad or triad without a GPU. There combination takes
+every change that was measured, because times cannot decide, and only those of the C++ solver.
 
 Every run is a row, written at once. The files are
     throughput.csv   triad, steady, curves, fmad and flags
-    pairs.csv        changes: which solver ran when, and how long
+    pairs.csv        changes and combination: which solver ran when, and how long
     verdicts.csv     the ratios of each pair and what D-036 calls them, also for fmad and flags
+    combination.json the changes that the stage combination put together in each precision
+    choice.csv       which changes stay, and why
     memory.csv       counted and measured bytes of each solver
     correctness.csv  T33 to T35, and whether the machine of the CPU curves was steady
     gate.csv         each look at the laptop before CPU curves: power source, power plan and load
@@ -45,6 +53,7 @@ written before that stays.
 import argparse
 import csv
 import json
+import math
 import os
 import platform
 import subprocess
@@ -256,6 +265,7 @@ CASES = {
 
 @dataclass(frozen=True)
 class Change:
+    name: str  # for --changes. Variants of one change, such as blocks of other shapes, share it
     options: dict  # of CudaOptions in cuda/fdtd.h
     cases: tuple
     precisions: tuple = (SINGLE, DOUBLE)
@@ -265,27 +275,52 @@ class Change:
 
 
 CHANGES = (
-    Change({"join_probes": True}, ("via80", "via20", "box-cpml-256")),
+    Change("join_probes", {"join_probes": True}, ("via80", "via20", "box-cpml-256")),
     *(
-        Change({"block_z": z, "block_y": y}, ("via20", "box-cpml-256"), (SINGLE,))
+        Change("blocks", {"block_z": z, "block_y": y}, ("via20", "box-cpml-256"), (SINGLE,))
         for z, y in ((64, 4), (128, 1), (1, 128))
     ),
-    *(Change({"slab": n}, ("via20", "box-cpml-256", "box-cpml-192")) for n in (1, 2, 4, 16)),
-    Change({"material_table": True}, ("via80", "via20", "box-cpml-256")),
-    Change({"mixed_precision": True}, ("via80", "via20", "box-cpml-256"), (DOUBLE,)),
-    # Where the rows are not a multiple of 32 points already. On box-cpml-256 it changes nothing.
-    Change({"pad_rows": True}, ("via80", "via20", "rows-255", "rows-257")),
-    Change({"one_kernel": True}, ("via80", "via20", "box-cpml-256")),
+    *(
+        Change("slabs", {"slab": n}, ("via20", "box-cpml-256", "box-cpml-192"))
+        for n in (1, 2, 4, 16)
+    ),
+    Change("material_table", {"material_table": True}, ("via80", "via20", "box-cpml-256")),
     Change(
+        "mixed_precision", {"mixed_precision": True}, ("via80", "via20", "box-cpml-256"), (DOUBLE,)
+    ),
+    # Where the rows are not a multiple of 32 points already. On box-cpml-256 it changes nothing.
+    Change("pad_rows", {"pad_rows": True}, ("via80", "via20", "rows-255", "rows-257")),
+    Change("one_kernel", {"one_kernel": True}, ("via80", "via20", "box-cpml-256")),
+    Change(
+        "shared_memory",
         {**fdtd_cases.SHARED_BLOCK, "shared_memory": True},
         ("via80", "via20", "box-cpml-256"),
         against=fdtd_cases.SHARED_BLOCK,
     ),
 )
+NAMES = tuple(dict.fromkeys(change.name for change in CHANGES))
+
+
+def groups_of_changes(names, case, precision):
+    """(against, list of options) for each plain solver of a case and the changes compared with it.
+
+    A group has one pair more than it has changes: the plain solver against a second one.
+    """
+    here = [
+        change
+        for change in CHANGES
+        if change.name in names and case in change.cases and precision in change.precisions
+    ]
+    return [
+        (against, [change.options for change in group])
+        for against, group in groupby(here, key=lambda change: change.against)
+    ]
+
 
 STAGE_CASES = {
     "steady": ("box-cpml-256",),
     "changes": ("via80", "via20", "box-cpml-256", "box-cpml-192", "rows-255", "rows-257"),
+    "combination": ("via80", "via20", "box-cpml-256"),
     "fmad": ("box-cpml-192", "via20"),
     "flags": ("box-cpml-128", "via80"),
     "triad": (),
@@ -336,6 +371,10 @@ COLUMNS = {
     "profile.csv": [*RUN, "variant", "ecc", "caches", "kernel", "launches"]
     + ["metric", "unit", "value"],
     "gate.csv": [*RUN, "checked", "power_source", "power_plan", "load", "windows_loads", "result"],
+    # lines: of the change's code; best_alone: its largest ratio of the stage changes; gains: time
+    # of the combination without it over the time of the combination
+    "choice.csv": [*RUN, "change", "lines", "gain_needed", "best_alone", "combined_in"]
+    + ["smallest_gain", "largest_gain", "kept", "reason"],
 }
 
 
@@ -802,9 +841,8 @@ def changes(bench):
         for precision in precisions:
             where = names | {"precision": precision}
             problem = CompiledProblem(model, precision)
-            here = [c for c in CHANGES if case.name in c.cases and precision in c.precisions]
-            for against, group in groupby(here, key=lambda change: change.against):
-                variants = [change.options for change in group]
+            groups = groups_of_changes(bench.options.changes, case.name, precision)
+            for against, variants in groups:
                 compare_with_plain(bench, model, problem, noise, where, against, variants)
             del problem  # or it would still take memory while the next one is made
         del model, noise
@@ -820,7 +858,9 @@ def what_runs(bench, options):
 def compare_with_plain(bench, model, problem, noise, where, against, list_of_options):
     """First plain against a second plain solver, which gives the noise band. Then each variant.
 
-    against has the options of both plain solvers: none, or another shape of the blocks.
+    against has the options of both plain solvers: none, another shape of the blocks, or in the
+    stage combination all changes together. T33 holds a variant to the limit of the two together.
+    Returns for each variant if it passed T33 and was timed.
     """
     plain_name, against = what_runs(bench, against)
     plain = bench.make_solver(model, problem, where, against)
@@ -830,9 +870,10 @@ def compare_with_plain(bench, model, problem, noise, where, against, list_of_opt
     plain.run(bench.protocol.warmup_steps)
     steps = bench.steps_for_a_run(plain)
 
-    band = None
+    band, timed = None, []
     for options in (None, *list_of_options):
-        if options is None:
+        again = options is None
+        if again:
             name, options = f"{plain_name} again", against
         else:
             name, options = what_runs(bench, options)
@@ -841,7 +882,7 @@ def compare_with_plain(bench, model, problem, noise, where, against, list_of_opt
         variant.run(bench.protocol.check_steps)
         difference, identical = compare(variant, expected)
         fused = bench.columns["fused_multiply_adds"]
-        limit = t33_limit(options, where["precision"], fused)
+        limit = t33_limit(against | options, where["precision"], fused)
         passed = identical if limit == "identical" else difference <= limit
         if bench.check("T33", where, name, difference, limit, passed):  # or it is not timed
             variant.run(bench.protocol.warmup_steps)
@@ -849,9 +890,12 @@ def compare_with_plain(bench, model, problem, noise, where, against, list_of_opt
             band = band or ratios
             write_verdict(bench, where, name, plain_name, ratios, band)
         if band is None:
-            print("The plain solver does not repeat its own result, so no change is compared.")
-            return
+            print(f"{plain_name} does not repeat its own result, so nothing is compared with it.")
+            return [False] * len(list_of_options)
+        if not again:
+            timed.append(passed)
         del variant  # gives its memory back before the next one is made
+    return timed
 
 
 def results_of(solver):
@@ -896,6 +940,242 @@ def write_verdict(bench, where, name, plain_name, ratios, band):
         f"times as long, {min(ratios):.3f} to {max(ratios):.3f}: {text}",
         flush=True,
     )
+
+
+# ---- the combination (D-036, D-047) -------------------------------------------------------------
+
+RULE_CASES = ("via80", "via20", "box-cpml-256")  # where a change has to gain, and must not lose
+GAIN, LONG_GAIN, LONG = 1.10, 1.15, 30  # what a change has to gain, and one of more than LONG lines
+LOSS = HURT  # a change may lose no more than 3 %: plain over it at least 0.97
+# Lines of solver code that each change added: in cuda/ and src/pcbfield/fdtd_compiled.py, without
+# empty lines, comments and docstrings, after the commit that added the change less before it
+# (D-047). All of them have more than LONG.
+LINES = {
+    "join_probes": 95,  # 1b268d5
+    "material_table": 117,  # 594b6e1
+    "mixed_precision": 69,  # 1203209
+    "shared_memory": 74,  # 86d6061
+    "pad_rows": 68,  # f48c953
+    "one_kernel": 205,  # 7977d14
+}
+# It helped in session 1 (V-015) and is not measured alone again.
+FROM_SESSION_1 = ("join_probes",)
+# The solvers refuse these pairs (Storage in cuda/fdtd_storage.h, make_launches in fdtd_cuda.cu).
+EXCLUDED = (
+    {"material_table", "mixed_precision"},
+    {"one_kernel", "mixed_precision"},
+    {"one_kernel", "shared_memory"},
+)
+
+
+def change_named(name):
+    (change,) = [change for change in CHANGES if change.name == name]
+    return change
+
+
+def options_of(names):
+    """The options of a solver with all these changes, always in the same order."""
+    together = {}
+    for name in LINES:
+        if name in names:
+            together |= change_named(name).options
+    return together
+
+
+def needed_gain(name):
+    return LONG_GAIN if LINES[name] > LONG else GAIN
+
+
+def percent(ratio):
+    return round(100 * (ratio - 1))
+
+
+def rows_of(rows, change, against):
+    """The rows of verdicts.csv of a comparison, on the cases of the rule, by (case, precision)."""
+    found = {}
+    for row in rows:
+        case = row["case"].removesuffix(" (quick)")
+        if (row["change"], row["against"]) == (change, against) and case in RULE_CASES:
+            found[case, row["precision"]] = row
+    return found
+
+
+def alone(rows, name):
+    """The rows of a change in the stage changes, by case and precision."""
+    change = change_named(name)
+    return rows_of(rows, label(change.options), label(change.against))
+
+
+def why_not_combined(name, rows, judged=True):
+    """Why a change does not enter the combination, None if it does.
+
+    rows are those of the stage changes. Alone, a change has to help measurably on one case of the
+    rule and lose no more than 3 % on any of them. How much it has to gain is asked only of the gain
+    in the combination (D-036). The material table also enters without a gain, because it saves
+    memory. Times of a rehearsal cannot decide, so there every change that was measured enters.
+    """
+    if name in FROM_SESSION_1:
+        return None
+    found = alone(rows, name)
+    if not judged:
+        return None if found else "not measured alone"
+    change = change_named(name)
+    asked = {(case, p) for case in change.cases if case in RULE_CASES for p in change.precisions}
+    if missing := sorted(asked - found.keys()):
+        return "not measured alone on " + ", ".join(" ".join(where) for where in missing)
+    ratios = {where: float(row["median"]) for where, row in found.items()}
+    worst = min(ratios, key=ratios.get)
+    if ratios[worst] < LOSS:
+        return f"loses more than 3 % alone: {ratios[worst]:.3f} on {' '.join(worst)}"
+    if name == "material_table":
+        return None
+    if not any(row["verdict"] == "helped" for row in found.values()):
+        return "did not help alone on any case of the rule"
+    return None
+
+
+def combine(rows, names, precision):
+    """The changes of names that go together in one precision, and why the others do not.
+
+    The change that gained most alone comes first. A change that the solver cannot combine with one
+    taken before is left out. rows are those of the stage changes.
+    """
+
+    def best(name):
+        if name in FROM_SESSION_1:
+            return math.inf
+        ratios = [float(r["median"]) for (_, p), r in alone(rows, name).items() if p == precision]
+        return max(ratios, default=0)
+
+    chosen, left_out = [], {}
+    here = [name for name in names if precision in change_named(name).precisions]
+    for name in sorted(here, key=best, reverse=True):
+        if clash := [other for other in chosen if {name, other} in EXCLUDED]:
+            left_out[name] = f"cannot be combined with {clash[0]}, which gained more alone"
+        else:
+            chosen.append(name)
+    return chosen, left_out
+
+
+def decide(rows, chosen, failed=None):
+    """Whether each change of the combination stays: kept is "yes" or "no", and the reason.
+
+    rows are those of the stage combination, chosen has the changes of each precision. The gain of a
+    change is the time of the combination without it over the time of the combination (D-036). It
+    counts if the solver without the change was slower by the verdict "hurt". It has to be measured
+    on every case of the rule, in every precision in which the change was combined. failed has the
+    cases of each precision in which the combination failed T33: no change of it stays.
+    """
+    decisions = {}
+    for name in dict.fromkeys(name for names in chosen.values() for name in names):
+        wrong = [
+            f"{case} {precision}"
+            for precision, names in chosen.items()
+            if name in names
+            for case in (failed or {}).get(precision, [])
+        ]
+        if wrong:
+            reason = "the combination failed T33 on " + ", ".join(wrong)
+            decisions[name] = {"gains": {}, "kept": "no", "reason": reason}
+            continue
+        gains, counted, missing = {}, [], []
+        for precision, names in chosen.items():
+            if name not in names:
+                continue
+            without = options_of([other for other in names if other != name])
+            found = rows_of(rows, label(without), label(options_of(names)))
+            for case in RULE_CASES:
+                if (row := found.get((case, precision))) is None:
+                    missing.append(f"{case} {precision}")
+                    continue
+                gains[case, precision] = 1 / float(row["median"])
+                if row["verdict"] == "hurt":
+                    counted.append(gains[case, precision])
+        decisions[name] = {"gains": gains} | judge_gains(name, gains, counted, missing)
+    return decisions
+
+
+def judge_gains(name, gains, counted, missing):
+    if missing:
+        return {"kept": "no", "reason": "not measured together on " + ", ".join(missing)}
+    worst = min(gains, key=gains.get)
+    if gains[worst] < LOSS:
+        reason = f"loses more than 3 % together: {gains[worst]:.3f} on {' '.join(worst)}"
+        return {"kept": "no", "reason": reason}
+    if max(counted, default=0) >= needed_gain(name):
+        return {"kept": "yes", "reason": f"gains {max(counted):.3f} together"}
+    if name == "material_table":
+        return {"kept": "yes", "reason": "loses no more than 3 % together, and saves memory"}
+    return {"kept": "no", "reason": f"gains less than {percent(needed_gain(name))} % together"}
+
+
+def combination(bench):
+    """All changes that may stay, together against plain and together against all but one.
+
+    In a rehearsal on the CPU only the changes of the C++ solver can be combined.
+    """
+    output, session = bench.options.output, bench.columns["session"]
+    rows = read_rows(output / "verdicts.csv")
+    measured = [row for row in rows if (row["stage"], row["session"]) == ("changes", session)]
+    names = list(LINES)
+    if bench.device == "cpu":
+        names = [name for name in names if change_named(name).options.keys() <= CPU_OPTIONS]
+        print(f"REHEARSAL: only the changes of the C++ solver are combined: {', '.join(names)}")
+    reasons = {name: why_not_combined(name, measured, bench.judges_speed) for name in names}
+    candidates = [name for name in names if reasons[name] is None]
+    chosen, notes = {}, {name: [] for name in names}
+    for precision in bench.options.precisions:
+        chosen[precision], left_out = combine(measured, candidates, precision)
+        for name, reason in left_out.items():
+            notes[name].append(f"{precision}: {reason}")
+        print(f"{precision}: {', '.join(chosen[precision]) or 'nothing'} together", flush=True)
+    combined = {p: {"changes": n, "options": options_of(n)} for p, n in chosen.items()}
+    (output / "combination.json").write_text(json.dumps(combined, indent=2) + "\n")
+
+    failed = {precision: [] for precision in chosen}  # where all together failed T33
+    for case, precisions in bench.cases():
+        model, names_of_case = bench.build(case)
+        noise = Noise(model)
+        for precision in precisions:
+            if not chosen[precision]:
+                continue
+            where = names_of_case | {"precision": precision}
+            problem = CompiledProblem(model, precision)
+            together = options_of(chosen[precision])
+            (passed,) = compare_with_plain(bench, model, problem, noise, where, {}, [together])
+            if passed:
+                but_one = [
+                    options_of([other for other in chosen[precision] if other != name])
+                    for name in chosen[precision]
+                ]
+                compare_with_plain(bench, model, problem, noise, where, together, but_one)
+            else:  # a wrong solver is the reference of nothing (D-036: it is not timed)
+                failed[precision].append(where["case"])
+            del problem
+        del model, noise
+
+    rows = read_rows(output / "verdicts.csv")
+    now = [r for r in rows if r["started"] == bench.columns["started"]]
+    decisions = decide(now, chosen, failed)
+    for name in names:
+        decision = decisions.get(name)
+        if not bench.judges_speed:
+            decision = (decision or {}) | {"kept": "not judged", "reason": "a rehearsal"}
+        elif decision is None:  # it was not combined
+            decision = {"kept": "no", "reason": reasons[name] or "not combined"}
+        write_choice(bench, name, measured, chosen, decision, notes[name])
+
+
+def write_choice(bench, name, measured, chosen, decision, notes):
+    ratios = [float(row["median"]) for row in alone(measured, name).values()]
+    gains = decision.get("gains", {}).values()
+    reason = "; ".join([decision["reason"], *notes])
+    values = {"change": name, "lines": LINES[name], "gain_needed": needed_gain(name)}
+    values |= {"best_alone": max(ratios, default="")}
+    values |= {"combined_in": " ".join(p for p, names in chosen.items() if name in names)}
+    values |= {"smallest_gain": min(gains, default=""), "largest_gain": max(gains, default="")}
+    bench.write("choice.csv", **values, kept=decision["kept"], reason=reason)
+    print(f"{name}: kept {decision['kept']}, {reason}", flush=True)
 
 
 def fmad(bench):
@@ -977,6 +1257,7 @@ STAGES = {
     "steady": steady,
     "curves": curves,
     "changes": changes,
+    "combination": combination,
     "fmad": fmad,
     "flags": flags,
 }
@@ -991,6 +1272,7 @@ def parse(argv):
     parser.add_argument("--cases", nargs="+", choices=CASES, metavar="NAME")
     parser.add_argument("--precisions", nargs="+", choices=(SINGLE, DOUBLE))
     parser.add_argument("--threads", type=int, nargs="+", help="for the curves of the C++ solver")
+    parser.add_argument("--changes", nargs="+", choices=NAMES, metavar="NAME", help="for changes")
     parser.add_argument("--flags-python", type=Path, help="python of the build for flags")
     parser.add_argument("--quick", action="store_true", help="rehearse on tiny grids")
     parser.add_argument("--any-load", action="store_true", help="a trial on a busy laptop")
@@ -999,7 +1281,8 @@ def parse(argv):
     options = parser.parse_args(argv)
     if options.device == "numpy" and options.stage != "curves":
         parser.error("the NumPy solver only has curves")
-    if options.device == "cpu" and options.stage in ("steady", "changes", "fmad", "triad"):
+    rehearsal_only = ("steady", "changes", "combination", "fmad", "triad")
+    if options.device == "cpu" and options.stage in rehearsal_only:
         if not options.quick:
             parser.error(f"{options.stage} without a GPU is only a rehearsal: add --quick")
     if options.stage == "flags" and not options.child:
@@ -1015,6 +1298,9 @@ def parse(argv):
     if unknown := [name for name in options.cases if name not in allowed]:
         parser.error(f"{options.stage} has no case {', '.join(unknown)}")
     options.precisions = options.precisions or [SINGLE, DOUBLE]
+    if options.changes and options.stage != "changes":
+        parser.error("--changes is only for the stage changes")
+    options.changes = options.changes or NAMES
     if options.threads and (options.stage, options.device) != ("curves", "cpu"):
         parser.error("--threads is only for the curves of the C++ solver")
     if options.device == "numpy":

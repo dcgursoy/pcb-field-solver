@@ -70,8 +70,10 @@ def main(arguments):
     # numbers of NumPy.
     variants = [{}, *fdtd_cases.LAUNCH_OPTIONS, *fdtd_cases.TABLE_OPTIONS]
     variants += [*fdtd_cases.SHARED_OPTIONS, *fdtd_cases.ONE_KERNEL_OPTIONS]
+    variants += fdtd_cases.COMBINED_OPTIONS
     if options.device == "cpu":
         variants = [{}, {"material_table": True}, {"pad_rows": True}, {"one_kernel": True}]
+        variants.append({"material_table": True, "pad_rows": True, "one_kernel": True})
     rows = []
     for name, boundaries in fdtd_cases.BOUNDARIES.items():
         model = fdtd_cases.busy_model_with_more_probes(boundaries)

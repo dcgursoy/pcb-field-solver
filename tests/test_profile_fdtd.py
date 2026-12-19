@@ -279,6 +279,22 @@ def test_profiles_of_a_stage(scripts, stand_in, tmp_path, stage):
     )
 
 
+def test_chosen_changes_and_all_of_them_together(scripts, stand_in, tmp_path):
+    """Session 2 profiles the changes it measures, and what the stage combination put together."""
+    together = JOIN | TABLE | PAD
+    combined = {SINGLE: {"changes": ["join_probes", "material_table", "pad_rows"]}}
+    combined[SINGLE]["options"] = together
+    combined[DOUBLE] = {"changes": [], "options": {}}
+    (tmp_path / "combination.json").write_text(json.dumps(combined))
+    command = ["changes", "--output", str(tmp_path), "--changes", "material_table", "shared_memory"]
+    assert scripts.profile_fdtd.main(command) == 0
+    expected = [(SINGLE, options) for options in ({}, TABLE, *SHARED, together)]
+    expected += [(DOUBLE, options) for options in ({}, TABLE, *SHARED)]
+    assert [(p["precision"], p["options"]) for p in stand_in.programs] == expected
+    variants = {row["variant"] for row in read(tmp_path / "profile.csv")}
+    assert "join_probes=True material_table=True pad_rows=True" in variants
+
+
 def test_new_kernels_are_profiled_under_their_names(scripts, stand_in, tmp_path):
     """Otherwise their bytes could not be told from those of the plain kernels."""
     command = ["changes", "--output", str(tmp_path), "--precisions", DOUBLE]
@@ -584,7 +600,13 @@ def test_rehearsal(scripts, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "arguments", [["limits", "--device", "cpu"], ["reuse", "--cases", "via20"]]
+    "arguments",
+    [
+        ["limits", "--device", "cpu"],
+        ["reuse", "--cases", "via20"],
+        ["reuse", "--changes", "slabs"],
+        ["changes", "--changes", "no_such_change"],
+    ],
 )
 def test_arguments_that_make_no_sense_are_refused(scripts, tmp_path, arguments):
     with pytest.raises(SystemExit):
