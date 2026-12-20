@@ -1,10 +1,11 @@
 """Tests of scripts/profile_fdtd.py and profile_target.py.
 
-There is no GPU here, and the repository holds real output of ncu for one launch only
-(test_gpu_check.py). So a stand-in takes the place of ncu and of the CUDA solver. It runs the
-program that ncu would run, notes every launch, applies the filters of the command line itself and
-prints a table in the format of the real output. The tests can then say which launches were
-profiled. They cannot say that ncu takes the options in the same way.
+There is no GPU here, and the tests have to choose which launches ncu sees. So a stand-in takes
+the place of ncu and of the CUDA solver. It runs the program that ncu would run, notes every launch,
+applies the filters of the command line itself and prints a table in the format of the real output,
+whose header is that of the first Colab session's files in results/phase5/colab_s1/ncu/. The tests
+can then say which launches were profiled. They cannot say that ncu takes the options in the same
+way.
 """
 
 import argparse
