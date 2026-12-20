@@ -1,4 +1,4 @@
-"""Cross-check of the lines of Phase 3 with openEMS: tests T13, T13p and T14 of the validation plan.
+"""Cross-check of the lines of Phase 3 with openEMS: tests T13, T13p and T14 (design log, V-009).
 
 Two cases of the example board (examples/stackups/six_layer.yaml), each run on the same mesh by the
 C++ CPU solver in double precision and by openEMS v0.37.0 (single precision, its default):
@@ -25,7 +25,7 @@ fit of the matched stripline gives a real Zc, and the records end quiet.
 
 It writes results/phase3/openems.csv (a row per measure, with its limit), openems_frequencies.csv
 and openems_runs.csv (steps and times), and results/phase3/openems.md. The limits were fixed before
-the runs (plan of Phase 3, section 10); a miss is reported as FAIL, never passed with a wider limit.
+the runs (design log, V-009); a miss is reported as FAIL, never passed with a wider limit.
 
 Usage: uv run --no-sync python analysis/phase3_openems.py [WORK_DIR]
 
@@ -59,7 +59,7 @@ MS_MARGIN = 15  # h, the smallest box for the board's microstrips (D-025)
 WIDE_LENGTH = 5 * MM
 QUIET_CHUNK = 2000  # steps, the chunk of line3d.run_until_quiet
 
-LIMITS = {  # fixed before the runs (plan of Phase 3, section 10)
+LIMITS = {  # fixed before the runs (design log, V-009)
     "T13 SL Zc": 1e-3,
     "T13 SL eps_eff": 5e-4,
     "T13 MS Zc": 2e-3,

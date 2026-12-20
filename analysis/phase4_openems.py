@@ -1,4 +1,4 @@
-"""Cross-check of the via with openEMS: test T29 of the validation plan of Phase 4.
+"""Cross-check of the via with openEMS: test T29 of Phase 4 (design log, V-013).
 
 The via of analysis/phase4_via.py on the middle grid of T28's first set, 56.6 um, 0.25 to 20 GHz in
 steps of 0.05 GHz. openEMS v0.37.0 runs the full width of the board in single precision, excited by
@@ -11,7 +11,7 @@ from the source instead of the 1 mm of the production runs. The lines are longer
 the rest of the mesh is that of the production runs.
 
 --return, with the return vias: our solver runs on the same mesh, and T29 is judged, over 1 to
-20 GHz as the plan's tests are unless it says otherwise:
+20 GHz (design log, D-034):
 
 - largest |S - S ours| <= 5e-3, set F;
 - the mesh openEMS was set up with equals the case;
@@ -25,7 +25,7 @@ the difference that this makes there.
 openEMS's own evaluation of its port (native, T14 in Phase 3) is reported too.
 
 It writes results/phase4/via_openems_return.{csv,md} or via_openems_none.{csv,md}, with
-_frequencies.csv and _runs.csv. The limits were fixed before the runs (plan of Phase 4, section 5).
+_frequencies.csv and _runs.csv. The limits were fixed before the runs (design log, V-013).
 
 Usage: uv run --no-sync python analysis/phase4_openems.py --return | --none [WORK_DIR]
 

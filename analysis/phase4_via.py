@@ -18,7 +18,7 @@ precision:
     a + b f^2 over 1 to 4 GHz extended down (line_cases.static_fit), to 2e-4.
   The run is then continued to twice its length and fitted again (B-014).
 - The length of the via records: both via cases, with and without the return vias, at the
-  coarsest grid of the plan (cells of 0.08 mm) and the layout of the production runs with the gap
+  coarsest grid of D-032 (cells of 0.08 mm) and the layout of the production runs with the gap
   g. Each run is continued to twice its length and S fitted again. Small T17 showed a part at low
   frequencies that grows with the length of the record (D-029); this measures it on the via, at
   0.25 GHz and over the band. The change at 0.25 GHz must be at most 1e-3, the limit of the fix
@@ -31,11 +31,11 @@ It writes results/phase4/via_lines.csv (a row per measure, with its limit), via_
 With --via the script makes the production runs of both via cases, with the gap g that --lines
 wrote to via_lines.csv (V-012):
 
-- The rule of the plan's section 6: both cases at 56.6 um first. From their steps and rates the
-  runs at 40 and 28.3 um are projected (cells x steps x dt ratio / rate). Production is at 28.3 um,
-  with grids 56.6, 40 and 28.3 um, if no run there projects above 15 min and all of them together
-  not above 90 min; otherwise at 40 um, with grids 80, 56.6 and 40 um with return vias and 56.6
-  and 40 um without. If a run at 40 um projects above 15 min, the script stops.
+- The grid rule, fixed before the runs (design log, V-012): both cases at 56.6 um first. From
+  their steps and rates the runs at 40 and 28.3 um are projected (cells x steps x dt ratio / rate).
+  Production is at 28.3 um, with grids 56.6, 40 and 28.3 um, if no run there projects above 15 min
+  and all of them together not above 90 min; otherwise at 40 um, with grids 80, 56.6 and 40 um with
+  return vias and 56.6 and 40 um without. If a run at 40 um projects above 15 min, the script stops.
 - On every grid: T24, largest |S12 - S21| <= 1e-3; T25, largest singular value of S <= 1 + 1e-3;
   T26, largest |S(N) - S(F)| <= 2e-3; with return vias T27, S at DC from a + b f + c f^2 over 0.25
   to 2 GHz within 5e-3 of [[0, 1], [1, 0]] (reported without them).
@@ -75,8 +75,8 @@ results/phase4/via_repeat80.csv, via_repeat80_runs.csv and via_repeat80.md.
 analysis/phase4_via_uncertainty.py makes the stated uncertainty and the figure from the files of
 --via, --refine, --converge and --repeat80, without a run.
 
-The limits were fixed before the runs (plan of Phase 4, section 5); a miss is reported as FAIL,
-never passed with a wider limit.
+The limits were fixed before the runs (design log, D-033 for T23, V-012 for T24 to T28); a miss is
+reported as FAIL, never passed with a wider limit.
 
 Usage: uv run --no-sync python analysis/phase4_via.py MODE, with MODE one of
 --lines, --via, --refine, --converge, --repeat80
@@ -109,7 +109,7 @@ LINES_QUIET = 1e-5  # ten times below the tightest limit that the run feeds, T23
 LINES_MIN_TIME = 2e-9
 VIA_FINEST = 0.08 * MM
 GAPS = (*line_cases.CANDIDATE_GAPS, line_cases.REFERENCE_GAP)
-LIMITS = {  # fixed before the runs (plan of Phase 4, section 5)
+LIMITS = {  # fixed before the runs (design log, D-033 and V-012)
     "T23 gap": 8 * MM,
     "T23a": line_cases.T8_LIMIT,
     "T23b": 1e-9,
@@ -121,7 +121,7 @@ LIMITS = {  # fixed before the runs (plan of Phase 4, section 5)
     "T27": 5e-3,
     "T28": 1e-2,
 }
-# The grids of the via runs, by their finest cell (D-032), and the rule of the plan's section 6:
+# The grids of the via runs, by their finest cell (D-032), and the grid rule (V-012):
 # the via runs at 56.6 um first; from these runs the times at 40 and 28.3 um are projected.
 G80, G56, G40, G28 = (g * MM for g in (0.08, 0.0566, 0.04, 0.0283))
 GRIDS_28 = (G56, G40, G28)  # rule 1, both cases
@@ -147,7 +147,7 @@ DOUBLED = (False,)  # the case whose production runs are continued to twice thei
 T27_TOP = 2e9  # Hz, the top of the fit a + b f + c f^2 of T27
 PI_TOP = 5e9  # Hz, the top of the fit of the pi network
 # The equivalent radius of a square conductor of side a is 0.5902 a, so its round diameter is
-# 2 x 0.5902 a (plan, section 4.1).
+# 2 x 0.5902 a (design log, V-012).
 ROUND = 2 * 0.5902
 TDR_BEFORE, TDR_AFTER = 0.1e-9, 0.6e-9  # s, the part of Z(t) that is shown and reported
 
@@ -480,7 +480,7 @@ def fit_residual(two):
 
 
 def projected_seconds(board, gap, finest, run):
-    """Projected solver time of a run on the grid `finest`, from a measured run (plan, section 6).
+    """Projected solver time of a run on the grid `finest`, from a measured run (grid rule, V-012).
 
     The run lasts as long in time as the measured one, so its steps scale with 1 / dt (but are at
     least echo_steps), and it runs at the measured rate in cells per second: cells x steps / rate.
@@ -496,7 +496,7 @@ def projected_seconds(board, gap, finest, run):
 
 
 def production_grids(record, board, gap, first):
-    """The grids of the via runs by the rule of the plan's section 6, from the runs at 56.6 um.
+    """The grids of the via runs by the grid rule (V-012), from the runs at 56.6 um.
 
     first[return_vias] is the TwoPortRun of a case at 56.6 um. Returns {return_vias: grids,
     coarse to fine}, or None if a run at 40 um projects above 15 min (rule 3: stop and ask).
@@ -835,7 +835,7 @@ def via():
     grids = production_grids(record, board, gap, {r: runs[r, G56] for r in (True, False)})
     if grids is None:
         record.write()
-        sys.exit("STOP: rule 3 of the plan's section 6; the lead must decide")
+        sys.exit("STOP: rule 3 of the grid rule (V-012); the lead must decide")
     for return_vias, case_grids in grids.items():
         for finest in case_grids:
             if (return_vias, finest) not in runs:

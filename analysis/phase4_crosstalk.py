@@ -42,7 +42,7 @@ and FEXT at every mm of length, in both resistors), crosstalk_frequencies.csv (|
 at 10, 50 and 100 mm), crosstalk_waveforms.csv (NEXT(t) and FEXT(t) at the same lengths, to 1.6 ns),
 crosstalk.md and figures/phase4_crosstalk.png.
 
-The limits were fixed before the runs (plan of Phase 4, section 5); a miss is reported as FAIL,
+The limits were fixed before the runs (design log, V-011); a miss is reported as FAIL,
 never passed with a wider limit.
 
 Usage: uv run --no-sync python analysis/phase4_crosstalk.py --modes | --crosstalk
@@ -94,7 +94,7 @@ SPACINGS = (1, 2, 3)  # edge to edge, in widths of the trace
 MODE_ROWS = {"even": 0, "odd": 1}  # the rows of impedance.mode_capacitances
 MODES = tuple(MODE_ROWS)
 GAPS = (*line_cases.CANDIDATE_GAPS, line_cases.REFERENCE_GAP)
-LIMITS = {  # fixed before the runs (plan of Phase 4, section 5)
+LIMITS = {  # fixed before the runs (design log, V-011)
     "T18": 2e-4,
     "T19 gap": 8 * MM,
     "T19": line_cases.T8_LIMIT,
@@ -399,7 +399,7 @@ LENGTHS = np.arange(1, 101) * MM  # the curves against length, in steps of 1 mm
 WAVEFORMS = (-0.2e-9, 1.6e-9)  # s
 # The largest slope of the edge, 1 / (sigma sqrt(2 pi)): the edge's derivative at its middle.
 SLOPE = 1 / (EDGE_SIGMA * np.sqrt(2 * np.pi))
-CROSSTALK_LIMITS = {  # fixed before the results (plan of Phase 4, section 5)
+CROSSTALK_LIMITS = {  # fixed before the results (design log, V-011)
     "T21a": 1e-4,
     "T21b": 0.1,
 }

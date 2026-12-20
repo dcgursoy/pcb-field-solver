@@ -1,4 +1,4 @@
-"""Validate the lines and ports of Phase 3 at full size: tests T1 to T12 of the validation plan.
+"""Validate the lines and ports of Phase 3 at full size: tests T1 to T12 (design log, V-008).
 
 The cases run on the C++ CPU solver, in double precision except T2, and need a build with
 PCBFIELD_CUDA=ON. They are split into four groups, which can run apart:

@@ -18,7 +18,7 @@ same box. The FDTD values on their grid are written next to them, labelled as su
 S is given twice, both in the reference impedance R (50 ohm, or 100 ohm differential):
 
 - FDTD: S of the two runs (S = B A^-1, referred to Zc), renormalized to R. It is checked against
-  line_abcd of the mean gamma and Zc over the same 25 mm (limit 1e-4, plan of Phase 3, section 10).
+  line_abcd of the mean gamma and Zc over the same 25 mm (limit 1e-4, design log D-027).
 - published: line_cases.line_s_parameters of the published Z0(f) and eps_eff(f).
 
 For each line it writes results/phase3/board_<line>.csv (a row per measure), board_<line>_

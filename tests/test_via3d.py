@@ -318,13 +318,13 @@ def test_invalid_via_models_are_rejected():
 # The band of the production runs (0.25 to 20 GHz) and that of the small runs here, 4 to 20 GHz.
 BAND = np.arange(5, 401) * 0.05e9
 SMALL_BAND = np.arange(16, 81) * 0.25e9
-# A small via model (plan of Phase 4, section 6): cells of 0.08 mm, the walls 5 h beyond the outer
+# A small via model: cells of 0.08 mm, the walls 5 h beyond the outer
 # copper, the x absorbing layer from 1.5 mm. Its ports are short, which the band from 4 GHz allows:
 # planes 0.5 mm apart (beta spacing 0.075 at 4 GHz), the nearest 1.5 mm from the via axis, set F
 # 0.5 mm further out, and the source 0.5 mm beyond set F.
 SMALL = {"air_heights": 5, "x_core": 1.5 * MM}
 SMALL_LAYOUT = {"near": 1.5 * MM, "shift": 0.5 * MM, "spacing": 0.5 * MM, "gap": 0.5 * MM}
-# The limits of T24 and T25 (plan of Phase 4, section 5).
+# The limits of T24 and T25 (design log, V-012).
 T24_LIMIT = 1e-3
 T25_LIMIT = 1e-3
 
