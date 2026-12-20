@@ -302,7 +302,7 @@ measured propagation constant and impedance to 2.0e-7 (L1) and 4.8e-9 (L3); the 
 ![The board's lines against frequency](figures/phase3_board.png)
 
 The microstrip's eps_eff rises with frequency, by 0.8 % from 1 to 20 GHz, because more of its field
-moves into the dielectric. Its impedance on the grid rises by 0.43 ohm; the cause of that rise was not
+moves into the dielectric. Its impedance on the grid rises by 0.41 ohm; the cause of that rise was not
 examined. The stripline pair lies in one dielectric and does not change.
 
 ## Results: crosstalk
@@ -334,7 +334,8 @@ The model has no losses. Their effect on long lines was not computed.
 
 ## Results: a via with and without return vias
 
-A through via from the microstrip on L1 to the one on L6, from `analysis/phase4_via.py`, on cells of 20 µm.
+A through via from the microstrip on L1 to the one on L6, on cells of 20 µm. `analysis/phase4_via.py` runs it;
+`analysis/phase4_via_uncertainty.py` writes the uncertainty, the table and the figure from those runs.
 The sizes are assumptions, not those of a board maker: a square barrel of 0.25 mm, pads of 0.50 mm on L1 and L6,
 openings of 0.80 mm in the planes L2, L4 and L5. "With return vias" adds two equal vias that join the planes,
 1.0 mm to either side.
