@@ -361,7 +361,8 @@ TIMED += [f"{name}_{when}" for when in ("before", "after") for name in STATE]
 COLUMNS = {
     "throughput.csv": TIMED,
     "pairs.csv": [*TIMED, "change"],
-    # against: the variant that a change was compared with, for the stage changes
+    # against: the variant that a change was compared with, in the stages changes and combination.
+    # In combination it is plain or all changes together, which tells the two kinds of pairs apart
     "verdicts.csv": [*RUN, "change", "against", "median", "smallest", "largest"]
     + ["noise_smallest", "noise_largest", "verdict"],
     "memory.csv": [*RUN, "variant", "fields", "coefficients", "psi", "sources", "probes"]
