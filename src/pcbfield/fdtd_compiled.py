@@ -135,12 +135,12 @@ class CompiledFdtd:
     def launches(self):
         """The launches that update the fields in one time step, see Launch in cuda/fdtd.h.
 
-        None on the CPU.
+        An empty list on the CPU.
         """
         return self.solver.launches()
 
     def probe_launches(self):
-        """How many kernel launches recorded the probes during the last run. None on the CPU."""
+        """How many kernel launches recorded the probes during the last run. 0 on the CPU."""
         return self.solver.probe_launches()
 
     def materials(self):
