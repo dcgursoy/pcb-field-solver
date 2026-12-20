@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SESSION = ROOT / "results" / "phase5" / "colab_s1"
 
 TRIAD_BYTES = 12  # a[i] = b[i] + s c[i] in single: two values read, one written
+# How busy the 64-bit units are: DOUBLE_UNITS of scripts/profile_fdtd.py, the measure of D-036.
+DOUBLE_UNITS = "sm__pipe_fp64_cycles_active.avg.pct_of_peak_sustained_active"
 
 # The rules of D-036, fixed before the session.
 SHARE_OF_BANDWIDTH = 0.5  # the plain kernels in single reach at least this much of triad / bytes
@@ -158,14 +160,7 @@ def findings(directory):
                 "plain",
                 "gpu__dram_throughput.avg.pct_of_peak_sustained_elapsed",
             )
-            fp64 = profiled(
-                profile,
-                "limits",
-                case,
-                precision,
-                "plain",
-                "sm__pipe_fp64_cycles_active.avg.pct_of_peak_sustained_elapsed",
-            )
+            fp64 = profiled(profile, "limits", case, precision, "plain", DOUBLE_UNITS)
             say(
                 f"  {case} {precision}: memory busy {dram['update_h_kernel']:.0f} % (h),"
                 f" {dram['update_e_kernel']:.0f} % (E);"

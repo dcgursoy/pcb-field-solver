@@ -17,9 +17,9 @@ Bandwidth and what limits the plain kernels (D-036)
   via20 single: 1668 Mpt/s x 105.3 B counted = 0.68 of the triad; at least 0.5: holds
   box-cpml-256 single, bytes measured by ncu with the caches emptied: 135.5 B, 1.09 of the triad
   box-cpml-256 float32: memory busy 86 % (h), 90 % (E); 64-bit units 0 % (h), 0 % (E)
-  box-cpml-256 float64: memory busy 89 % (h), 90 % (E); 64-bit units 46 % (h), 42 % (E)
+  box-cpml-256 float64: memory busy 89 % (h), 90 % (E); 64-bit units 62 % (h), 42 % (E)
   via20 float32: memory busy 76 % (h), 88 % (E); 64-bit units 0 % (h), 0 % (E)
-  via20 float64: memory busy 88 % (h), 90 % (E); 64-bit units 47 % (h), 43 % (E)
+  via20 float64: memory busy 88 % (h), 90 % (E); 64-bit units 60 % (h), 43 % (E)
 
 Single against double, plain kernels
   box-cpml-64: speed 1.86, counted bytes 2.00

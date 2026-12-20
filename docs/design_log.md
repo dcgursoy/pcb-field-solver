@@ -2965,8 +2965,9 @@ counter about 9 % high.
 **What limits the plain kernels.** The triad reached 257.4 GB/s. Plain in single on `box-cpml` 256³ ran at 2062
 Mpt/s. With 103.5 B per point counted (96 B and psi), that is 0.83 of the triad; on `via20` 0.68. Both are above 0.5,
 so the prediction of D-036 holds, and the list of changes stays as it is. The profile agrees: the memory is busy
-76 to 90 % of the time in both kernels and both precisions. In double the 64-bit units are busy 42 to 47 %, so they
-do not limit. Single runs 1.86 to 1.98 times as fast as double on `box-cpml`, below the ratio of the bytes, 2.00.
+76 to 90 % of the time in both kernels and both precisions. In double the 64-bit units are busy 42 to 62 % (60 and
+62 % in the kernel for h), less than the memory, so they do not limit. Single runs 1.86 to 1.98 times as fast as
+double on `box-cpml`, below the ratio of the bytes, 2.00.
 
 `ncu` with its caches emptied before each kernel measured 135.5 B per point on 256³ in single, which would be 1.09
 of the triad. So the timed runs move fewer bytes than that profile shows: part of what one kernel reads is still in
@@ -3318,7 +3319,7 @@ cb, and the psi of E are half of all psi values.
 plane away, are still in the 4 MiB L2 cache when they are needed. On `via20` one plane of all arrays that the kernel
 uses takes 3.8 MiB in single (3.1 with the table) and 6.0 to 7.6 MiB in double (counted for the plan). So in single it
 may gain, and in double a loss is expected. The six values of h computed again double the arithmetic. In double the
-64-bit units were busy 42 to 47 % of the time in the plain kernels (V-015), so twice the operations may make them the
+64-bit units were busy 42 to 62 % of the time in the plain kernels (V-015), so twice the operations may make them the
 limit there too.
 
 - **The limits are those of another kernel:** T30a, 1e-4 in single and 1e-12 in double against NumPy, and T33, 2e-5 and
