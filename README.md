@@ -383,7 +383,11 @@ in [via_converge_return.md](results/phase4/via_converge_return.md),
 
 ## Performance
 
-No results yet.
+The first of the three sessions on Colab has run. Its results are in
+[results/phase5/colab_s1/](results/phase5/colab_s1/), summed up in
+[findings.txt](results/phase5/colab_s1/findings.txt) by `analysis/phase5_session1.py`, and V-015 in the
+[design log](docs/design_log.md) discusses them. As D-036 fixes, only the last session gives the numbers of this
+section, so they follow when Phase 5 is done.
 
 ## Building and testing
 
@@ -417,10 +421,12 @@ in Google Colab, select a T4 GPU and run all cells. It runs the same script.
 
 The measurements of Phase 5 have a notebook of their own,
 [`notebooks/colab_benchmark.ipynb`](https://colab.research.google.com/github/dcgursoy/pcb-field-solver/blob/main/notebooks/colab_benchmark.ipynb).
-It runs `scripts/phase5_session.sh 1`. The same session on tiny grids, without a GPU:
+It runs `scripts/phase5_session.sh` one group of stages at a time, for the session and the commit set in its
+second cell. The same sessions on tiny grids, without a GPU, as CI runs them:
 
 ```
 bash scripts/phase5_session.sh 1 --device cpu --quick
+bash scripts/phase5_session.sh 2 --device cpu --quick
 ```
 
 The speeds of the CPU solvers are measured on an idle laptop on AC power:
