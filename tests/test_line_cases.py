@@ -50,8 +50,9 @@ def test_uniform_stripline_matches_laplace_on_the_same_grid(cuda_module):
     the static pattern is an exact mode (D-015). |B/A| is what comes back from the far absorbing
     layer, at the reference plane, the first one.
 
-    The limits are 1000 times tighter than those of T1, and they must also hold when the record is
-    twice as long: the result must not depend on where the run stops (design log, B-014).
+    The limits are 1000 times tighter than those of T1 for Zc, Im Zc / Re Zc and eps_eff, 100 times
+    for the residuals, and T1's own -60 dB for |B/A|. They must also hold when the record is twice
+    as long: the result must not depend on where the run stops (design log, B-014).
     """
     run = line_cases.uniform_line(cpu_float64, STRIPLINE, FREQUENCIES, finest=FINEST, cap=CAP)
     assert run.line_model.symmetry == "even"  # a half model, the trace on the magnetic wall

@@ -602,7 +602,8 @@ in the last chunk; a field that comes back later is not seen. That happened with
 after the source, spaced as `transmission.plane_spacing` allows over the band, and 10 cells before the far
 absorbing layer. On the stripline of the validation with cells of 0.04 mm across the line, the test asserts over
 1 to 20 GHz: Zc against Laplace on the same grid, Im Zc / Re Zc, the corrected eps_eff against eps_r, and the
-residuals of V and I within 1e-7, 1000 times tighter than T1, and |B/A| at most -60 dB. The same limits hold when
+residuals of V and I within 1e-7, and |B/A| at most -60 dB. That is 1000 times tighter than T1 for Zc,
+Im Zc / Re Zc and eps_eff, 100 times for the residuals, and T1's own limit for |B/A|. The same limits hold when
 the run is continued to twice its length and fitted again. The forward wave A must equal V at the first plane,
 the reference plane, within 1e-3. Other tests check that a run with too low a limit raises, and, without a run,
 that the source plane, the gap to the planes and the weighting reach the model (`tests/test_line_cases.py`).
