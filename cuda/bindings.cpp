@@ -89,13 +89,9 @@ void bind_fdtd(py::module_& m, const std::string& suffix) {
                  const std::vector<Real> values = f.samples(probe);
                  return py::array_t<Real>(values.size(), values.data());
              })
-        .def("launches", &Fdtd<Real>::launches)
+        .def("launch", &Fdtd<Real>::launch)
         .def("probe_launches", &Fdtd<Real>::probe_launches)
         .def("materials", &Fdtd<Real>::materials)
-        .def("mixed_precision", &Fdtd<Real>::mixed_precision)
-        .def("shared_memory", &Fdtd<Real>::shared_memory)
-        .def("pad_rows", &Fdtd<Real>::pad_rows)
-        .def("one_kernel", &Fdtd<Real>::one_kernel)
         .def("device_bytes", [](const Fdtd<Real>& f) {
             const pcbfield::DeviceBytes bytes = f.device_bytes();
             py::dict result;
@@ -109,8 +105,7 @@ void bind_fdtd(py::module_& m, const std::string& suffix) {
         });
 
     m.def("make_cpu_fdtd", &pcbfield::make_cpu_fdtd<Real>, py::arg("problem"),
-          py::arg("material_table") = false, py::arg("mixed_precision") = false,
-          py::arg("pad_rows") = false, py::arg("one_kernel") = false);
+          py::arg("material_table") = false);
     m.def("make_cuda_fdtd", &pcbfield::make_cuda_fdtd<Real>);
 }
 
@@ -184,19 +179,13 @@ PYBIND11_MODULE(_cuda, m) {
         .def(py::init<>())
         .def_readwrite("block_z", &pcbfield::CudaOptions::block_z)
         .def_readwrite("block_y", &pcbfield::CudaOptions::block_y)
-        .def_readwrite("slab", &pcbfield::CudaOptions::slab)
         .def_readwrite("join_probes", &pcbfield::CudaOptions::join_probes)
-        .def_readwrite("material_table", &pcbfield::CudaOptions::material_table)
-        .def_readwrite("mixed_precision", &pcbfield::CudaOptions::mixed_precision)
-        .def_readwrite("shared_memory", &pcbfield::CudaOptions::shared_memory)
-        .def_readwrite("pad_rows", &pcbfield::CudaOptions::pad_rows)
-        .def_readwrite("one_kernel", &pcbfield::CudaOptions::one_kernel);
+        .def_readwrite("material_table", &pcbfield::CudaOptions::material_table);
     py::class_<pcbfield::Launch>(m, "Launch", "See cuda/fdtd.h.")
-        .def_readonly("first", &pcbfield::Launch::first)
         .def_readonly("grid", &pcbfield::Launch::grid)
         .def_readonly("block", &pcbfield::Launch::block);
-    m.def("make_launches", &pcbfield::make_launches,
-          "Launches of one time step for a grid of this size. Works without a GPU.");
+    m.def("make_launch", &pcbfield::make_launch,
+          "The launch of the update kernels for a grid of this size. Works without a GPU.");
 
     bind_fdtd<float>(m, "32");
     bind_fdtd<double>(m, "64");

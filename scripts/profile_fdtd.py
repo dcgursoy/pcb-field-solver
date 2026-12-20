@@ -8,10 +8,9 @@ STAGE is one of
     triad    do the counters of bytes agree with a kernel whose bytes are known?
     limits   the plain kernels: how busy the parts of the GPU are and what the threads wait for
     bytes    the plain kernels on three sizes: bytes read and written, and cache hit rates
-    changes  bytes of each change that does not depend on what the kernel before left in the cache.
-             --changes chooses them by their names in CHANGES of bench_fdtd.py, all by default.
-             If the directory has the combination.json of bench_fdtd.py, also all of them together
-    reuse    bytes of the plain kernels and of slabs, with the caches kept from kernel to kernel
+    changes  bytes of each change of the CUDA solver. --changes chooses them by their names in
+             CHANGES of bench_fdtd.py, all by default
+    reuse    bytes of the plain kernels, with the caches kept from kernel to kernel
 
 Each profile is a process of its own, profile_target.py under ncu. It takes ten time steps, and the
 launches of the third one are profiled. A profile only counts if grid and block size of all these
@@ -74,7 +73,7 @@ SECTIONS = {
 RATIO_LIMIT = 0.05  # read over written bytes of the triad, which has to be 2
 COUNTED_OVER_KNOWN = (0.95, 1.15)
 
-KERNELS = "h|h_shared|h_and_e|h_and_e_table|e|e_table|e_mixed"
+KERNELS = "h|e|e_table"
 UPDATES = f"update_({KERNELS})_kernel"
 UPDATES_AND_PROBES = f"(update_({KERNELS})|record|record_joined)_kernel"
 
@@ -86,7 +85,7 @@ class Stage:
     metrics: tuple
     sections: tuple = ()
     changes: bool = False  # also each change of bench_fdtd.py, next to the plain kernels
-    keep_caches: bool = False
+    keep_caches: bool = False  # from one kernel to the next
 
 
 STAGES = {
@@ -96,35 +95,17 @@ STAGES = {
         UPDATES, ("box-cpml-192", "box-cpml-256", "box-cpml-320"), (READ, WRITTEN, *HIT_RATES)
     ),
     "changes": Stage(UPDATES_AND_PROBES, ("via20",), (READ, WRITTEN), changes=True),
-    "reuse": Stage(UPDATES, ("box-cpml-192",), (READ, WRITTEN), changes=True, keep_caches=True),
+    "reuse": Stage(UPDATES, ("box-cpml-192",), (READ, WRITTEN), keep_caches=True),
 }
 
 
-def variants(stage, case, precision, names=NAMES, together=None):
-    """The options of each profile. What slabs save only shows if the caches are kept.
-
-    What a change is compared with comes before it. together are the options of all changes
-    together, or None.
-    """
+def variants(stage, case, precision, names=NAMES):
+    """The options of each profile: the plain kernels first, then each change on its cases."""
     options = [{}]
     for change in CHANGES if stage.changes else ():
-        if change.name not in names:
-            continue
-        if case not in change.cases or precision not in change.precisions:
-            continue
-        if ("slab" in change.options) == stage.keep_caches:
-            options += [o for o in (change.against, change.options) if o not in options]
-    if together and together not in options:
-        options.append(together)
+        if change.name in names and case in change.cases and precision in change.precisions:
+            options.append(change.options)
     return options
-
-
-def combined_options(bench, stage, precision):
-    """All changes together, as the stage combination of bench_fdtd.py chose them, or None."""
-    path = bench.options.output / "combination.json"
-    if not stage.changes or stage.keep_caches or not path.exists():
-        return None
-    return json.loads(path.read_text()).get(precision, {}).get("options")
 
 
 # ---- the launches that have to be there ----------------------------------------------------------
@@ -135,21 +116,10 @@ def launches_of_a_step(module, shape, points_of_probes, options):
     cuda_options = module.CudaOptions()
     for name, value in options.items():
         setattr(cuda_options, name, value)
-    kernel_for_h, kernel_for_e = "update_h_kernel", "update_e_kernel"
-    if options.get("shared_memory"):
-        kernel_for_h = "update_h_shared_kernel"
-    if options.get("material_table"):
-        kernel_for_e = "update_e_table_kernel"
-    if options.get("mixed_precision"):
-        kernel_for_e = "update_e_mixed_kernel"
-    kernels = [kernel_for_h, kernel_for_e]
-    if options.get("one_kernel"):
-        table = "_table" if options.get("material_table") else ""
-        kernels = [f"update_h_and_e{table}_kernel"]
-    launches = []
-    for launch in module.make_launches(shape, cuda_options):
-        grid, block = tuple(launch.grid), tuple(launch.block)
-        launches += [(kernel, grid, block) for kernel in kernels]
+    kernel_for_e = "update_e_table_kernel" if options.get("material_table") else "update_e_kernel"
+    launch = module.make_launch(shape, cuda_options)
+    grid, block = tuple(launch.grid), tuple(launch.block)
+    launches = [(kernel, grid, block) for kernel in ("update_h_kernel", kernel_for_e)]
     if options.get("join_probes") and points_of_probes:
         launches.append(("record_joined_kernel", *in_blocks(sum(points_of_probes), 128)))
     else:
@@ -161,32 +131,25 @@ def in_blocks(points, per_block):
     return (-(-points // per_block), 1, 1), (per_block, 1, 1)  # rounded up
 
 
-def why_solver_differs(account, where, asked, options):
+def why_solver_differs(account, where, asked):
     """Compare what the solver says about itself (profile_target.py) with what was asked for.
 
-    asked are the launches of a step. Padded rows do not show in them, so they are taken from the
-    options.
+    asked are the launches of a step.
     """
     reasons = []
     for name in ("points", "precision"):
         if account[name] != where[name]:
             reasons.append(f"the solver has {name} {account[name]}, not {where[name]}")
-    updates = [(tuple(grid), tuple(block)) for grid, block in account["update_launches"]]
-    asked_updates = [launch[1:] for launch in asked if launch[0].startswith("update_h")]
-    if updates != asked_updates:
-        reasons.append(f"the solver updated the fields with other launches: {updates}")
+    launch = None  # the C++ solver has none, and a rehearsal asks for none
+    if account["launch"]:
+        grid, block = account["launch"]
+        launch = (tuple(grid), tuple(block))
+    updates = [(grid, block) for kernel, grid, block in asked if kernel == "update_h_kernel"]
+    if launch != (updates[0] if updates else None):
+        reasons.append(f"the solver updated the fields with another launch: {launch}")
     kernels = {kernel for kernel, *_ in asked}
-    tables = {"update_e_table_kernel", "update_h_and_e_table_kernel"}
-    if (account["materials"] > 0) != bool(tables & kernels):
+    if (account["materials"] > 0) != ("update_e_table_kernel" in kernels):
         reasons.append(f"the solver has a material table of {account['materials']} pairs")
-    if account["mixed_precision"] != ("update_e_mixed_kernel" in kernels):
-        reasons.append(f"the solver has mixed_precision={account['mixed_precision']}")
-    if account["shared_memory"] != ("update_h_shared_kernel" in kernels):
-        reasons.append(f"the solver has shared_memory={account['shared_memory']}")
-    if account["one_kernel"] != any(kernel.startswith("update_h_and_e") for kernel in kernels):
-        reasons.append(f"the solver has one_kernel={account['one_kernel']}")
-    if account["pad_rows"] != options.get("pad_rows", False):
-        reasons.append(f"the solver has pad_rows={account['pad_rows']}")
     probes = account["steps"] * sum(kernel.startswith("record") for kernel, *_ in asked)
     if account["probe_launches"] != probes:
         reasons.append(f"it launched {account['probe_launches']} kernels for probes, not {probes}")
@@ -257,7 +220,7 @@ def profile(bench, stage, case, where, options, asked):
     if status != 0 or not account.exists():
         reasons = [f"exit status {status}", text.strip()]
     else:
-        reasons = why_solver_differs(json.loads(account.read_text()), where, asked, options)
+        reasons = why_solver_differs(json.loads(account.read_text()), where, asked)
         if bench.device == "cuda":
             try:
                 launches = read_launches(text)
@@ -372,8 +335,7 @@ def profile_solver(bench, stage, ecc):
                 print("REHEARSAL: the C++ solver takes the steps, without ncu")
                 profile(bench, stage, case.name, where, {}, [])
                 continue
-            together = combined_options(bench, stage, precision)
-            for options in variants(stage, case.name, precision, bench.options.changes, together):
+            for options in variants(stage, case.name, precision, bench.options.changes):
                 asked = launches_of_a_step(bench.module, shape, points_of_probes, options)
                 launches = profile(bench, stage, case.name, where, options, asked)
                 write_profile(bench, stage, where, label(options), launches, ecc)

@@ -102,18 +102,9 @@ class StandIn:
         for name, value in options.items():
             if not name.startswith(stand_in.ignored_options):
                 setattr(used, name, value)
-        updates = stand_in.module.make_launches(model.shape, used)
-        kernel_for_h = "update_h_shared_kernel" if used.shared_memory else "update_h_kernel"
-        kernel_for_e = {
-            (False, False): "update_e_kernel",
-            (True, False): "update_e_table_kernel",
-            (False, True): "update_e_mixed_kernel",
-        }[used.material_table, used.mixed_precision]
-        kernels = [kernel_for_h, kernel_for_e]
-        if used.one_kernel:
-            kernels = [
-                "update_h_and_e_table_kernel" if used.material_table else "update_h_and_e_kernel"
-            ]
+        update = stand_in.module.make_launch(model.shape, used)
+        kernel_for_e = "update_e_table_kernel" if used.material_table else "update_e_kernel"
+        kernels = ["update_h_kernel", kernel_for_e]
         points = [len(probe.weights) for probe in model.probes.values()]
         if used.join_probes and points:
             probes = [("record_joined_kernel", ((sum(points) + 127) // 128, 1, 1))]
@@ -126,9 +117,8 @@ class StandIn:
         def run(steps):
             program["steps"] += steps
             for step in range(1, steps + 1):
-                for u in updates:
-                    for kernel in kernels:
-                        launch(step, kernel, tuple(u.grid), tuple(u.block))
+                for kernel in kernels:
+                    launch(step, kernel, tuple(update.grid), tuple(update.block))
                 launch(step, "add_source_kernel", (1, 1, 1), (128, 1, 1))
                 for kernel, grid in probes:
                     launch(step, kernel, grid, (128, 1, 1))
@@ -138,13 +128,9 @@ class StandIn:
             shape=model.shape,
             run=run,
             set_field=lambda name, values: program["start"].add(name),
-            launches=lambda: updates,
+            launch=lambda: update,
             probe_launches=lambda: len(probes) * program["steps"],
             materials=lambda: 5 if used.material_table else 0,
-            mixed_precision=lambda: used.mixed_precision,
-            shared_memory=lambda: used.shared_memory,
-            pad_rows=lambda: used.pad_rows,
-            one_kernel=lambda: used.one_kernel,
             device_bytes=dict,
         )
 
@@ -159,10 +145,7 @@ class StandIn:
         """ncu. The bytes it prints tell the step: n bytes read and 100 n written in step n."""
         script = next(i for i, word in enumerate(command) if word.endswith("profile_target.py"))
         self.launches = []
-        try:
-            self.profile_target.main(command[script + 1 :])
-        except ValueError as error:  # shared memory without its blocks; a program would end here
-            return 1, str(error)
+        self.profile_target.main(command[script + 1 :])
         assert command[0] == "ncu"
         options = ncu_options(command[1 : script - 1])
         assert {name: getattr(options, name) for name in PRINTING} == PRINTING
@@ -234,22 +217,14 @@ def read(path):
 SINGLE, DOUBLE = "float32", "float64"
 JOIN = {"join_probes": True}
 BLOCKS = [{"block_z": z, "block_y": y} for z, y in ((64, 4), (128, 1), (1, 128))]
-SLABS = [{"slab": n} for n in (1, 2, 4, 16)]
 TABLE = {"material_table": True}
-MIXED = {"mixed_precision": True}
-PAD = {"pad_rows": True}
-ONE = {"one_kernel": True}
-BLOCK = {"block_z": 32, "block_y": 8}
-SHARED = [BLOCK, BLOCK | {"shared_memory": True}]  # what it is compared with comes first
 # The profiles of D-036 and D-039: case, precision, options.
 PROFILES = {
     "limits": [(c, p, {}) for c in ("box-cpml-256", "via20") for p in (SINGLE, DOUBLE)],
     "bytes": [(f"box-cpml-{n}", p, {}) for n in (192, 256, 320) for p in (SINGLE, DOUBLE)],
-    "changes": [
-        ("via20", SINGLE, options) for options in ({}, JOIN, *BLOCKS, TABLE, PAD, ONE, *SHARED)
-    ]
-    + [("via20", DOUBLE, options) for options in ({}, JOIN, TABLE, MIXED, PAD, ONE, *SHARED)],
-    "reuse": [("box-cpml-192", p, options) for p in (SINGLE, DOUBLE) for options in ({}, *SLABS)],
+    "changes": [("via20", SINGLE, options) for options in ({}, JOIN, *BLOCKS, TABLE)]
+    + [("via20", DOUBLE, options) for options in ({}, JOIN, TABLE)],
+    "reuse": [("box-cpml-192", p, {}) for p in (SINGLE, DOUBLE)],
 }
 
 
@@ -280,46 +255,34 @@ def test_profiles_of_a_stage(scripts, stand_in, tmp_path, stage):
     )
 
 
-def test_chosen_changes_and_all_of_them_together(scripts, stand_in, tmp_path):
-    """Session 2 profiles the changes it measures, and what the stage combination put together."""
-    together = JOIN | TABLE | PAD
-    combined = {SINGLE: {"changes": ["join_probes", "material_table", "pad_rows"]}}
-    combined[SINGLE]["options"] = together
-    combined[DOUBLE] = {"changes": [], "options": {}}
-    (tmp_path / "combination.json").write_text(json.dumps(combined))
-    command = ["changes", "--output", str(tmp_path), "--changes", "material_table", "shared_memory"]
+def test_chosen_changes(scripts, stand_in, tmp_path):
+    command = ["changes", "--output", str(tmp_path), "--changes", "material_table"]
     assert scripts.profile_fdtd.main(command) == 0
-    expected = [(SINGLE, options) for options in ({}, TABLE, *SHARED, together)]
-    expected += [(DOUBLE, options) for options in ({}, TABLE, *SHARED)]
+    expected = [(precision, options) for precision in (SINGLE, DOUBLE) for options in ({}, TABLE)]
     assert [(p["precision"], p["options"]) for p in stand_in.programs] == expected
-    variants = {row["variant"] for row in read(tmp_path / "profile.csv")}
-    assert "join_probes=True material_table=True pad_rows=True" in variants
 
 
-def test_new_kernels_are_profiled_under_their_names(scripts, stand_in, tmp_path):
-    """Otherwise their bytes could not be told from those of the plain kernels."""
+def test_kernel_of_the_table_is_profiled_under_its_name(scripts, stand_in, tmp_path):
+    """Otherwise its bytes could not be told from those of the plain kernel."""
     command = ["changes", "--output", str(tmp_path), "--precisions", DOUBLE]
     assert scripts.profile_fdtd.main(command) == 0
     rows = read(tmp_path / "profile.csv")
     for variant, kernels in {
-        "mixed_precision=True": {"update_h_kernel", "update_e_mixed_kernel"},
-        "one_kernel=True": {"update_h_and_e_kernel"},
-        "block_z=32 block_y=8": {"update_h_kernel", "update_e_kernel"},
-        "block_z=32 block_y=8 shared_memory=True": {"update_h_shared_kernel", "update_e_kernel"},
+        "plain": {"update_h_kernel", "update_e_kernel", "record_kernel"},
+        "material_table=True": {"update_h_kernel", "update_e_table_kernel", "record_kernel"},
+        "join_probes=True": {"update_h_kernel", "update_e_kernel", "record_joined_kernel"},
     }.items():
-        found = {row["kernel"] for row in rows if row["variant"] == variant}
-        assert found == kernels | {"record_kernel"}
+        assert {row["kernel"] for row in rows if row["variant"] == variant} == kernels
 
 
 def test_every_launch_of_the_third_step_is_profiled(scripts, stand_in, tmp_path):
     for stage in ("changes", "reuse"):
         command = [stage, "--output", str(tmp_path), "--precisions", SINGLE]
         assert scripts.profile_fdtd.main(command) == 0
+    # The plain kernels of "reuse" replace those of "changes".
     profiled = {
         str(program["options"]): [launch[1:] for launch in program["profiled"]]
-        for program in stand_in.programs[
-            1:
-        ]  # the plain kernels of "reuse" replace those of "changes"
+        for program in stand_in.programs[1:]
     }
     probes = [("record_kernel", (n, 1, 1), (128, 1, 1)) for n in (1, 2)]
     assert [launch[1:] for launch in stand_in.programs[0]["profiled"]] == PLAIN + probes
@@ -327,54 +290,44 @@ def test_every_launch_of_the_third_step_is_profiled(scripts, stand_in, tmp_path)
     def updates(grid, block):
         return [("update_h_kernel", grid, block), ("update_e_kernel", grid, block)]
 
-    assert (
-        profiled
-        == {
-            str({}): PLAIN,
-            str(JOIN): [*PLAIN, ("record_joined_kernel", (2, 1, 1), (128, 1, 1))],
-            str(TABLE): [PLAIN[0], ("update_e_table_kernel", *PLAIN[1][1:]), *probes],
-            str(PAD): PLAIN + probes,  # the same kernels on other arrays
-            str(ONE): [("update_h_and_e_kernel", *PLAIN[0][1:]), *probes],
-            str(SHARED[0]): updates((3, 1, 5), (32, 8, 1)) + probes,
-            str(SHARED[1]): [
-                ("update_h_shared_kernel", (3, 1, 5), (32, 8, 1)),
-                ("update_e_kernel", (3, 1, 5), (32, 8, 1)),
-                *probes,
-            ],
-            str(BLOCKS[0]): updates((2, 2, 5), (64, 4, 1)) + probes,
-            str(BLOCKS[1]): updates((1, 6, 5), (128, 1, 1)) + probes,
-            str(BLOCKS[2]): updates((70, 1, 5), (1, 128, 1)) + probes,
-            str(SLABS[0]): updates((3, 2, 1), (32, 4, 1)) * 5,
-            str(SLABS[1]): updates((3, 2, 2), (32, 4, 1)) * 2 + updates((3, 2, 1), (32, 4, 1)),
-            str(SLABS[2]): updates((3, 2, 4), (32, 4, 1)) + updates((3, 2, 1), (32, 4, 1)),
-            str(SLABS[3]): PLAIN,
-        }
-    )
+    assert profiled == {
+        str({}): PLAIN,
+        str(JOIN): [*PLAIN, ("record_joined_kernel", (2, 1, 1), (128, 1, 1))],
+        str(TABLE): [PLAIN[0], ("update_e_table_kernel", *PLAIN[1][1:]), *probes],
+        str(BLOCKS[0]): updates((2, 2, 5), (64, 4, 1)) + probes,
+        str(BLOCKS[1]): updates((1, 6, 5), (128, 1, 1)) + probes,
+        str(BLOCKS[2]): updates((70, 1, 5), (1, 128, 1)) + probes,
+    }
 
 
 # ---- what is written -----------------------------------------------------------------------------
 
 
 def test_launches_are_added_up_per_kernel(scripts, stand_in, tmp_path):
-    command = ["reuse", "--output", str(tmp_path), "--precisions", DOUBLE, "--session", "s1"]
-    assert scripts.profile_fdtd.main(command) == 0
-    rows = [row for row in read(tmp_path / "profile.csv") if row["variant"] == "slab=2"]
-    assert [(r["kernel"], r["launches"], r["metric"], r["unit"], r["value"]) for r in rows] == [
-        (kernel, "3", metric, "byte", value)
-        for kernel in ("update_e_kernel", "update_h_kernel")
-        for metric, value in zip(BYTES, ("9.0", "900.0"), strict=True)  # 3 launches in step 3
+    """The probes of the via are recorded by two launches of one kernel."""
+    command = ["changes", "--output", str(tmp_path), "--precisions", DOUBLE, "--session", "s1"]
+    assert scripts.profile_fdtd.main([*command, "--changes", "join_probes"]) == 0
+    rows = [row for row in read(tmp_path / "profile.csv") if row["variant"] == "plain"]
+    found = [(r["kernel"], r["launches"], r["metric"], r["unit"], r["value"]) for r in rows]
+    assert found[-2:] == [
+        ("update_h_kernel", "1", metric, "byte", value)
+        for metric, value in zip(BYTES, ("3.0", "300.0"), strict=True)
+    ]
+    assert found[:2] == [
+        ("record_kernel", "2", metric, "byte", value)
+        for metric, value in zip(BYTES, ("6.0", "600.0"), strict=True)  # 2 launches in step 3
     ]
     for name, value in {
-        "case": "box-cpml-192",
+        "case": "via20",
         "precision": DOUBLE,
         "points": "2100",
         "session": "s1",
-        "stage": "reuse",
+        "stage": "changes",
         "ecc": "Enabled",
-        "caches": "kept",
+        "caches": "emptied before each kernel",
     }.items():
         assert {row[name] for row in rows} == {value}
-    assert (tmp_path / "ncu" / "reuse_box-cpml-192_float64_slab=2.txt").exists()
+    assert (tmp_path / "ncu" / "changes_via20_float64_plain.txt").exists()
 
 
 def test_no_time_and_no_speed_is_written(scripts, stand_in, tmp_path):
@@ -437,13 +390,13 @@ def test_profile_without_a_section_is_refused(scripts, stand_in, tmp_path, capsy
 
 
 def test_profile_that_lacks_a_launch_is_refused(scripts, stand_in, tmp_path, capsys):
-    """Slabs have equal launches. With one too few, the bytes of a step would be too low."""
+    """The two probes of the via have the same kernel. Without one, its bytes would be too low."""
     stand_in.lost = 1
-    command = ["reuse", "--output", str(tmp_path), "--precisions", SINGLE]
-    assert scripts.profile_fdtd.main(command) == 1
-    assert "ncu saw 9 launches in place of 10" in capsys.readouterr().out  # slab=1
+    command = ["changes", "--output", str(tmp_path), "--precisions", SINGLE]
+    assert scripts.profile_fdtd.main([*command, "--changes", "material_table"]) == 1
+    assert "ncu saw 3 launches in place of 4" in capsys.readouterr().out
     results = {row["variant"]: row["result"] for row in read(tmp_path / "correctness.csv")}
-    assert results == dict.fromkeys(("plain", "slab=1", "slab=2", "slab=4", "slab=16"), "FAIL")
+    assert results == dict.fromkeys(("plain", "material_table=True"), "FAIL")
     assert not (tmp_path / "profile.csv").exists()
 
 
@@ -462,12 +415,7 @@ def test_case_that_does_not_fit_is_a_failure(scripts, stand_in, tmp_path, monkey
     [
         ("block", "changes", SINGLE),
         ("join_probes", "changes", SINGLE),
-        ("material_table", "changes", SINGLE),
-        ("mixed_precision", "changes", DOUBLE),
-        ("shared_memory", "changes", SINGLE),
-        ("pad_rows", "changes", SINGLE),
-        ("one_kernel", "changes", SINGLE),
-        ("slab", "reuse", SINGLE),
+        ("material_table", "changes", DOUBLE),
     ],
 )
 def test_solver_that_ignores_an_option_is_refused(
@@ -478,8 +426,7 @@ def test_solver_that_ignores_an_option_is_refused(
     command = [stage, "--output", str(tmp_path), "--precisions", precision]
     assert scripts.profile_fdtd.main(command) == 1
     for row in read(tmp_path / "correctness.csv"):
-        # A slab of 16 planes is the whole grid of this test.
-        wrong = option in row["variant"] and row["variant"] != "slab=16"
+        wrong = option in row["variant"]
         assert row["result"] == ("FAIL" if wrong else "pass"), row["variant"]
 
 
@@ -496,50 +443,25 @@ def test_account_of_the_solver_is_compared(scripts):
     """Each entry alone: what the solver says about itself against what was asked for."""
     where = {"points": 2100, "precision": SINGLE}
     asked = [*PLAIN, ("record_kernel", (1, 1, 1), (128, 1, 1))]
-    account = where | {"steps": 10, "update_launches": [[[3, 2, 5], [32, 4, 1]]]}
+    account = where | {"steps": 10, "launch": [[3, 2, 5], [32, 4, 1]]}
     account |= {"probe_launches": 10, "materials": 0}
-    account |= {"mixed_precision": False, "shared_memory": False, "pad_rows": False}
-    account |= {"one_kernel": False}
-    options = {}
-    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
+    assert scripts.profile_fdtd.why_solver_differs(account, where, asked) == []
     for name, value in {
         "points": 2101,
         "precision": DOUBLE,
-        "update_launches": [[[3, 2, 5], [4, 32, 1]]],
+        "launch": [[3, 2, 5], [4, 32, 1]],
         "probe_launches": 1,
         "materials": 5,
-        "mixed_precision": True,
-        "shared_memory": True,
-        "pad_rows": True,
-        "one_kernel": True,
     }.items():
-        differs = scripts.profile_fdtd.why_solver_differs(account | {name: value}, where, asked, {})
+        differs = scripts.profile_fdtd.why_solver_differs(account | {name: value}, where, asked)
         assert len(differs) == 1
     asked[1] = ("update_e_table_kernel", *PLAIN[1][1:])
-    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked, options)) == 1
+    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked)) == 1
     account["materials"] = 5
-    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
-    asked[1] = ("update_e_mixed_kernel", *PLAIN[1][1:])
-    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked, options)) == 2
-    account |= {"materials": 0, "mixed_precision": True}
-    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
-    asked[0] = ("update_h_shared_kernel", *PLAIN[0][1:])
-    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked, options)) == 1
-    account["shared_memory"] = True
-    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
-    options = {"pad_rows": True}  # which no launch shows
-    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked, options)) == 1
-    account["pad_rows"] = True
-    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
-    asked[:2] = [("update_h_and_e_kernel", *PLAIN[0][1:])]
-    account |= {"mixed_precision": False, "shared_memory": False}
-    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked, options)) == 1
-    account["one_kernel"] = True
-    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
-    asked[0] = ("update_h_and_e_table_kernel", *PLAIN[0][1:])
-    assert len(scripts.profile_fdtd.why_solver_differs(account, where, asked, options)) == 1
-    account["materials"] = 5
-    assert scripts.profile_fdtd.why_solver_differs(account, where, asked, options) == []
+    assert scripts.profile_fdtd.why_solver_differs(account, where, asked) == []
+    # The C++ solver of a rehearsal launches nothing, and nothing is asked of it.
+    account = where | {"steps": 10, "launch": None, "probe_launches": 0, "materials": 0}
+    assert scripts.profile_fdtd.why_solver_differs(account, where, []) == []
 
 
 # ---- triad ---------------------------------------------------------------------------------------
@@ -605,7 +527,8 @@ def test_rehearsal(scripts, tmp_path):
     [
         ["limits", "--device", "cpu"],
         ["reuse", "--cases", "via20"],
-        ["reuse", "--changes", "slabs"],
+        ["reuse", "--changes", "join_probes"],
+        ["changes", "--changes", "slabs"],  # no longer there (D-048)
         ["changes", "--changes", "no_such_change"],
     ],
 )

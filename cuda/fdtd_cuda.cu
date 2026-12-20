@@ -1,8 +1,5 @@
-// FDTD on the GPU: one kernel per field update, one thread per grid point. CudaOptions choose how the
-// work is split into launches and blocks, where the kernel for E finds ca and cb, where the kernel for
-// h finds E, how the arrays are laid out, and whether one kernel updates both. The defaults are the
-// plain version.
-#include <algorithm>
+// FDTD on the GPU: one kernel per field update, one thread per grid point. CudaOptions choose the
+// blocks, how the probes are recorded, and where the kernel for E finds ca and cb.
 #include <stdexcept>
 
 #include "device.h"
@@ -39,97 +36,23 @@ JoinedPoints join(const std::vector<Probe>& probes) {
 
 }  // namespace
 
-// All update kernels start at the plane `first` and go on for as many planes as there are blocks along
-// x. The x of a thread is z of the grid: by default the 32 threads that run together are neighbors along
+// The x of a thread is z of the grid: by default the 32 threads that run together are neighbors along
 // z, so the values they load are neighbors in memory.
 template <typename Real>
-__global__ void update_h_kernel(View<Real> v, int first) {
+__global__ void update_h_kernel(View<Real> v) {
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     const int j = blockIdx.y * blockDim.y + threadIdx.y;
-    const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
+    const int i = blockIdx.z * blockDim.z + threadIdx.z;
     if (i < v.size[0] && j < v.size[1] && k < v.size[2]) {
         update_h(v, i, j, k);
     }
 }
 
-// The blocks of update_h_shared_kernel. The compiler has to know the size of an array in shared memory.
-constexpr int SHARED_BLOCK_Z = 32;
-constexpr int SHARED_BLOCK_Y = 8;
-
-// Ex, Ey and Ez at the points of a block, then one more row and column: the next points along y and z,
-// which belong to other blocks.
 template <typename Real>
-using Tile = Real[3][SHARED_BLOCK_Y + 1][SHARED_BLOCK_Z + 1];
-
-// The same as derivative_of_e in fdtd_update.h, but with E from the tile. Only the next point along x
-// is not in there, because a block has one plane.
-template <typename Real>
-__device__ Real derivative_of_tile(const View<Real>& v, const Tile<Real>& tile, int component,
-                                   int axis, int n, const int (&at)[3]) {
-    if (at[axis] == v.size[axis] - 1) {
-        return 0;  // there is no next point
-    }
-    const int y = threadIdx.y;
-    const int z = threadIdx.x;
-    Real next;
-    if (axis == 0) {
-        next = v.e[component][n + v.stride[0]];
-    } else if (axis == 1) {
-        next = tile[component][y + 1][z];
-    } else {
-        next = tile[component][y][z + 1];
-    }
-    const Real difference = next - tile[component][y][z];
-    return to_derivative(difference, v, v.e_axis[axis], v.psi_e[component][axis], axis, at);
-}
-
-// Takes the place of update_h_kernel with the option shared_memory. There, up to three threads load the
-// same value of E: the one at its point and those at the points before it. Here the threads of a block
-// first copy E into shared memory, which all of them can read, and wait for each other. So most values
-// are loaded once per block.
-template <typename Real>
-__global__ void update_h_shared_kernel(View<Real> v, int first) {
-    __shared__ Tile<Real> tile;
-    const int y = threadIdx.y;
-    const int z = threadIdx.x;
-    const int k = blockIdx.x * blockDim.x + z;
-    const int j = blockIdx.y * blockDim.y + y;
-    const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
-    const int n = i * v.stride[0] + j * v.stride[1] + k;
-    const bool inside = i < v.size[0] && j < v.size[1] && k < v.size[2];
-    if (inside) {
-        // The last threads along y and z also copy the points after the block, if the grid has any. No
-        // equation has the derivative of Ey along y or of Ez along z, so these are left out.
-        const bool copy_next_y = y == SHARED_BLOCK_Y - 1 && j + 1 < v.size[1];
-        const bool copy_next_z = z == SHARED_BLOCK_Z - 1 && k + 1 < v.size[2];
-        for (int f = 0; f < 3; ++f) {
-            tile[f][y][z] = v.e[f][n];
-            if (copy_next_y && f != 1) {
-                tile[f][y + 1][z] = v.e[f][n + v.stride[1]];
-            }
-            if (copy_next_z && f != 2) {
-                tile[f][y][z + 1] = v.e[f][n + 1];
-            }
-        }
-    }
-    __syncthreads();  // all threads of the block get here, also those outside of the grid
-    if (inside) {
-        const int at[3] = {i, j, k};
-        for (int a = 0; a < 3; ++a) {  // as in update_h
-            const int b = (a + 1) % 3;
-            const int c = (a + 2) % 3;
-            const Real curl = derivative_of_tile(v, tile, c, b, n, at) -
-                              derivative_of_tile(v, tile, b, c, n, at);
-            v.h[a][n] -= v.c_dt * curl;
-        }
-    }
-}
-
-template <typename Real>
-__global__ void update_e_kernel(View<Real> v, int first) {
+__global__ void update_e_kernel(View<Real> v) {
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     const int j = blockIdx.y * blockDim.y + threadIdx.y;
-    const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
+    const int i = blockIdx.z * blockDim.z + threadIdx.z;
     if (i < v.size[0] && j < v.size[1] && k < v.size[2]) {
         update_e(v, i, j, k);
     }
@@ -138,49 +61,12 @@ __global__ void update_e_kernel(View<Real> v, int first) {
 // Takes the place of update_e_kernel if ca and cb come from the material table. It is a kernel of its
 // own and not a branch in the plain one, so that the plain one stays the baseline that it was.
 template <typename Real>
-__global__ void update_e_table_kernel(View<Real> v, MaterialView<Real> table, int first) {
+__global__ void update_e_table_kernel(View<Real> v, MaterialView<Real> table) {
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     const int j = blockIdx.y * blockDim.y + threadIdx.y;
-    const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
+    const int i = blockIdx.z * blockDim.z + threadIdx.z;
     if (i < v.size[0] && j < v.size[1] && k < v.size[2]) {
         update_e(v, table, i, j, k);
-    }
-}
-
-// Takes the place of update_e_kernel if ca and cb are in single and the fields in double. Again a kernel
-// of its own, and its name tells the profiler which one ran. A template only because CudaFdtd is one:
-// with fields in single it is compiled but never launched.
-template <typename Real>
-__global__ void update_e_mixed_kernel(View<Real> v, SingleCoefficients coefficients, int first) {
-    const int k = blockIdx.x * blockDim.x + threadIdx.x;
-    const int j = blockIdx.y * blockDim.y + threadIdx.y;
-    const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
-    if (i < v.size[0] && j < v.size[1] && k < v.size[2]) {
-        update_e(v, coefficients, i, j, k);
-    }
-}
-
-// Takes the place of update_h_kernel and update_e_kernel with the option one_kernel. It reads the
-// fields of `old` and writes those of `out`, so its threads never wait for each other.
-template <typename Real>
-__global__ void update_h_and_e_kernel(View<Real> old, View<Real> out, int first) {
-    const int k = blockIdx.x * blockDim.x + threadIdx.x;
-    const int j = blockIdx.y * blockDim.y + threadIdx.y;
-    const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
-    if (i < old.size[0] && j < old.size[1] && k < old.size[2]) {
-        update_h_and_e(old, out, i, j, k);
-    }
-}
-
-// The same with ca and cb from the material table.
-template <typename Real>
-__global__ void update_h_and_e_table_kernel(View<Real> old, View<Real> out, MaterialView<Real> table,
-                                            int first) {
-    const int k = blockIdx.x * blockDim.x + threadIdx.x;
-    const int j = blockIdx.y * blockDim.y + threadIdx.y;
-    const int i = first + blockIdx.z * blockDim.z + threadIdx.z;
-    if (i < old.size[0] && j < old.size[1] && k < old.size[2]) {
-        update_h_and_e(old, out, table, i, j, k);
     }
 }
 
@@ -223,22 +109,15 @@ template <typename Real>
 class CudaFdtd : public Fdtd<Real> {
 public:
     CudaFdtd(const Problem<Real>& problem, const CudaOptions& options)
-        : launches_(make_launches(problem.size, options)),
-          shared_memory_(options.shared_memory),
-          storage_(problem, options) {
-        // The points of sources and probes, in the arrays of the storage.
-        for (PointSource<Real> s : problem.sources) {
-            s.index = storage_.indices(s.index);
+        : launch_(make_launch(problem.size, options)),
+          storage_(problem, options.material_table) {
+        for (const PointSource<Real>& s : problem.sources) {
             sources_.push_back(std::make_unique<DeviceSource>(s));
         }
-        std::vector<Probe> probes = problem.probes;
-        for (Probe& p : probes) {
-            p.index = storage_.indices(p.index);
-        }
-        if (options.join_probes && !probes.empty()) {
-            joined_ = std::make_unique<JoinedProbes>(join(probes));
+        if (options.join_probes && !problem.probes.empty()) {
+            joined_ = std::make_unique<JoinedProbes>(join(problem.probes));
         } else {
-            for (const Probe& p : probes) {
+            for (const Probe& p : problem.probes) {
                 probes_.push_back(std::make_unique<DeviceProbe>(p));
             }
         }
@@ -270,12 +149,11 @@ public:
     }
 
     std::vector<Real> field(int field) const override {
-        return storage_.unpadded(download(storage_.field(field), storage_.values()));
+        return download(storage_.field(field), storage_.points());
     }
 
     void set_field(int field, const std::vector<Real>& values) override {
-        const std::vector<Real> padded = storage_.padded(values);
-        check(cudaMemcpy(storage_.field(field), padded.data(), padded.size() * sizeof(Real),
+        check(cudaMemcpy(storage_.field(field), values.data(), values.size() * sizeof(Real),
                          cudaMemcpyHostToDevice),
               "copying a field to the GPU");
     }
@@ -308,13 +186,9 @@ public:
         return bytes;
     }
 
-    std::vector<Launch> launches() const override { return launches_; }
+    std::optional<Launch> launch() const override { return launch_; }
     std::size_t probe_launches() const override { return probe_launches_; }
     std::size_t materials() const override { return storage_.materials(); }
-    bool mixed_precision() const override { return storage_.mixed_precision(); }
-    bool shared_memory() const override { return shared_memory_; }
-    bool pad_rows() const override { return storage_.pad_rows(); }
-    bool one_kernel() const override { return storage_.one_kernel(); }
 
 private:
     struct DeviceSource {
@@ -342,45 +216,17 @@ private:
     };
 
     void update_fields() {
-        if (storage_.one_kernel()) {
-            update_in_one_kernel();
-            return;
-        }
         const View<Real> v = storage_.view();
-        for (const Launch& launch : launches_) {
-            const dim3 grid = to_dim3(launch.grid);
-            const dim3 block = to_dim3(launch.block);
-            if (shared_memory_) {
-                update_h_shared_kernel<<<grid, block>>>(v, launch.first);
-            } else {
-                update_h_kernel<<<grid, block>>>(v, launch.first);
-            }
-            check(cudaGetLastError(), "launching the kernel for h");
-            if (storage_.materials() > 0) {
-                update_e_table_kernel<<<grid, block>>>(v, storage_.table(), launch.first);
-            } else if (storage_.mixed_precision()) {
-                update_e_mixed_kernel<<<grid, block>>>(v, storage_.single(), launch.first);
-            } else {
-                update_e_kernel<<<grid, block>>>(v, launch.first);
-            }
-            check(cudaGetLastError(), "launching the kernel for E");
+        const dim3 grid = to_dim3(launch_.grid);
+        const dim3 block = to_dim3(launch_.block);
+        update_h_kernel<<<grid, block>>>(v);
+        check(cudaGetLastError(), "launching update_h_kernel");
+        if (storage_.materials() > 0) {
+            update_e_table_kernel<<<grid, block>>>(v, storage_.table());
+        } else {
+            update_e_kernel<<<grid, block>>>(v);
         }
-    }
-
-    void update_in_one_kernel() {
-        const View<Real> old = storage_.view();
-        const View<Real> out = storage_.next();
-        for (const Launch& launch : launches_) {  // one, since slabs are refused
-            const dim3 grid = to_dim3(launch.grid);
-            const dim3 block = to_dim3(launch.block);
-            if (storage_.materials() > 0) {
-                update_h_and_e_table_kernel<<<grid, block>>>(old, out, storage_.table(), launch.first);
-            } else {
-                update_h_and_e_kernel<<<grid, block>>>(old, out, launch.first);
-            }
-            check(cudaGetLastError(), "launching the kernel for h and E");
-        }
-        storage_.swap();  // for the sources, the probes and the next step
+        check(cudaGetLastError(), "launching the kernel for E");
     }
 
     void apply_sources() {
@@ -442,8 +288,7 @@ private:
         return values;
     }
 
-    std::vector<Launch> launches_;  // before the storage, so that a wrong option costs no memory
-    const bool shared_memory_;
+    Launch launch_;  // before the storage, so that a wrong block costs no memory
     Storage<Real, DeviceArray> storage_;
     std::vector<std::unique_ptr<DeviceSource>> sources_;
     std::vector<std::unique_ptr<DeviceProbe>> probes_;  // empty if they are joined
@@ -454,39 +299,14 @@ private:
 
 }  // namespace
 
-std::vector<Launch> make_launches(const std::array<int, 3>& size, const CudaOptions& options) {
+Launch make_launch(const std::array<int, 3>& size, const CudaOptions& options) {
     // CUDA allows 1024 threads per block. Looking at z and y alone first keeps the product small.
     const int z = options.block_z;
     const int y = options.block_y;
     if (z < 1 || y < 1 || z > 1024 || y > 1024 || z * y > 1024) {
         throw std::invalid_argument("a block must have 1 to 1024 points");
     }
-    if (options.shared_memory && (z != SHARED_BLOCK_Z || y != SHARED_BLOCK_Y)) {
-        throw std::invalid_argument("shared_memory needs block_z=32 and block_y=8");
-    }
-    if (options.slab < 0) {
-        throw std::invalid_argument("slab must not be negative");
-    }
-    if (options.one_kernel && options.shared_memory) {
-        throw std::invalid_argument(
-            "one_kernel and shared_memory exclude each other: both replace the kernel for h");
-    }
-    if (options.one_kernel && options.slab > 0) {
-        throw std::invalid_argument(
-            "one_kernel takes no slabs: there is no second kernel that could find its inputs in the "
-            "cache");
-    }
-    // One slab after the other, in the direction of x. The new h of a point needs the old E there and
-    // at the next points, the new E needs the new h there and at the points before. So in this order,
-    // and with h before E, each update finds the same values as if all planes were updated at once.
-    const int nx = size[0];
-    const int slab = options.slab > 0 ? options.slab : nx;
-    std::vector<Launch> launches;
-    for (int first = 0; first < nx; first += slab) {
-        const int planes = std::min(slab, nx - first);
-        launches.push_back({first, {blocks(size[2], z), blocks(size[1], y), planes}, {z, y, 1}});
-    }
-    return launches;
+    return {{blocks(size[2], z), blocks(size[1], y), size[0]}, {z, y, 1}};
 }
 
 template <typename Real>

@@ -6,9 +6,9 @@ from pcbfield.fdtd_model import C0
 from pcbfield.fdtd_numpy import FIELDS
 
 MAX_MATERIALS = 256  # as many as one byte can tell apart
-# The options in cuda/fdtd.h that the C++ solver has too: those that change the arrays. The others
-# are about launches and blocks.
-CPU_OPTIONS = {"material_table", "mixed_precision", "pad_rows", "one_kernel"}
+# The options in cuda/fdtd.h that the C++ solver has too: the one that changes the arrays. The
+# others are about launches and blocks.
+CPU_OPTIONS = {"material_table"}
 
 
 class CompiledProblem:
@@ -78,8 +78,8 @@ class CompiledFdtd:
         """device is "cuda" for the GPU or "cpu" for all cores of the CPU.
 
         problem is CompiledProblem(model, dtype) if it already exists.
-        options are those of CudaOptions in cuda/fdtd.h, for example slab=4. "cpu" has only those in
-        CPU_OPTIONS. mixed_precision=True excludes material_table=True and one_kernel=True.
+        options are those of CudaOptions in cuda/fdtd.h, for example join_probes=True. "cpu" has
+        only those in CPU_OPTIONS.
         """
         from pcbfield import _cuda
 
@@ -91,9 +91,7 @@ class CompiledFdtd:
         self.shape = model.shape
         self.probes = problem.probes
         self.records = {name: [] for name in self.probes}
-        material_table = options.get("material_table", False)
-        mixed_precision = options.get("mixed_precision", False)
-        if material_table and not mixed_precision:  # with both, the solver raises the error
+        if options.get("material_table", False):
             problem.add_material_table()
         if device == "cuda":
             cuda_options = _cuda.CudaOptions()
@@ -132,12 +130,12 @@ class CompiledFdtd:
         """
         return self.solver.device_bytes()
 
-    def launches(self):
-        """The launches that update the fields in one time step, see Launch in cuda/fdtd.h.
+    def launch(self):
+        """The launch that updates the fields in every time step, see Launch in cuda/fdtd.h.
 
-        An empty list on the CPU.
+        None on the CPU.
         """
-        return self.solver.launches()
+        return self.solver.launch()
 
     def probe_launches(self):
         """How many kernel launches recorded the probes during the last run. 0 on the CPU."""
@@ -146,22 +144,3 @@ class CompiledFdtd:
     def materials(self):
         """How many pairs the solver's material table has, 0 if it uses the arrays ca and cb."""
         return self.solver.materials()
-
-    def mixed_precision(self):
-        """Whether the solver keeps ca and cb in single, with its fields in double."""
-        return self.solver.mixed_precision()
-
-    def shared_memory(self):
-        """Whether the solver copies E into shared memory to update h. Never on the CPU."""
-        return self.solver.shared_memory()
-
-    def pad_rows(self):
-        """Whether the solver keeps rows along z that start on a multiple of 32 points.
-
-        field() and probe() give the same numbers either way.
-        """
-        return self.solver.pad_rows()
-
-    def one_kernel(self):
-        """Whether the solver updates h and E of a point together, out of place."""
-        return self.solver.one_kernel()

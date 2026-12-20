@@ -3690,3 +3690,38 @@ documents:
 - The build without fused multiply-adds stays for T31 (V-015).
 - The full rehearsal on the CPU, CI green, then the list of session 3 (D-036, section 6): T30 to T35 on the cleaned
   code, all curves again, plain and final, the via from model to S in both precisions, final `ncu`, the CPU of Colab.
+
+### D-048: what lost is removed, and what was kept becomes the default (2026-12-20)
+
+Item 19 of the plan of D-036 calls this entry D-037, a number that was taken by then. Session 2 decided what
+stays (V-016), session 1 decided the slabs and the build without fused multiply-adds (V-015). D-036 asks that a
+change that does not stay is removed, with its tests, and that the log names the last commit that has it.
+
+**Removed:** the slabs (V-015: slower in 18 of 24 cases), mixed precision (D-043), the kernel for h with shared
+memory (D-044), padded rows (D-045) and one kernel for h and E (D-046). With them go their options in
+`CudaOptions` and in Python, their kernels and update functions, the second copy of the fields and the padding in
+the storage, their entries in `fdtd_cases.py`, `bench_fdtd.py`, `profile_fdtd.py`, `profile_target.py` and
+`phase5_identical.py`, and their tests. The last commit that has them is the parent of the commit that adds this
+entry. Session 2 ran all of them at c9840e4, and D-042 to D-046 describe them.
+
+- **The plain kernels lose the argument `first`,** the first plane of a slab. D-036 added it before session 1 so
+  that plain would be the same code in all sessions. Now the plain kernels of session 3 differ from those of
+  sessions 1 and 2 by this argument. No ratio is formed across sessions (D-036), and session 3 measures plain again
+  next to the final kernels. A step now has one launch of the two kernels, so `launches()` becomes `launch()`, which
+  is `None` for the C++ solver, and the columns `update_launches` and `planes` of the timed rows are gone.
+- **The block stays an option.** V-015 found no block better than 32 x 4 by more than 3 %, so the default stays
+  32 x 4. A block only chooses how the kernels are launched and has no code of its own. It keeps what V-015 showed
+  measurable: a block of 1 x 128 took 3.73 to 4.64 times as long.
+- **The stage `combination` of `bench_fdtd.py` and the list of session 2 are removed.** They chose among changes
+  that are gone, and their choice is made. The rows of session 2 stay in `results/phase5/colab_s2/` as they were
+  written. The list of session 1 still runs on the code that is left, and stays until the list of session 3 takes
+  its place.
+- **Which reading of D-047 was the rule (V-016).** D-047 says that a change has to be measured alone on all cases
+  of the rule; `bench_fdtd.py` asked this only on the cases of the rule on which the change was measured. The script
+  was the rule of session 2: D-045 left `box-cpml-256` out of padded rows on purpose, because its rows are aligned
+  already, and a ratio there would have compared plain with itself. The text of D-047 said more than it meant. No
+  decision depends on it any more, since padded rows do not stay under either reading.
+- **What the scripts compare now.** The stage `changes` of `bench_fdtd.py` and of `profile_fdtd.py` takes the
+  changes that are still options: joined probes, the three blocks and the material table, on `via80`, `via20` and
+  `box-cpml-256`. `reuse` profiles the plain kernels alone. T31 takes plain, the six variants of blocks and joined
+  probes in `fdtd_cases.LAUNCH_OPTIONS` and the two of the table, on the four sets of boundaries in both precisions.

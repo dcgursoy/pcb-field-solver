@@ -20,76 +20,25 @@ BOUNDARIES = {
     "mixed": (("cpml", "pmc"), ("pec", "cpml"), ("pmc", "pec")),
 }
 
-# Options of the CUDA solver that do not change the results (T30b, T31): they only move launches or
-# data. The grid of busy_model has 22 planes along x, so the last slab of 3, 4 or 16 is cut short,
-# and slabs end inside layers. Its rows of 20 points along z become rows of 32 with pad_rows.
+# Options of the CUDA solver that do not change the results (T30b, T31): they only move launches.
+# The grid of busy_model has 20 points along z and 18 along y, so most of these blocks are cut
+# off at the end of the grid.
 LAUNCH_OPTIONS = [
     {"block_z": 64, "block_y": 4},
     {"block_z": 128, "block_y": 1},
     {"block_z": 1, "block_y": 128},
     {"block_z": 32, "block_y": 8},
-    {"slab": 1},
-    {"slab": 2},
-    {"slab": 4},
-    {"slab": 16},
-    {"slab": 3, "block_z": 1, "block_y": 128},
     {"join_probes": True},
-    {"join_probes": True, "slab": 4},
-    {"pad_rows": True},
-    {"pad_rows": True, "join_probes": True, "slab": 4},
+    {"join_probes": True, "block_z": 1, "block_y": 128},
 ]
 
-# The material table, alone and with options that move launches or data. On the GPU it needs another
-# kernel for E, which rounds differently from the plain one if operations are fused. So it is held
-# to the limits of T30a, and has to be identical only without fused operations (T31).
+# The material table, alone and with joined probes. On the GPU it needs another kernel for E,
+# which rounds differently from the plain one if operations are fused. So it is held to the limits
+# of T30a, and has to be identical only without fused operations (T31).
 TABLE_OPTIONS = [
     {"material_table": True},
-    {"material_table": True, "join_probes": True, "slab": 4},
-    {"material_table": True, "pad_rows": True},
+    {"material_table": True, "join_probes": True},
 ]
-
-# Mixed precision, for solvers in double only. It rounds ca and cb to single, so it is compared with
-# NumPy within a limit of its own (T30c) and is no part of T31.
-MIXED_OPTIONS = [
-    {"mixed_precision": True},
-    {"mixed_precision": True, "join_probes": True, "slab": 4},
-    {"mixed_precision": True, "pad_rows": True},
-]
-
-# The kernel for h that uses shared memory, alone and with options that move launches or data. It
-# has the same limits as the material table. It is written for blocks of this shape only. busy_model
-# has 20 points along z and so a single block there, which the grid cuts off. For blocks with a
-# neighbor along z there is a test of its own in test_fdtd_compiled.py.
-SHARED_BLOCK = {"block_z": 32, "block_y": 8}
-SHARED_OPTIONS = [
-    {**SHARED_BLOCK, "shared_memory": True},
-    {**SHARED_BLOCK, "shared_memory": True, "join_probes": True, "slab": 4},
-    {**SHARED_BLOCK, "shared_memory": True, "pad_rows": True},
-]
-
-# h and E of a point in one kernel, out of place, alone and with options that it combines with. It
-# is another kernel and has the limits of the material table. It refuses slabs, so only joined
-# probes move its launches.
-ONE_KERNEL_OPTIONS = [
-    {"one_kernel": True},
-    {"one_kernel": True, "join_probes": True, "pad_rows": True},
-    {"one_kernel": True, "material_table": True},
-]
-
-# The largest sets of changes that the stage combination of scripts/bench_fdtd.py can put together
-# (D-047): the solver refuses mixed precision with the table or with one kernel, and one kernel with
-# shared memory. The first two have the limits of the material table. The last one is for double
-# only and has those of mixed precision.
-COMBINED_OPTIONS = [
-    {"join_probes": True, "material_table": True, "pad_rows": True, **SHARED_OPTIONS[0]},
-    {"join_probes": True, "material_table": True, "pad_rows": True, "one_kernel": True},
-]
-COMBINED_MIXED_OPTIONS = {
-    "join_probes": True,
-    "mixed_precision": True,
-    "pad_rows": True,
-    **SHARED_OPTIONS[0],
-}
 
 
 def plane_wave_speed(make_solver, frequencies, cell=MM, eps_r=1.0):

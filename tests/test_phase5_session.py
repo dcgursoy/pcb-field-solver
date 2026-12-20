@@ -5,25 +5,19 @@ Here small shell commands take their place, to see what becomes of stages that g
 """
 
 import ast
-import csv
 import importlib.util
-import itertools
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
 
 import pytest
 
-from pcbfield import fdtd_cases
-
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 NOTEBOOK = ROOT / "notebooks" / "colab_benchmark.ipynb"
-SESSION_1 = ROOT / "results" / "phase5" / "colab_s1"
 
 
 def load(name, monkeypatch):
@@ -229,17 +223,12 @@ def session_1(phase5_session, output, device="cuda", quick=False):
     return phase5_session.stages_of_session_1(device, quick, output)
 
 
-def session_2(phase5_session, output, device="cuda", quick=False):
-    return phase5_session.stages_of_session_2(device, quick, output)
-
-
 UNFUSED = {
     1: ["build-unfused", "smoke-unfused", "T31", "fmad-2-off", "fmad-3-off"],
-    2: ["build-unfused", "smoke-unfused", "T31"],
 }
 
 
-@pytest.mark.parametrize("session", [1, 2])
+@pytest.mark.parametrize("session", [1])
 def test_environments_of_the_two_builds(phase5_session, tmp_path, monkeypatch, session):
     """Two builds in one directory would replace each other."""
     monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", "/some/where")
@@ -310,12 +299,10 @@ RAN = {  # (script, stage) of each benchmark and profile
     1: [("bench_fdtd", stage) for stage in ("steady", "triad", "curves", "changes", "steady")]
     + [("bench_fdtd", "fmad")] * 4
     + [("profile_fdtd", stage) for stage in ("triad", "limits", "bytes", "reuse", "changes")],
-    2: [("bench_fdtd", stage) for stage in ("steady", "changes", "combination", "steady")]
-    + [("profile_fdtd", "changes")],
 }
 
 
-@pytest.mark.parametrize("session", [1, 2])
+@pytest.mark.parametrize("session", [1])
 @pytest.mark.parametrize(("device", "quick"), [("cuda", False), ("cuda", True), ("cpu", True)])
 def test_benchmarks_accept_their_arguments(
     phase5_session, cuda_module, monkeypatch, tmp_path, device, quick, session
@@ -341,123 +328,13 @@ def test_benchmarks_accept_their_arguments(
                 assert options.cases == scripts["bench_fdtd"].STAGE_CASES[options.stage]
             else:
                 assert options.cases == scripts["profile_fdtd"].STAGES[options.stage].cases
-        if options.stage == "changes":  # session 2 leaves out what session 1 decided
-            every = scripts["bench_fdtd"].NAMES
-            assert list(options.changes) == list(
-                phase5_session.NEW_CHANGES if session == 2 else every
-            )
+        if options.stage == "changes":
+            assert list(options.changes) == list(scripts["bench_fdtd"].NAMES)
 
     expected = [(script, stage, device) for script, stage in RAN[session]]
     if session == 1:
         expected += [("bench_fdtd", "curves", "numpy"), ("bench_fdtd", "curves", "cpu")]
     assert ran == expected
-
-
-# ---- session 2 -----------------------------------------------------------------------------------
-
-
-def test_order_and_limits_of_session_2(phase5_session, tmp_path):
-    """Each kernel passes its tests before it is timed. combination needs the rows of changes."""
-    stages = session_2(phase5_session, tmp_path)
-    checks = ["gpu", "build", "smoke", "tests", "sanitizer-finds-mistake", "sanitizer"]
-    checks += ["build-unfused", "smoke-unfused", "T31", "T30b-full"]
-    speeds = ["steady-start", "changes", "combination", "steady-end"]
-    assert [stage.name for stage in stages] == [*checks, *speeds, "ncu-changes"]
-    groups = [stage.group for stage in stages]
-    assert groups == ["checks"] * 10 + ["speeds"] * 4 + ["profile"]
-    assert phase5_session.LAST_START + max(stage.minutes for stage in stages) <= 60
-
-
-def test_session_2_measures_what_session_1_did_not(phase5_session, cuda_module, monkeypatch):
-    bench_fdtd = load("bench_fdtd", monkeypatch)
-    decided = {"join_probes", "blocks", "slabs"}  # V-015
-    assert set(phase5_session.NEW_CHANGES) == set(bench_fdtd.NAMES) - decided
-    assert set(bench_fdtd.LINES) == {*phase5_session.NEW_CHANGES, "join_probes"}
-    assert bench_fdtd.FROM_SESSION_1 == ("join_probes",)
-
-
-def collected(marks):
-    """How many tests have these marks."""
-    command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
-    text = subprocess.run([*command, "-m", marks], cwd=ROOT, capture_output=True, text=True).stdout
-    return int(re.search(r"^(\d+)/\d+ tests collected", text, re.MULTILINE)[1])
-
-
-def passed(stage):
-    """How many tests a stage of session 1 ran."""
-    text = (SESSION_1 / "logs" / f"{stage}.txt").read_text()
-    return int(re.search(r"(\d+) passed", text)[1])
-
-
-def test_session_2_fits_in_its_time(phase5_session, cuda_module, monkeypatch, tmp_path):
-    """The limits of session 2 from the durations of session 1 (D-047).
-
-    A pair takes as long as one did on average in the stage changes of session 1, and a profile as
-    one in its stage ncu-changes. The combination may have every change that the solvers can
-    combine. A stage of tests takes as long per test as in session 1, and T31 per variant.
-    """
-    bench, profile = (load(name, monkeypatch) for name in ("bench_fdtd", "profile_fdtd"))
-    status = json.loads((SESSION_1 / "status.json").read_text())["stages"]
-    seconds_1 = {name: stage["seconds"] for name, stage in status.items()}
-    with (SESSION_1 / "pairs.csv").open() as file:
-        pairs_1 = len({(r["case"], r["precision"], r["change"]) for r in csv.DictReader(file)})
-    with (SESSION_1 / "identical.csv").open() as file:
-        variants_1 = len(list(csv.DictReader(file)))
-    profiles_1 = len(list((SESSION_1 / "ncu").glob("changes_*.json")))
-    per_pair = seconds_1["changes"] / pairs_1
-    per_profile = seconds_1["ncu-changes"] / profiles_1
-    assert (pairs_1, round(per_pair, 1), profiles_1, round(per_profile, 1)) == (44, 16.3, 7, 7.6)
-
-    new, precisions = phase5_session.NEW_CHANGES, ("float32", "float64")
-    changes = sum(
-        1 + len(variants)
-        for case in bench.STAGE_CASES["changes"]
-        for p in bench.CASES[case].precisions
-        for _, variants in bench.groups_of_changes(new, case, p)
-    )
-
-    def largest(precision):
-        names = [n for n in bench.LINES if precision in bench.change_named(n).precisions]
-        return max(
-            len(subset)
-            for size in range(len(names) + 1)
-            for subset in itertools.combinations(names, size)
-            if not any(set(pair) in bench.EXCLUDED for pair in itertools.combinations(subset, 2))
-        )
-
-    # Plain against plain and against all together; all together against itself and all but one.
-    combination = sum(3 + largest(p) for _ in bench.STAGE_CASES["combination"] for p in precisions)
-    profiles = sum(
-        len(profile.variants(profile.STAGES["changes"], "via20", p, new, {"together": True}))
-        for p in precisions
-    )
-    assert (changes, combination, profiles) == (41, 42, 15)
-
-    short, long = collected("cuda and not many_launches"), collected("cuda and many_launches")
-    lists = (fdtd_cases.LAUNCH_OPTIONS, fdtd_cases.TABLE_OPTIONS, fdtd_cases.SHARED_OPTIONS)
-    lists += (fdtd_cases.ONE_KERNEL_OPTIONS, fdtd_cases.COMBINED_OPTIONS)
-    variants = 8 * (1 + sum(len(options) for options in lists))  # 4 boundaries, 2 precisions
-    planned = seconds_1 | {
-        "tests": seconds_1["tests"] * short / passed("tests"),
-        "sanitizer": seconds_1["sanitizer"] * short / passed("sanitizer"),
-        "T31": seconds_1["T31"] * variants / variants_1,
-        "T30b-full": seconds_1["T30b-full"] * long / passed("T30b-full"),
-        "changes": changes * per_pair,
-        "combination": combination * per_pair,
-        "ncu-changes": profiles * per_profile,
-    }
-    stages = session_2(phase5_session, tmp_path)
-    for stage in stages:
-        assert 1.3 * planned[stage.name] <= 60 * stage.minutes, stage.name
-    minutes = {stage.name: planned[stage.name] / 60 for stage in stages}
-    assert (short, long, variants) == (107, 44, 200)
-    assert round(sum(minutes.values()), 1) == 33.2
-    assert 30 <= sum(minutes.values()) <= 40  # the target of D-036
-    # Even if changes and combination took all their time, steady-end would start before minute 45.
-    before = list(minutes)[: list(minutes).index("changes")]
-    worst = sum(minutes[name] for name in before) + 2 * 15
-    assert round(worst, 1) == 37.8
-    assert worst < phase5_session.LAST_START
 
 
 # ---- the notebook --------------------------------------------------------------------------------
@@ -486,5 +363,6 @@ def test_notebook_runs_all_groups_of_the_session(phase5_session):
     # The notebook zips the directory that the script writes to.
     (session,) = re.findall(r"^SESSION = (\d)$", text, re.MULTILINE)
     (directory,) = re.findall(r'^OUTPUT = f"(.*)"$', text, re.MULTILINE)
-    output = phase5_session.parse([session]).output
+    # The session that the notebook names may be older than the lists here (D-048).
+    output = phase5_session.default_output(int(session), quick=False)
     assert ROOT / directory.replace("{SESSION}", session) == output

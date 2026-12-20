@@ -6,8 +6,6 @@ has a clock of its own, so a test can say how fast each variant is and what has 
 
 import csv
 import importlib.util
-import itertools
-import json
 import subprocess
 import sys
 from dataclasses import replace
@@ -17,8 +15,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pcbfield import fdtd_cases, via3d
-from pcbfield.fdtd_compiled import CompiledFdtd
+from pcbfield import via3d
 from pcbfield.fdtd_model import FdtdModel
 from pcbfield.stackup import load_stackup
 
@@ -33,26 +30,14 @@ BOXES |= {f"rows-{n}": (128, 128, n) for n in (255, 256, 257)}
 VIAS = {"via80": 731320, "via80-no-probes": 731320, "via20": 3031950, "via20-no-probes": 3031950}
 JOIN = ["join_probes=True"]
 BLOCKS = ["block_z=64 block_y=4", "block_z=128 block_y=1", "block_z=1 block_y=128"]
-SLABS = ["slab=1", "slab=2", "slab=4", "slab=16"]
 TABLE = ["material_table=True"]
-MIXED = ["mixed_precision=True"]
-PAD = ["pad_rows=True"]
-ONE = ["one_kernel=True"]
-# Compared with the plain kernels on blocks of the same shape, after the others.
-BLOCK = "block_z=32 block_y=8"
-SHARED = f"{BLOCK} shared_memory=True"
-SHARED_PAIRS = [f"{BLOCK} again", SHARED]
 CHANGES = {
-    ("via80", "float32"): JOIN + TABLE + PAD + ONE,
-    ("via80", "float64"): JOIN + TABLE + MIXED + PAD + ONE,
-    ("via20", "float32"): JOIN + BLOCKS + SLABS + TABLE + PAD + ONE,
-    ("via20", "float64"): JOIN + SLABS + TABLE + MIXED + PAD + ONE,
-    ("box-cpml-256", "float32"): JOIN + BLOCKS + SLABS + TABLE + ONE,
-    ("box-cpml-256", "float64"): JOIN + SLABS + TABLE + MIXED + ONE,
-    ("box-cpml-192", "float32"): SLABS,
-    ("box-cpml-192", "float64"): SLABS,
-    ("rows-255", "float32"): PAD,
-    ("rows-257", "float32"): PAD,
+    ("via80", "float32"): JOIN + TABLE,
+    ("via80", "float64"): JOIN + TABLE,
+    ("via20", "float32"): JOIN + BLOCKS + TABLE,
+    ("via20", "float64"): JOIN + TABLE,
+    ("box-cpml-256", "float32"): JOIN + BLOCKS + TABLE,
+    ("box-cpml-256", "float64"): JOIN + TABLE,
 }
 
 
@@ -112,7 +97,7 @@ class StandIn:
                 cuda_options = stand_in.module.CudaOptions()
                 for name, value in options.items():
                     setattr(cuda_options, name, value)
-                self.launched = stand_in.module.make_launches(model.shape, cuda_options)
+                self.launched = stand_in.module.make_launch(model.shape, cuda_options)
                 stand_in.free -= 1000 + stand_in.extra_bytes
                 stand_in.solvers.append(self)
                 stand_in.events.append(("make", self))
@@ -139,7 +124,7 @@ class StandIn:
             def probe(self, name):
                 return self._values(name, sum(self.runs))
 
-            def launches(self):
+            def launch(self):
                 return self.launched
 
             def probe_launches(self):
@@ -147,18 +132,6 @@ class StandIn:
 
             def materials(self):
                 return 5 if self.options.get("material_table") else 0
-
-            def mixed_precision(self):
-                return self.options.get("mixed_precision", False)
-
-            def shared_memory(self):
-                return self.options.get("shared_memory", False)
-
-            def pad_rows(self):
-                return self.options.get("pad_rows", False)
-
-            def one_kernel(self):
-                return self.options.get("one_kernel", False)
 
             def device_bytes(self):
                 return {"fields": 600, "coefficients": 300, "psi": 60, "sources": 0} | {
@@ -215,8 +188,7 @@ def test_verdict(bench_fdtd, ratios, expected):
 
 def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
     """What ran, in which order and for how many steps, and what the script concludes from it."""
-    speed = {"join_probes=True": 1.25, "block_z=1 block_y=128": 0.25, "slab=4": 1.02}
-    speed |= {BLOCK: 0.8, SHARED: 0.9}
+    speed = {"join_probes=True": 1.25, "block_z=1 block_y=128": 0.25, "material_table=True": 1.02}
 
     def seconds(solver, steps):
         # Plain in double is slower, so it gets fewer steps.
@@ -228,19 +200,13 @@ def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
 
     rows, verdicts = read(tmp_path / "pairs.csv"), read(tmp_path / "verdicts.csv")
     solvers = iter(stand_in.solvers)
-    groups = []  # which changes are compared with which plain solver
     for (case, precision), changes in CHANGES.items():
-        groups.append((case, precision, "plain", changes))
-        if case in ("via80", "via20", "box-cpml-256"):
-            groups.append((case, precision, BLOCK, SHARED_PAIRS[1:]))
-    for case, precision, base, changes in groups:
         steps = {"float32": 500, "float64": 250}[precision]  # 1 s of plain
-        steps = round(steps * speed.get(base, 1))
         plain = next(solvers)
-        assert (plain.label, plain.dtype) == (base, precision)
-        for change in [f"{base} again", *changes]:
+        assert (plain.label, plain.dtype) == ("plain", precision)
+        for change in ["plain again", *changes]:
             variant = next(solvers)
-            assert variant.label == change.removesuffix(" again")
+            assert variant.label == change.replace("plain again", "plain")
             assert variant.dtype == precision and variant.model is plain.model
             # Each timed run follows a tenth of its steps that are not timed.
             assert variant.runs == [200, 50] + [steps // 10, steps] * 5
@@ -256,23 +222,17 @@ def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
             ]
             pair, rows = rows[:10], rows[10:]
             for n, (row, solver) in enumerate(zip(pair, timed, strict=True)):
-                name = base if solver is plain else change
+                name = "plain" if solver is plain else change
                 assert (row["case"], row["precision"]) == (case, precision)
                 assert (row["change"], row["variant"]) == (change, name)
                 assert (row["round"], row["order"]) == (str(n // 2 + 1), str(n % 2 + 1))
                 assert int(row["steps"]) == steps
                 assert float(row["seconds"]) == pytest.approx(seconds(solver, steps))
                 # What the solver itself says it launched.
-                block = solver.launched[0].block
+                block = solver.launched.block
                 assert row["block"] == f"{block[0]}x{block[1]}"
-                assert int(row["planes"]) == solver.launched[0].grid[2]
-                assert int(row["update_launches"]) == len(solver.launched)
                 assert int(row["probe_launches"]) == 7 * steps
                 assert int(row["materials"]) == (5 if solver.label == TABLE[0] else 0)
-                assert row["mixed_precision"] == str(solver.label == MIXED[0])
-                assert row["shared_memory"] == str(solver.label == SHARED)
-                assert row["pad_rows"] == str(solver.label == PAD[0])
-                assert row["one_kernel"] == str(solver.label == ONE[0])
                 # The state of the GPU right before and right after this run, not of another one.
                 assert float(row["sm_mhz_after"]) - float(row["sm_mhz_before"]) == pytest.approx(
                     1.1 * float(row["seconds"])
@@ -280,21 +240,19 @@ def test_all_changes_are_compared_with_plain(bench_fdtd, stand_in, tmp_path):
 
             found, verdicts = verdicts[0], verdicts[1:]
             assert (found["case"], found["precision"], found["change"]) == (case, precision, change)
-            assert found["against"] == base
-            ratio = speed.get(variant.label, 1) / speed.get(base, 1)
-            assert float(found["median"]) == pytest.approx(ratio)
+            assert found["against"] == "plain"
+            assert float(found["median"]) == pytest.approx(speed.get(variant.label, 1))
             expected = {
-                f"{base} again": "noise band",
+                "plain again": "noise band",
                 "join_probes=True": "helped",
                 "block_z=1 block_y=128": "hurt",
-                SHARED: "helped",  # it is slower than plain, but not than plain with its block
             }
             assert found["verdict"] == expected.get(change, "no measurable effect")
     assert next(solvers, None) is None and not rows and not verdicts
     tests = read(tmp_path / "correctness.csv")
     assert {row["result"] for row in tests} == {"pass"}
     assert len([row for row in tests if row["test"] == "T33"]) == sum(
-        1 + len(changes) for *_, changes in groups
+        1 + len(changes) for changes in CHANGES.values()
     )
 
 
@@ -309,13 +267,12 @@ def test_wrong_variant_is_not_timed(
     assert bench_fdtd.main([*command, "--precisions", "float32"]) == 1
     results = {row["variant"]: row["result"] for row in read(tmp_path / "correctness.csv")}
     assert results.pop("join_probes=True") == "FAIL"
-    assert list(results) == ["plain again", *BLOCKS, *SLABS, *TABLE, *PAD, *ONE, *SHARED_PAIRS]
+    assert list(results) == ["plain again", *BLOCKS, *TABLE]
     assert set(results.values()) == {"pass"}
     timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
     assert timed == {row["change"] for row in read(tmp_path / "verdicts.csv")} == set(results)
 
 
-@pytest.mark.parametrize("variant", [TABLE[0], SHARED, ONE[0]])
 @pytest.mark.parametrize(
     ("precision", "fused", "error", "passes"),
     [
@@ -327,52 +284,20 @@ def test_wrong_variant_is_not_timed(
         ("float32", False, 0, False),
     ],
 )
-def test_limit_of_t33_for_other_kernels(
-    bench_fdtd,
-    stand_in,
-    tmp_path,
-    cuda_module,
-    monkeypatch,
-    precision,
-    fused,
-    error,
-    passes,
-    variant,
+def test_limit_of_t33_for_the_material_table(
+    bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch, precision, fused, error, passes
 ):
-    """In another kernel the GPU may round differently, but only if it fuses operations."""
+    """It is another kernel, so the GPU may round differently, but only if it fuses operations."""
     monkeypatch.setattr(cuda_module, "fused_multiply_adds", fused)
-    stand_in.wrong, stand_in.error = {variant: "Hz"}, error
+    stand_in.wrong, stand_in.error = {"material_table=True": "Hz"}, error
     command = ["changes", "--device", "cuda", "--cases", "via80", "--output", str(tmp_path)]
     assert bench_fdtd.main([*command, "--precisions", precision]) == (0 if passes else 1)
-    rows = {row["variant"]: row for row in read(tmp_path / "correctness.csv")}
+    row = read(tmp_path / "correctness.csv")[-1]
     limit = {"float32": "2e-05", "float64": "5e-14"}[precision] if fused else "identical"
-    assert rows[TABLE[0]]["limit"] == rows[SHARED]["limit"] == rows[ONE[0]]["limit"] == limit
-    assert rows[variant]["result"] == ("pass" if passes else "FAIL")
+    assert (row["variant"], row["limit"]) == ("material_table=True", limit)
+    assert row["result"] == ("pass" if passes else "FAIL")
     timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
-    everything = {"plain again", *CHANGES["via80", precision], *SHARED_PAIRS}
-    assert timed == everything - (set() if passes else {variant})
-
-
-@pytest.mark.parametrize(
-    ("fused", "error", "passes"),
-    [(False, 1.9e-5, True), (True, 2.1e-5, False), (True, np.nan, False)],
-)
-def test_limit_of_t33_for_mixed_precision(
-    bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch, fused, error, passes
-):
-    """It rounds ca and cb in every build. The other changes are held to their own limits."""
-    monkeypatch.setattr(cuda_module, "fused_multiply_adds", fused)
-    stand_in.wrong, stand_in.error = {"mixed_precision=True": "Hz"}, error
-    command = ["changes", "--device", "cuda", "--cases", "via80", "--output", str(tmp_path)]
-    assert bench_fdtd.main([*command, "--precisions", "float64"]) == (0 if passes else 1)
-    limits = {row["variant"]: row["limit"] for row in read(tmp_path / "correctness.csv")}
-    assert limits.pop("mixed_precision=True") == "2e-05"
-    for variant in (*TABLE, SHARED, *ONE):
-        assert limits.pop(variant) == ("5e-14" if fused else "identical")
-    assert set(limits.values()) == {"identical"}
-    timed = {row["change"] for row in read(tmp_path / "pairs.csv")}
-    expected = {"plain again", *JOIN, *TABLE, *PAD, *ONE, *SHARED_PAIRS}
-    assert timed == expected | set(MIXED if passes else [])
+    assert timed == {"plain again", *JOIN, *(TABLE if passes else [])}
 
 
 def test_nothing_is_compared_with_a_plain_solver_that_does_not_repeat(
@@ -383,447 +308,25 @@ def test_nothing_is_compared_with_a_plain_solver_that_does_not_repeat(
     monkeypatch.setattr(solver_class, "field", lambda self, name: np.full(3, next(values) + 1.0))
     command = ["changes", "--device", "cuda", "--cases", "via80", "--output", str(tmp_path)]
     assert bench_fdtd.main([*command, "--precisions", "float32"]) == 1
-    assert [solver.label for solver in stand_in.solvers] == ["plain", "plain", BLOCK, BLOCK]
+    assert [solver.label for solver in stand_in.solvers] == ["plain", "plain"]
     assert not (tmp_path / "pairs.csv").exists()
 
 
 def test_rehearsal_of_the_changes_says_that_plain_ran(bench_fdtd, tmp_path, capsys):
-    """Only the table, mixed precision and one kernel are options of the C++ solver too, and run."""
+    """Only the material table is an option of the C++ solver too, and has to run."""
     command = ["changes", "--device", "cpu", "--quick", "--cases", "box-cpml-256"]
     command += ["--precisions", "float64"]
     assert bench_fdtd.main([*command, "--output", str(tmp_path)]) == 0
     assert "Plain runs in place of each change" in capsys.readouterr().out
-    labels = ["plain again", *(f"plain instead of {change}" for change in JOIN + SLABS)]
-    labels += TABLE + MIXED + ONE + [f"plain instead of {name}" for name in SHARED_PAIRS]
+    labels = ["plain again", *(f"plain instead of {change}" for change in JOIN), *TABLE]
     rows = read(tmp_path / "pairs.csv")
     assert [row["change"] for row in rows] == [name for name in labels for _ in range(10)]
-    assert {row["variant"] for row in rows} == {"plain", f"plain instead of {BLOCK}", *labels}
+    assert {row["variant"] for row in rows} == {"plain", *labels}
     for row in rows:
         assert (int(row["materials"]) > 0) == (row["variant"] in TABLE)
-        assert row["mixed_precision"] == str(row["variant"] in MIXED)
-        assert row["one_kernel"] == str(row["variant"] in ONE)
-    limits = {row["variant"]: row["limit"] for row in read(tmp_path / "correctness.csv")}
-    assert limits.pop(MIXED[0]) == "2e-05"
-    assert set(limits.values()) == {"identical"}
+    assert {row["limit"] for row in read(tmp_path / "correctness.csv")} == {"identical"}
     assert {row["case"] for row in rows} == {"box-cpml-256 (quick)"}
     assert {row["session"] for row in rows} == {"trial (quick)"}
-
-
-# ---- the combination -----------------------------------------------------------------------------
-
-NEW = ["material_table", "mixed_precision", "shared_memory", "pad_rows", "one_kernel"]
-
-
-def verdict_row(stage, case, precision, change, against, ratio, verdict="no measurable effect"):
-    """A row of verdicts.csv, with what the combination reads of it."""
-    values = {"case": case, "precision": precision, "change": change, "against": against}
-    return {"stage": stage, **values, "median": str(ratio), "verdict": verdict}
-
-
-def alone_rows(ratios):
-    """Rows of the stage changes. ratios: {label: {(case, precision): ratio}}, helped from 1.03."""
-    rows = []
-    for change, found in ratios.items():
-        against = BLOCK if change == SHARED else "plain"
-        for (case, precision), ratio in found.items():
-            verdict = "helped" if ratio >= 1.03 else "no measurable effect"
-            rows.append(verdict_row("changes", case, precision, change, against, ratio, verdict))
-    return rows
-
-
-def write_alone_rows(bench_fdtd, directory, session, ratios):
-    """verdicts.csv as the stage changes of this session would have written it."""
-    rows = [row | {"session": session} for row in alone_rows(ratios)]
-    with (directory / "verdicts.csv").open("w", newline="") as file:
-        writer = csv.DictWriter(file, bench_fdtd.COLUMNS["verdicts.csv"], lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def everywhere(ratio, precisions=("float32", "float64"), **cases):
-    """The same ratio on every case of the rule, but where cases says otherwise."""
-    return {
-        (case, p): cases.get(case.replace("-", "_"), ratio)
-        for case in ("via80", "via20", "box-cpml-256")
-        for p in precisions
-    }
-
-
-ALONE = {
-    TABLE[0]: everywhere(1.0, via20=1.2),  # helps in single and double
-    MIXED[0]: everywhere(1.12, ("float64",)),  # less than 15 %, but the combination decides
-    SHARED: everywhere(1.0, via20=1.16),
-    PAD[0]: everywhere(1.0, via80=1.17, via20=1.16),
-    ONE[0]: everywhere(1.1, box_cpml_256=1.4),  # gains most, and excludes shared memory
-}
-
-
-def test_which_changes_are_combined(bench_fdtd):
-    """D-036: a change enters if it helped alone and lost no more than 3 %, the table if neutral.
-
-    How much it gains is judged in the combination, so mixed precision enters with 12 %.
-    """
-    rows = alone_rows(ALONE)
-    reasons = {name: bench_fdtd.why_not_combined(name, rows) for name in bench_fdtd.LINES}
-    assert reasons == dict.fromkeys(bench_fdtd.LINES)  # joined probes helped in session 1
-    candidates = list(bench_fdtd.LINES)
-    chosen, left_out = bench_fdtd.combine(rows, candidates, "float32")
-    assert chosen == ["join_probes", "one_kernel", "material_table", "pad_rows"]
-    one_kernel = "cannot be combined with one_kernel, which gained more alone"
-    assert left_out == {"shared_memory": one_kernel}
-    chosen, left_out = bench_fdtd.combine(rows, candidates, "float64")
-    assert chosen == ["join_probes", "one_kernel", "material_table", "pad_rows"]
-    assert left_out == {"shared_memory": one_kernel, "mixed_precision": one_kernel}
-
-
-@pytest.mark.parametrize(
-    ("name", "ratios", "reason"),
-    [
-        ("mixed_precision", everywhere(1.15, ("float64",)), None),
-        ("one_kernel", everywhere(1.0, via20=1.5, via80=0.969), "loses more than 3 % alone: 0.969"),
-        ("one_kernel", everywhere(1.0, via20=1.5, via80=0.97), None),  # no more than 3 %
-        ("material_table", everywhere(1.0), None),  # it saves memory
-        ("material_table", everywhere(1.0, via20=0.9), "loses more than 3 % alone: 0.900 on via20"),
-        ("pad_rows", everywhere(1.0, via20=1.2) | {("via20", "float32"): 1.149}, None),
-        ("pad_rows", everywhere(1.0, via20=1.05), None),  # 15 % is asked only together
-        ("pad_rows", everywhere(1.0), "did not help alone on any case of the rule"),
-        ("pad_rows", {("via20", "float32"): 1.2}, "not measured alone on via20 float64, via80 "),
-    ],
-)
-def test_rule_for_a_change_alone(bench_fdtd, name, ratios, reason):
-    labels = {"mixed_precision": MIXED[0], "one_kernel": ONE[0], "material_table": TABLE[0]}
-    change = labels.get(name, PAD[0])
-    found = bench_fdtd.why_not_combined(name, alone_rows({change: ratios}))
-    if reason is None:
-        assert found is None
-    else:
-        assert found is not None and found.startswith(reason), found
-
-
-def test_gain_alone_has_to_be_measurable(bench_fdtd):
-    rows = alone_rows({PAD[0]: everywhere(1.0, via20=1.2)})
-    for row in rows:
-        row["verdict"] = "no measurable effect"  # the five ratios were not all above the noise
-    reason = "did not help alone on any case of the rule"
-    assert bench_fdtd.why_not_combined("pad_rows", rows) == reason
-
-
-def test_short_change_needs_only_10_percent(bench_fdtd, monkeypatch):
-    chosen = {"float64": ["join_probes", "mixed_precision"]}
-    gains = {"mixed_precision": everywhere(1.0, ("float64",), via20=1.12)}
-    rows = without_one(bench_fdtd, chosen, gains)
-    monkeypatch.setitem(bench_fdtd.LINES, "mixed_precision", 30)
-    assert bench_fdtd.decide(rows, chosen)["mixed_precision"]["kept"] == "yes"
-    monkeypatch.setitem(bench_fdtd.LINES, "mixed_precision", 31)
-    decision = bench_fdtd.decide(rows, chosen)["mixed_precision"]
-    assert (decision["kept"], decision["reason"]) == ("no", "gains less than 15 % together")
-
-
-def test_clash_is_settled_by_the_gain_in_the_same_precision(bench_fdtd):
-    rows = alone_rows(
-        {TABLE[0]: everywhere(1.0, ("float64",)) | everywhere(1.3, ("float32",))}
-        | {MIXED[0]: everywhere(1.2, ("float64",))}
-    )
-    names = ["material_table", "mixed_precision"]
-    left_out = "cannot be combined with mixed_precision, which gained more alone"
-    expected = (["mixed_precision"], {"material_table": left_out})
-    assert bench_fdtd.combine(rows, names, "float64") == expected
-
-
-def test_mixed_precision_takes_the_place_of_the_table_only_in_double(bench_fdtd):
-    rows = alone_rows({TABLE[0]: everywhere(1.0, via20=1.2), MIXED[0]: everywhere(1.25)})
-    names = ["material_table", "mixed_precision"]
-    assert bench_fdtd.combine(rows, names, "float32") == (["material_table"], {})
-    left_out = "cannot be combined with mixed_precision, which gained more alone"
-    expected = (["mixed_precision"], {"material_table": left_out})
-    assert bench_fdtd.combine(rows, names, "float64") == expected
-
-
-def without_one(bench_fdtd, chosen, gains):
-    """Rows of the stage combination. gains: {name: {(case, precision): gain}}, counted from 1.03.
-
-    The ratio of a row is the time of all changes over the time of all but one.
-    """
-    rows = []
-    for name, found in gains.items():
-        for (case, precision), gain in found.items():
-            names = chosen[precision]
-            together = bench_fdtd.label(bench_fdtd.options_of(names))
-            without = bench_fdtd.label(bench_fdtd.options_of([n for n in names if n != name]))
-            verdict = "hurt" if gain >= 1.03 else "no measurable effect"
-            row = verdict_row("combination", case, precision, without, together, 1 / gain, verdict)
-            rows.append(row)
-    return rows
-
-
-def test_what_stays_is_decided_in_the_combination(bench_fdtd):
-    """The gain that counts is that of the combination: without a change over with all of them."""
-    names = ["join_probes", "one_kernel", "material_table", "pad_rows"]
-    chosen = {"float32": names, "float64": names}
-    gains = {
-        "join_probes": everywhere(1.0, via80=1.25),
-        "material_table": everywhere(1.0),  # neutral, but it saves memory
-        "one_kernel": everywhere(1.0, box_cpml_256=1.149),  # 15 % for its 205 lines
-        "pad_rows": everywhere(1.0, via80=1.2, via20=0.95),  # it helped alone
-    }
-    decisions = bench_fdtd.decide(without_one(bench_fdtd, chosen, gains), chosen)
-    assert {name: (d["kept"], d["reason"]) for name, d in decisions.items()} == {
-        "join_probes": ("yes", "gains 1.250 together"),
-        "one_kernel": ("no", "gains less than 15 % together"),
-        "material_table": ("yes", "loses no more than 3 % together, and saves memory"),
-        "pad_rows": ("no", "loses more than 3 % together: 0.950 on via20 float32"),
-    }
-    assert decisions["pad_rows"]["gains"][("via80", "float64")] == pytest.approx(1.2)
-
-
-@pytest.mark.parametrize(
-    ("name", "gains", "kept"),
-    [
-        ("material_table", everywhere(1.0, via20=0.95), "no"),  # saves memory, but loses 5 %
-        ("material_table", everywhere(0.975), "yes"),  # no more than 3 %
-        ("pad_rows", everywhere(1.0, via80=1.15), "yes"),  # exactly 15 %
-        ("pad_rows", everywhere(0.975, via80=1.15), "yes"),
-        ("pad_rows", everywhere(0.969, via80=1.15), "no"),
-    ],
-)
-def test_limits_of_the_rule_together(bench_fdtd, name, gains, kept):
-    """The gain is 1 / median, so it is exactly 1.15 here, but never exactly 0.97."""
-    chosen = {"float32": ["join_probes", name], "float64": ["join_probes", name]}
-    rows = without_one(bench_fdtd, chosen, {name: gains})
-    assert bench_fdtd.decide(rows, chosen)[name]["kept"] == kept
-
-
-def test_no_change_stays_in_a_combination_that_failed_t33(bench_fdtd):
-    chosen = {"float32": ["join_probes", "pad_rows"], "float64": ["pad_rows"]}
-    gains = {"join_probes": everywhere(1.25, ("float32",)), "pad_rows": everywhere(1.2)}
-    rows = without_one(bench_fdtd, chosen, gains)
-    decisions = bench_fdtd.decide(rows, chosen, {"float32": [], "float64": ["via20"]})
-    assert decisions["join_probes"]["kept"] == "yes"
-    reason = "the combination failed T33 on via20 float64"
-    assert (decisions["pad_rows"]["kept"], decisions["pad_rows"]["reason"]) == ("no", reason)
-
-
-def test_gain_has_to_be_measurable_and_measured_everywhere(bench_fdtd):
-    chosen = {"float32": ["join_probes", "pad_rows"], "float64": ["join_probes"]}
-    gains = {"join_probes": everywhere(1.0, via80=1.25)}
-    gains["pad_rows"] = everywhere(1.0, ("float32",), via80=1.2)
-    rows = without_one(bench_fdtd, chosen, gains)
-    for row in rows:
-        if row["change"] == JOIN[0]:  # without pad_rows
-            row["verdict"] = "no measurable effect"
-    decisions = bench_fdtd.decide(rows, chosen)
-    assert decisions["pad_rows"]["kept"] == "no"
-    del rows[0]  # join_probes on via80 in single
-    decisions = bench_fdtd.decide(rows, chosen)
-    assert decisions["join_probes"]["reason"] == "not measured together on via80 float32"
-
-
-def test_changes_that_cannot_be_combined_are_those_that_the_solver_refuses(bench_fdtd):
-    model = fdtd_cases.busy_model()
-    for pair in itertools.combinations(bench_fdtd.LINES, 2):
-        try:
-            CompiledFdtd(model, "cuda", np.float64, **bench_fdtd.options_of(pair))
-            refused = False
-        except ValueError as error:
-            refused = "exclude each other" in str(error)
-        except RuntimeError:  # no GPU, so the solver was made up to its first array
-            refused = False
-        assert refused == (set(pair) in bench_fdtd.EXCLUDED), pair
-
-
-def test_largest_combinations_are_tested_on_the_gpu(bench_fdtd):
-    """test_largest_combinations_on_the_gpu takes the sets that the stage may choose."""
-
-    def largest(precision):
-        names = [n for n in bench_fdtd.LINES if precision in bench_fdtd.change_named(n).precisions]
-        allowed = [
-            set(subset)
-            for size in range(len(names) + 1)
-            for subset in itertools.combinations(names, size)
-            if not any(
-                set(pair) in bench_fdtd.EXCLUDED for pair in itertools.combinations(subset, 2)
-            )
-        ]
-        return [s for s in allowed if not any(s < other for other in allowed)]
-
-    def options(sets):
-        return sorted(json.dumps(bench_fdtd.options_of(s), sort_keys=True) for s in sets)
-
-    assert options(largest("float32")) == sorted(
-        json.dumps(o, sort_keys=True) for o in fdtd_cases.COMBINED_OPTIONS
-    )
-    assert options(largest("float64")) == sorted(
-        json.dumps(o, sort_keys=True)
-        for o in [*fdtd_cases.COMBINED_OPTIONS, fdtd_cases.COMBINED_MIXED_OPTIONS]
-    )
-
-
-def test_combination_stage(bench_fdtd, stand_in, tmp_path):
-    """The changes of session 2, then their combination, with times that the stand-in makes up.
-
-    Each change makes the solver faster by its own factor, but padded rows gain nothing next to the
-    material table: they help alone and not together. They gained more alone than the table, so
-    they come before it.
-    """
-    factors = {"join_probes": 1.25, "material_table": 1.2, "pad_rows": 1.22}
-
-    def seconds(solver, steps):
-        speed = 1.0
-        for name, factor in factors.items():
-            if solver.options.get(name) and not (
-                name == "pad_rows" and solver.options.get("material_table")
-            ):
-                speed *= factor
-        return 1e-3 * steps / speed
-
-    stand_in.run_seconds = seconds
-    common = ["--device", "cuda", "--output", str(tmp_path), "--session", "s2"]
-    cases = ["--cases", "via80", "via20", "box-cpml-256"]  # those of the rule
-    assert bench_fdtd.main(["changes", "--changes", *NEW, *cases, *common]) == 0
-    made = len(stand_in.solvers)
-    assert bench_fdtd.main(["combination", *common]) == 0
-
-    together = {"join_probes": True, "material_table": True, "pad_rows": True}
-    expected = {"changes": ["join_probes", "pad_rows", "material_table"], "options": together}
-    combined = json.loads((tmp_path / "combination.json").read_text())
-    assert combined == {"float32": expected, "float64": expected}
-
-    # Per case and precision: plain, plain again, all together; then all together, again, and
-    # all but each one.
-    labels = [solver.label for solver in stand_in.solvers[made:]]
-    all_of_them = "join_probes=True material_table=True pad_rows=True"
-    group = ["plain", "plain", all_of_them, all_of_them, all_of_them]
-    group += ["material_table=True pad_rows=True", "join_probes=True material_table=True"]
-    group += ["join_probes=True pad_rows=True"]
-    assert labels == group * 6
-    verdicts = [row for row in read(tmp_path / "verdicts.csv") if row["stage"] == "combination"]
-    assert [(row["change"], row["against"]) for row in verdicts[:6]] == [
-        ("plain again", "plain"),
-        (all_of_them, "plain"),
-        (f"{all_of_them} again", all_of_them),
-        ("material_table=True pad_rows=True", all_of_them),
-        ("join_probes=True material_table=True", all_of_them),
-        ("join_probes=True pad_rows=True", all_of_them),
-    ]
-    assert float(verdicts[1]["median"]) == pytest.approx(1.25 * 1.2)
-
-    choice = {row["change"]: row for row in read(tmp_path / "choice.csv")}
-    assert {name: row["kept"] for name, row in choice.items()} == {
-        "join_probes": "yes",
-        "material_table": "yes",
-        "mixed_precision": "no",
-        "shared_memory": "no",
-        "pad_rows": "no",
-        "one_kernel": "no",
-    }
-    assert choice["pad_rows"]["reason"] == "gains less than 15 % together"
-    assert float(choice["pad_rows"]["best_alone"]) == pytest.approx(1.22)
-    assert choice["one_kernel"]["reason"] == "did not help alone on any case of the rule"
-    assert choice["join_probes"]["combined_in"] == "float32 float64"
-    assert float(choice["join_probes"]["smallest_gain"]) == pytest.approx(1.25)
-    assert choice["join_probes"]["lines"] == "95"
-
-
-def test_t33_of_the_combination_allows_what_either_solver_may_round(
-    bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch
-):
-    """Without the table, the combination has the plain kernel for E, which rounds differently."""
-    monkeypatch.setattr(cuda_module, "fused_multiply_adds", True)
-    write_alone_rows(bench_fdtd, tmp_path, "trial", {TABLE[0]: everywhere(1.0)})
-    stand_in.wrong, stand_in.error = {JOIN[0]: "Hz"}, 1e-6
-    command = ["combination", "--device", "cuda", "--output", str(tmp_path)]
-    assert bench_fdtd.main([*command, "--precisions", "float32"]) == 0
-    rows = [row for row in read(tmp_path / "correctness.csv") if row["stage"] == "combination"]
-    without_table = [row for row in rows if row["variant"] == JOIN[0]]
-    assert [(row["limit"], row["result"]) for row in without_table] == [("2e-05", "pass")] * 3
-
-
-def test_combination_that_fails_t33_is_the_reference_of_nothing(bench_fdtd, stand_in, tmp_path):
-    """D-036: a variant that fails T33 is not timed, and so it cannot be a reference either.
-
-    All changes together are wrong, and so is the solver without the table, by the same number. They
-    agree with each other, but no pair of them may decide what stays.
-    """
-    all_of_them = "join_probes=True material_table=True pad_rows=True"
-    stand_in.wrong = {all_of_them: "Hz", "join_probes=True pad_rows=True": "Hz"}
-    stand_in.error = 1  # beyond any limit of T33
-    ratios = {TABLE[0]: everywhere(1.2), PAD[0]: everywhere(1.2)}
-    write_alone_rows(bench_fdtd, tmp_path, "trial", ratios)
-    command = ["combination", "--device", "cuda", "--output", str(tmp_path), "--cases", "via80"]
-    assert bench_fdtd.main([*command, "--precisions", "float32"]) == 1
-    rows = [row for row in read(tmp_path / "correctness.csv") if row["stage"] == "combination"]
-    assert [(row["variant"], row["result"]) for row in rows] == [
-        ("plain again", "pass"),
-        (all_of_them, "FAIL"),
-    ]
-    assert {row["change"] for row in read(tmp_path / "pairs.csv")} == {"plain again"}
-    choice = {row["change"]: (row["kept"], row["reason"]) for row in read(tmp_path / "choice.csv")}
-    reason = "the combination failed T33 on via80 float32"
-    for name in ("join_probes", "material_table", "pad_rows"):
-        assert choice[name] == ("no", reason)
-
-
-def test_change_whose_variant_fails_t33_is_dropped_for_that_reason(bench_fdtd, stand_in, tmp_path):
-    """All changes together are right, but without padded rows the solver is wrong.
-
-    The variant is not timed, so the gain of padded rows was not measured. choice.csv says why.
-    """
-    stand_in.wrong = {"join_probes=True material_table=True": "Hz"}
-    stand_in.error = 1  # beyond any limit of T33
-    ratios = {TABLE[0]: everywhere(1.2), PAD[0]: everywhere(1.2)}
-    write_alone_rows(bench_fdtd, tmp_path, "trial", ratios)
-    command = ["combination", "--device", "cuda", "--output", str(tmp_path), "--cases", "via80"]
-    assert bench_fdtd.main([*command, "--precisions", "float32"]) == 1
-    rows = [row for row in read(tmp_path / "correctness.csv") if row["stage"] == "combination"]
-    failed = [row["variant"] for row in rows if row["result"] == "FAIL"]
-    assert failed == ["join_probes=True material_table=True"]
-    choice = {row["change"]: (row["kept"], row["reason"]) for row in read(tmp_path / "choice.csv")}
-    reason = "the combination without it failed T33 on via80 float32"
-    assert choice["pad_rows"] == ("no", reason)
-    assert choice["material_table"][1].startswith("not measured together on via20 float32")
-
-
-def test_combination_is_not_blamed_when_plain_does_not_repeat(
-    bench_fdtd, stand_in, tmp_path, monkeypatch
-):
-    """Then the combination is not even made, so it cannot have failed T33."""
-    values = iter(range(1000))
-    solver_class = bench_fdtd.CompiledFdtd
-    monkeypatch.setattr(solver_class, "field", lambda self, name: np.full(3, next(values) + 1.0))
-    write_alone_rows(bench_fdtd, tmp_path, "trial", {TABLE[0]: everywhere(1.2)})
-    command = ["combination", "--device", "cuda", "--output", str(tmp_path), "--cases", "via80"]
-    assert bench_fdtd.main([*command, "--precisions", "float32"]) == 1
-    assert [solver.label for solver in stand_in.solvers] == ["plain", "plain"]
-    choice = {row["change"]: (row["kept"], row["reason"]) for row in read(tmp_path / "choice.csv")}
-    reason = "not measured together on via80 float32, via20 float32, box-cpml-256 float32"
-    for name in ("join_probes", "material_table"):
-        assert choice[name] == ("no", reason)
-
-
-def test_combination_ignores_rows_of_other_sessions(bench_fdtd, stand_in, tmp_path):
-    write_alone_rows(bench_fdtd, tmp_path, "a", {TABLE[0]: everywhere(1.2)})
-    command = ["combination", "--device", "cuda", "--output", str(tmp_path), "--cases", "via80"]
-    assert bench_fdtd.main([*command, "--precisions", "float32", "--session", "b"]) == 0
-    combined = json.loads((tmp_path / "combination.json").read_text())
-    assert combined == {"float32": {"changes": ["join_probes"], "options": {"join_probes": True}}}
-
-
-def test_rehearsal_of_the_combination(bench_fdtd, tmp_path, capsys):
-    """Every change of the C++ solver that was measured is combined, whatever its times.
-
-    Padded rows are not measured on this case. Mixed precision excludes the other two, so the times
-    decide which come in.
-    """
-    common = ["--device", "cpu", "--quick", "--cases", "box-cpml-256", "--precisions", "float64"]
-    common += ["--output", str(tmp_path)]
-    assert bench_fdtd.main(["changes", "--changes", *NEW, *common]) == 0
-    assert bench_fdtd.main(["combination", *common]) == 0
-    assert "only the changes of the C++ solver" in capsys.readouterr().out
-    together = json.loads((tmp_path / "combination.json").read_text())["float64"]["changes"]
-    assert set(together) in ({"mixed_precision"}, {"material_table", "one_kernel"})
-    rows = [row for row in read(tmp_path / "verdicts.csv") if row["stage"] == "combination"]
-    assert len(rows) == 3 + len(together)
-    assert {row["kept"] for row in read(tmp_path / "choice.csv")} == {"not judged"}
 
 
 # ---- curves --------------------------------------------------------------------------------------
@@ -1509,9 +1012,8 @@ def test_another_model_under_the_name_of_a_case_is_refused(bench_fdtd, stand_in,
         ["changes", "--device", "numpy", "--quick"],
         ["changes", "--device", "cuda", "--cases", "box-cpml-64"],  # no change is about it
         ["changes", "--device", "cuda", "--changes", "no_such_change"],
-        ["curves", "--device", "cuda", "--changes", "pad_rows"],
-        ["combination", "--device", "cpu"],
-        ["combination", "--device", "cuda", "--cases", "rows-255"],
+        ["curves", "--device", "cuda", "--changes", "material_table"],
+        ["changes", "--device", "cuda", "--changes", "slabs"],  # no longer there (D-048)
         ["curves", "--device", "cuda", "--cases", "box-cpml-65"],
         ["curves", "--device", "cuda", "--threads", "1"],  # they would be ignored
         ["curves", "--device", "numpy", "--threads", "2"],

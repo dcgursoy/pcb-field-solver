@@ -1,4 +1,4 @@
-"""One session of Phase 5 on a GPU: its stages, the most important ones first (D-036, D-041, D-047).
+"""One session of Phase 5 on a GPU: its stages, the most important ones first (D-036, D-041, D-048).
 
 Run it through scripts/phase5_session.sh SESSION [--group GROUP] [--output DIRECTORY]
            [--device cpu] [--quick]
@@ -11,7 +11,7 @@ which failed are left out. No stage starts later than 45 minutes after the first
 downloads the files in between. All calls with the same directory are one session with one clock.
 A stage runs only once in it, also after an interruption.
 
-The directory (phase5_output/colab_s1, or _s2, by default) holds the files of bench_fdtd.py,
+The directory (phase5_output/colab_s1 by default) holds the files of bench_fdtd.py,
 profile_fdtd.py, phase5_identical.py and phase5_via.py, and
     status.json     state, exit status and time of each stage
     logs/NAME.txt   everything that a stage printed
@@ -151,11 +151,7 @@ def checks(c):
     ]
 
 
-# The tests of 1000 steps: eight of the options that move launches or data, with about 240,000
-# launches each; eight of the material table, four of mixed precision and eight of shared memory
-# with about 35,000 each; eight of one kernel with about 22,000; and eight of the largest
-# combinations with 5,000 to 8,000 (counted from make_launches, D-047). Session 1 had the first
-# eight, which took 16 s.
+# The tests of 1000 steps: eight of the options that move launches, and eight of the material table.
 T30B_FULL = [*UV_RUN, *PYTEST, "-m", "cuda and many_launches"]
 
 
@@ -163,9 +159,8 @@ def stages_of_session_1(device, quick, output):
     """The plain kernels with their profile, and the changes against them.
 
     It was planned for commit 7844b40, where no change needs a new kernel. The stages take all
-    changes that the scripts and the tests know, so from D-042 on also the material table, from
-    D-043 on mixed precision, from D-044 on the kernel with shared memory, from D-045 on padded
-    rows, and from D-046 on one kernel for h and E.
+    changes that the scripts and the tests know, so from D-042 on also the material table. The
+    changes that lost in session 2 are no longer there (D-048).
     """
     c = Commands(device, quick, output)
     one_curve = c.rehearse("--cases", "box-cpml-64", "--precisions", "float32", "--threads", "1")
@@ -201,35 +196,7 @@ def stages_of_session_1(device, quick, output):
     ]
 
 
-# The changes of D-042 to D-046, which session 1 did not measure. Blocks, slabs and joined probes
-# have their verdicts from V-015.
-NEW_CHANGES = ("material_table", "mixed_precision", "shared_memory", "pad_rows", "one_kernel")
-
-
-def stages_of_session_2(device, quick, output):
-    """The changes of D-042 to D-046 against the plain kernels, and their combination (D-047).
-
-    The combination chooses its changes from the rows that the stage changes wrote, and joined
-    probes, which helped in session 1. The groups more and cpu have no stages here.
-    """
-    c = Commands(device, quick, output)
-    via80 = c.rehearse("--cases", "via80")
-    return [
-        *checks(c),
-        # In session 1 the eight of them took 16 s. They come before the speeds now, so that no
-        # kernel is timed before it has passed them.
-        Stage("T30b-full", "checks", 6, T30B_FULL),
-        # The two steady stages are T34, so they enclose all other speeds of the plain solver.
-        Stage("steady-start", "speeds", 4, c.bench("steady")),
-        # The limits of changes and combination follow from session 1 (D-047).
-        Stage("changes", "speeds", 15, c.bench("changes", "--changes", *NEW_CHANGES, *via80)),
-        Stage("combination", "speeds", 15, c.bench("combination", *via80)),
-        Stage("steady-end", "speeds", 4, c.bench("steady")),
-        Stage("ncu-changes", "profile", 8, c.profile("changes", "--changes", *NEW_CHANGES)),
-    ]
-
-
-SESSIONS = {1: stages_of_session_1, 2: stages_of_session_2}
+SESSIONS = {1: stages_of_session_1}
 GROUPS = ("checks", "speeds", "more", "profile", "cpu")
 ALL_IS_WELL = ("passed", "needs a GPU")
 
@@ -379,9 +346,13 @@ def parse(argv):
     options = parser.parse_args(argv)
     if options.device == "cpu" and not options.quick:
         parser.error("without a GPU there is only a rehearsal: add --quick")
-    name = ("rehearsal" if options.quick else "colab") + f"_s{options.session}"
-    options.output = (options.output or ROOT / "phase5_output" / name).resolve()
+    options.output = (options.output or default_output(options.session, options.quick)).resolve()
     return options
+
+
+def default_output(session, quick):
+    """The directory of a session if --output does not choose one. The notebook zips it."""
+    return ROOT / "phase5_output" / (("rehearsal" if quick else "colab") + f"_s{session}")
 
 
 def main(argv):
