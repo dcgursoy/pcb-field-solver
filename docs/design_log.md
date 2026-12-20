@@ -686,7 +686,10 @@ with weights="field", whose T8 difference must be above 3e-3 and largest at 1 GH
 the boxes they were measured in.
 
 Changed by D-025: the gaps of the rule now go up to 8 mm, judged against planes at 12 mm, and a box at
-20 heights was measured.
+20 heights was measured. The table, the steps and the run at 15 heights above are from the first run, in
+`results/phase3/source_weights.csv` as commit 1485cd1 wrote it. D-025 ran the script again and overwrote the
+file: the small runs took 10000 steps, and at 15 heights "current" took 32000 steps against 10000 with "field",
+3.2 times as many, and continuing it changed Zc and eps_eff by at most 5.3e-7.
 
 ### D-018: a device is a material or a conductor over a range of z, between ports referred to its faces (2026-12-12)
 
@@ -739,7 +742,7 @@ at the cross-section at the first plane, so they do not see the dielectric of a 
 is harmless: each fills the whole cross-section of a line of one dielectric, so the static pattern stays the
 field at every plane, and the section's 2.2 is less dense than the line's 4.2.
 
-**The conductivity stops at the absorbing layers.** This is an exception to D-012, where the dielectrics run
+**The conductivity stops at the absorbing layers.** This is an exception to D-015, where the dielectrics run
 through the layers. With the conductivity in the layers as well, the source left a slow tail of V: its largest
 value per 8000 steps fell only from 3.3e-4 to 2.5e-6 of the peak between 8000 and 160000 steps, the run was
 quiet only after 220000 steps (115 s for the small model), and cut at 40000 steps gamma was off by 1.2e-3.
@@ -1836,7 +1839,8 @@ Where this differs from the plan:
 ### B-019: T23 missed its limits: the records end before the field in the x absorbing layer has died out (2026-12-14, closed)
 
 - **Symptom:** `analysis/phase4_via.py --lines`, the board's lines without the via at 0.04 mm, 0.25 to 20 GHz,
-  `quiet` 1e-5 as the plan fixes it (`results/phase4/via_lines.md`). The run stopped after 10000 steps. T23a
+  `quiet` 1e-5 as the plan fixes it (`results/phase4/via_lines.md` as commit 245fe0a wrote it; the run after
+  the fix, D-033, overwrote it). The run stopped after 10000 steps. T23a
   found no gap: the planes at 1 to 8 mm differ from those at 12 mm by 5.6e-3 down to 1.2e-3, falling with the
   gap, against 3e-4. T23c missed by 28 times in Zc (5.65e-3) and 58 times in eps_eff (1.15e-2) against 2e-4.
   Continued to twice its length, the run changed Zc and eps_eff by 1.19e-2 at 0.25 GHz and 2.0e-4 at 1 GHz.
@@ -3079,7 +3083,7 @@ GPU run of Phase 5. The choices that D-036 left open:
   the advantage of the table. So asking for both is an error. Slabs, block shapes and joined probes combine with it.
 - **A kernel of its own,** `update_e_mixed_kernel`, like that of the table. D-036 and D-042 compare everything with the
   plain kernels, so these must not change, and the profiler tells kernels apart by their names. Compiled before and
-  after this change, every kernel of ea1972a has the same PTX except for the numbers in its labels, and the same machine
+  after this change, every kernel of 594b6e1 has the same PTX except for the numbers in its labels, and the same machine
   code byte for byte, in single and double, with and without fused multiply-adds (trial, not kept in the repo).
 - **What is rounded.** ca and cb are rounded to the nearest number in single when the solver is made. The kernel
   converts them back to double, which is exact. ca is at most 1 and cannot be rounded to more than 1, so rounding it
@@ -3153,7 +3157,7 @@ before any GPU run of Phase 5. The choices that D-036 left open:
 - **The limits are those of another kernel,** as for the material table: T30a, T31 and 2e-5 and 5e-14 in T33. In the PTX
   the two kernels for h have the same sequence of floating point operations, with the same ones fused. So they may well
   give identical results in every build, but the limits were fixed without this and stay.
-- **The plain kernels did not change.** Every kernel of 6e6c951 has the same PTX except for the numbers in its labels,
+- **The plain kernels did not change.** Every kernel of 1203209 has the same PTX except for the numbers in its labels,
   and the same machine code byte for byte, in single and double, with and without fused multiply-adds (trial, not kept
   in the repo).
 
