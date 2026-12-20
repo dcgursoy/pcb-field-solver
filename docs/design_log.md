@@ -2940,8 +2940,11 @@ refused. (Until 2026-12-17 this entry listed the single commands.)
 Session 1 of D-041 ran on a Tesla T4 (compute capability 7.5, driver 580.82.07, CUDA 13.0, ECC on) at commit
 7844b40, from 00:15 UTC for about 39 minutes. All 27 stages passed; none reached its time limit. The files are in
 `results/phase5/colab_s1/`, without the reports of Nsight Compute (`*.ncu-rep`, 17 MB): their tables are in
-`ncu/*.txt` and `ncu/*.json`. Every number below comes from `analysis/phase5_session1.py`, which reads these files,
-runs nothing and writes `findings.txt`.
+`ncu/*.txt` and `ncu/*.json`. The table of the checks takes its values from `correctness.csv`, `via.csv` and
+`identical.csv` and its counts of tests from the logs in `logs/`; the machine is in `machine.json` and the times
+of the stages in `status.json`. Every other number below comes from `analysis/phase5_session1.py`, which reads
+these files, runs nothing and writes `findings.txt`; the 18 of 24 cases of slabs and the 3.2 % of the blocks are
+counted from its lines.
 
 The laptop run of D-041 has not been made yet. Its numbers will be added to this entry.
 

@@ -3,8 +3,10 @@
 Usage: phase5_session1.py [SESSION_DIRECTORY], by default results/phase5/colab_s1.
 
 The script reads the files that scripts/phase5_session.sh wrote in the session and runs nothing.
-Every number in V-015 is printed here, and the same lines are written to findings.txt in the
-session directory.
+It prints the speeds, ratios, bytes, profiles and verdicts of V-015, and writes the same lines to
+findings.txt in the session directory. Of the checks in correctness.csv it prints only how many
+had each result. V-015 takes the values of the checks, the tests in the logs, the machine and the
+time of each stage from the session's other files and names them.
 
 Bytes per point are counted as in D-036. The plain kernel for h reads h and E and writes h, with one
 coefficient for all points. The kernel for E reads E, h, ca and cb and writes E. A psi value is read
