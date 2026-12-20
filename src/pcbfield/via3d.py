@@ -517,7 +517,8 @@ def plane_pair_power(s):
 
     The model has no loss, so this is the power the via sends into the plane pairs, which carry it
     out through the absorbing layers. S must be referred to real impedances for |S|^2 to be power;
-    the lines' Zc are real to about 5e-3 (V-010), which this neglects.
+    the lines' Zc are real to about 3e-5 (results/phase4/via_lines.md, largest |Im Zc / Re Zc|),
+    which this neglects.
     """
     return 1 - abs(s[:, 0, 0]) ** 2 - abs(s[:, 1, 0]) ** 2
 
