@@ -103,6 +103,18 @@ def test_nothing_of_a_stopped_stage_runs_on(phase5_session, tmp_path):
     assert beat.stat().st_size == size
 
 
+def test_nothing_of_a_finished_stage_runs_on(phase5_session, tmp_path):
+    """A stage that ends in time may also leave a process behind, for example one that crashed."""
+    beat = tmp_path / "beat"
+    loop = f"(while true; do echo x >> '{beat}'; sleep 0.02; done) &"
+    command = f"{loop} while [ ! -s '{beat}' ]; do sleep 0.01; done; exit 3"
+    log = tmp_path / "log.txt"
+    assert phase5_session.run_command(["sh", "-c", command], os.environ, log, 10) == 3
+    size = beat.stat().st_size
+    time.sleep(0.2)
+    assert beat.stat().st_size == size
+
+
 @pytest.mark.parametrize(
     ("text", "exit_status", "state"),
     [
