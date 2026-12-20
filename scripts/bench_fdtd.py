@@ -860,7 +860,8 @@ def compare_with_plain(bench, model, problem, noise, where, against, list_of_opt
 
     against has the options of both plain solvers: none, another shape of the blocks, or in the
     stage combination all changes together. T33 holds a variant to the limit of the two together.
-    Returns for each variant if it passed T33 and was timed.
+    Returns for each variant True if it passed T33 and was timed, False if it failed T33, and None
+    if it was not made because plain does not repeat its own result.
     """
     plain_name, against = what_runs(bench, against)
     plain = bench.make_solver(model, problem, where, against)
@@ -891,7 +892,7 @@ def compare_with_plain(bench, model, problem, noise, where, against, list_of_opt
             write_verdict(bench, where, name, plain_name, ratios, band)
         if band is None:
             print(f"{plain_name} does not repeat its own result, so nothing is compared with it.")
-            return [False] * len(list_of_options)
+            return [None] * len(list_of_options)
         if not again:
             timed.append(passed)
         del variant  # gives its memory back before the next one is made
@@ -1057,7 +1058,7 @@ def combine(rows, names, precision):
     return chosen, left_out
 
 
-def decide(rows, chosen, failed=None):
+def decide(rows, chosen, failed=None, failed_without=None):
     """Whether each change of the combination stays: kept is "yes" or "no", and the reason.
 
     rows are those of the stage combination, chosen has the changes of each precision. The gain of a
@@ -1065,6 +1066,8 @@ def decide(rows, chosen, failed=None):
     counts if the solver without the change was slower by the verdict "hurt". It has to be measured
     on every case of the rule, in every precision in which the change was combined. failed has the
     cases of each precision in which the combination failed T33: no change of it stays.
+    failed_without has, for a change, the cases ("via80 float32") in which the combination without
+    it failed T33. It was not timed there, so the change does not stay, and that is the reason.
     """
     decisions = {}
     for name in dict.fromkeys(name for names in chosen.values() for name in names):
@@ -1092,6 +1095,9 @@ def decide(rows, chosen, failed=None):
                 if row["verdict"] == "hurt":
                     counted.append(gains[case, precision])
         decisions[name] = {"gains": gains} | judge_gains(name, gains, counted, missing)
+        if cases := (failed_without or {}).get(name):
+            reason = "the combination without it failed T33 on " + ", ".join(cases)
+            decisions[name] |= {"kept": "no", "reason": reason}
     return decisions
 
 
@@ -1133,6 +1139,7 @@ def combination(bench):
     (output / "combination.json").write_text(json.dumps(combined, indent=2) + "\n")
 
     failed = {precision: [] for precision in chosen}  # where all together failed T33
+    failed_without = {}  # for a change, where all together without it failed T33
     for case, precisions in bench.cases():
         model, names_of_case = bench.build(case)
         noise = Noise(model)
@@ -1148,7 +1155,10 @@ def combination(bench):
                     options_of([other for other in chosen[precision] if other != name])
                     for name in chosen[precision]
                 ]
-                compare_with_plain(bench, model, problem, noise, where, together, but_one)
+                timed = compare_with_plain(bench, model, problem, noise, where, together, but_one)
+                for name, passed in zip(chosen[precision], timed, strict=True):
+                    if passed is False:  # None: nothing was compared, for another reason
+                        failed_without.setdefault(name, []).append(f"{where['case']} {precision}")
             else:  # a wrong solver is the reference of nothing (D-036: it is not timed)
                 failed[precision].append(where["case"])
             del problem
@@ -1156,7 +1166,7 @@ def combination(bench):
 
     rows = read_rows(output / "verdicts.csv")
     now = [r for r in rows if r["started"] == bench.columns["started"]]
-    decisions = decide(now, chosen, failed)
+    decisions = decide(now, chosen, failed, failed_without)
     for name in names:
         decision = decisions.get(name)
         if not bench.judges_speed:

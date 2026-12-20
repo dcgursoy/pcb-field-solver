@@ -763,6 +763,26 @@ def test_combination_that_fails_t33_is_the_reference_of_nothing(bench_fdtd, stan
         assert choice[name] == ("no", reason)
 
 
+def test_change_whose_variant_fails_t33_is_dropped_for_that_reason(bench_fdtd, stand_in, tmp_path):
+    """All changes together are right, but without padded rows the solver is wrong.
+
+    The variant is not timed, so the gain of padded rows was not measured. choice.csv says why.
+    """
+    stand_in.wrong = {"join_probes=True material_table=True": "Hz"}
+    stand_in.error = 1  # beyond any limit of T33
+    ratios = {TABLE[0]: everywhere(1.2), PAD[0]: everywhere(1.2)}
+    write_alone_rows(bench_fdtd, tmp_path, "trial", ratios)
+    command = ["combination", "--device", "cuda", "--output", str(tmp_path), "--cases", "via80"]
+    assert bench_fdtd.main([*command, "--precisions", "float32"]) == 1
+    rows = [row for row in read(tmp_path / "correctness.csv") if row["stage"] == "combination"]
+    failed = [row["variant"] for row in rows if row["result"] == "FAIL"]
+    assert failed == ["join_probes=True material_table=True"]
+    choice = {row["change"]: (row["kept"], row["reason"]) for row in read(tmp_path / "choice.csv")}
+    reason = "the combination without it failed T33 on via80 float32"
+    assert choice["pad_rows"] == ("no", reason)
+    assert choice["material_table"][1].startswith("not measured together on via20 float32")
+
+
 def test_combination_ignores_rows_of_other_sessions(bench_fdtd, stand_in, tmp_path):
     write_alone_rows(bench_fdtd, tmp_path, "a", {TABLE[0]: everywhere(1.2)})
     command = ["combination", "--device", "cuda", "--output", str(tmp_path), "--cases", "via80"]
