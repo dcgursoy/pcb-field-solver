@@ -1160,8 +1160,9 @@ def combination(bench):
                 for name, passed in zip(chosen[precision], timed, strict=True):
                     if passed is False:  # None: nothing was compared, for another reason
                         failed_without.setdefault(name, []).append(f"{where['case']} {precision}")
-            else:  # a wrong solver is the reference of nothing (D-036: it is not timed)
+            elif passed is False:  # a wrong solver is the reference of nothing (D-036: not timed)
                 failed[precision].append(where["case"])
+            # None: plain does not repeat its own result, and the combination was not even made
             del problem
         del model, noise
 

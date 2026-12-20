@@ -783,6 +783,23 @@ def test_change_whose_variant_fails_t33_is_dropped_for_that_reason(bench_fdtd, s
     assert choice["material_table"][1].startswith("not measured together on via20 float32")
 
 
+def test_combination_is_not_blamed_when_plain_does_not_repeat(
+    bench_fdtd, stand_in, tmp_path, monkeypatch
+):
+    """Then the combination is not even made, so it cannot have failed T33."""
+    values = iter(range(1000))
+    solver_class = bench_fdtd.CompiledFdtd
+    monkeypatch.setattr(solver_class, "field", lambda self, name: np.full(3, next(values) + 1.0))
+    write_alone_rows(bench_fdtd, tmp_path, "trial", {TABLE[0]: everywhere(1.2)})
+    command = ["combination", "--device", "cuda", "--output", str(tmp_path), "--cases", "via80"]
+    assert bench_fdtd.main([*command, "--precisions", "float32"]) == 1
+    assert [solver.label for solver in stand_in.solvers] == ["plain", "plain"]
+    choice = {row["change"]: (row["kept"], row["reason"]) for row in read(tmp_path / "choice.csv")}
+    reason = "not measured together on via80 float32, via20 float32, box-cpml-256 float32"
+    for name in ("join_probes", "material_table"):
+        assert choice[name] == ("no", reason)
+
+
 def test_combination_ignores_rows_of_other_sessions(bench_fdtd, stand_in, tmp_path):
     write_alone_rows(bench_fdtd, tmp_path, "a", {TABLE[0]: everywhere(1.2)})
     command = ["combination", "--device", "cuda", "--output", str(tmp_path), "--cases", "via80"]
