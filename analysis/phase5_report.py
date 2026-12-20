@@ -1,0 +1,700 @@
+"""Phase 5 in one place: results/phase5/summary.md, figures/phase5_speed.png and phase5_changes.png
+
+Usage: uv run --no-sync python analysis/phase5_report.py [PHASE5_DIRECTORY] [--figures DIRECTORY]
+
+The script reads the files that scripts/phase5_session.sh and scripts/laptop_benchmark.sh wrote in
+the folders laptop, colab_s1, colab_s2 and colab_s3 of PHASE5_DIRECTORY (by default results/phase5)
+and runs nothing. A folder or file that is not there yet is named in the summary and left out.
+
+A speed is the median of the five timed runs of a curve, with the smallest and largest of them as
+its range (D-036). As in phase5_session1.py, a CPU's runs of the first case at the end, marked
+"again", only check that the machine was steady and are left out. If a CPU's curves had to be
+measured a second time because the machine was not steady, the second attempt counts.
+
+The bandwidth limit of a GPU curve is the triad's bandwidth of the same session over the bytes of
+one step per point, counted from the columns of memory.csv: fields F, coefficients C and psi P, of
+the plain solver of the case. The plain kernels move 3 F + C + 2 P: h and E are each read twice and
+written once, ca and cb are read once, psi is read and written (D-036, V-015). The changes of
+D-042 to D-046 move
+
+    material table, mixed precision   3 F + C' + 2 P, C' the coefficients of their own solver
+    one kernel for h and E            2 F + C + 2 P, because h and E are read only once
+    shared memory, padded rows        3 F + C + 2 P: neither changes what is read
+
+and joined probes, blocks and slabs move the same bytes by this count. Padding adds values at the
+end of each row that no thread reads (D-045), so it is taken out of C' in the same proportion as
+it adds to the fields. The bound from bytes of a change is the bytes of what it was compared with
+over its own. A ratio and its bound are never formed across sessions.
+"""
+
+import argparse
+import json
+from pathlib import Path
+from statistics import median
+
+from output import AQUA, BLUE, FIGURES, GRAY, ORANGE, RESULTS, plt
+from phase5_session1 import TRIAD_BYTES, read_rows, speed
+
+PHASE5 = RESULTS / "phase5"
+FOLDERS = ("laptop", "colab_s1", "colab_s2", "colab_s3")
+FILES = (
+    "throughput.csv",
+    "pairs.csv",
+    "profile.csv",
+    "memory.csv",
+    "correctness.csv",
+    "verdicts.csv",
+    "choice.csv",
+)
+PRECISIONS = {"float32": "single", "float64": "double"}
+RULE_CASES = ("via80", "via20", "box-cpml-256")  # the cases of the rule of D-036
+# The changes that session 2 chose from (D-047), in the order of the figure.
+CHANGES = (
+    "join_probes",
+    "material_table",
+    "mixed_precision",
+    "shared_memory",
+    "pad_rows",
+    "one_kernel",
+)
+BLOCK_OPTIONS = ("block_z", "block_y")  # the block that a change ran on, no change by itself
+CASE_COLORS = {"via80": BLUE, "via20": ORANGE, "box-cpml-256": AQUA}
+SOLVER_NAMES = {"cpu": "C++", "numpy": "NumPy"}
+
+
+# ---- reading the files ---------------------------------------------------------------------------
+
+
+def read_folder(directory):
+    """The files of one folder as lists of rows, and its JSON files as dictionaries.
+
+    None if the folder is not there. A file that is missing gives no rows; the names of the
+    missing files are kept under "missing".
+    """
+    if not directory.is_dir():
+        return None
+    folder = {"name": directory.name, "missing": []}
+    for name in FILES:
+        if (directory / name).exists():
+            folder[name] = read_rows(directory, name)
+        else:
+            folder[name] = []
+            folder["missing"].append(name)
+    for name in ("machine.json", "status.json"):
+        path = directory / name
+        folder[name] = json.loads(path.read_text()) if path.exists() else None
+        if folder[name] is None:
+            folder["missing"].append(name)
+    return folder
+
+
+def read_phase5(directory):
+    """Every folder of FOLDERS that is there, by name, and the names of those that are not."""
+    folders, missing = {}, []
+    for name in FOLDERS:
+        folder = read_folder(directory / name)
+        if folder is None:
+            missing.append(name)
+        else:
+            folders[name] = folder
+    return folders, missing
+
+
+def number(text):
+    """A float from a cell of a CSV file, None if the cell is empty."""
+    return float(text) if text not in ("", None) else None
+
+
+def spread(values):
+    """Median, smallest and largest of a list."""
+    return median(values), min(values), max(values)
+
+
+# ---- speeds --------------------------------------------------------------------------------------
+
+
+def curve_of(row):
+    """What a row of the curves was measured with: machine, solver, variant, threads, build."""
+    return row["machine"], row["device"], row["variant"], row["threads"], row["x86_64_v3"]
+
+
+def curve_speeds(throughput):
+    """Median, smallest and largest speed in Mpt/s of every curve and point of it.
+
+    The keys are (curve, case, precision), with curve as in curve_of. Only the stage curves counts.
+    """
+    runs = {}
+    for row in throughput:
+        if row["stage"] != "curves" or row["attempt"].endswith("again"):
+            continue
+        key = (curve_of(row), row["case"], row["precision"])
+        attempt = int(row["attempt"] or 1)
+        runs.setdefault(key, {}).setdefault(attempt, []).append(speed(row))
+    return {key: spread(attempts[max(attempts)]) for key, attempts in runs.items()}
+
+
+def solver_name(curve):
+    machine, device, variant, threads, x86_64_v3 = curve
+    if device == "cuda":
+        return f"{machine}, {variant}"
+    name = SOLVER_NAMES.get(device, device)
+    if device == "cpu":
+        name += f", {threads} thread" + ("s" if threads != "1" else "")
+    if x86_64_v3 == "True":
+        name += ", x86-64-v3"
+    return name
+
+
+def triad_bandwidth(throughput):
+    """Median, smallest and largest bandwidth of the triad in B/s, None if it did not run."""
+    values = [speed(row) * 1e6 * TRIAD_BYTES for row in throughput if row["stage"] == "triad"]
+    return spread(values) if values else None
+
+
+def points_of(case):
+    """The grid points of a case of boxes, such as box-cpml-256, else None."""
+    if case.startswith("box-cpml-"):
+        return int(case.rsplit("-", 1)[1]) ** 3
+    return None
+
+
+# ---- bytes and bounds ----------------------------------------------------------------------------
+
+
+def options_of(label):
+    """The options in a variant's label, such as "material_table=True pad_rows=True", as a dict."""
+    if label in ("", "plain"):
+        return {}
+    return {name: value for name, _, value in (word.partition("=") for word in label.split())}
+
+
+def memory_row(memory, case, precision, variant):
+    for row in memory:
+        if (row["case"], row["precision"], row["variant"]) == (case, precision, variant):
+            if row["fields"]:
+                return row
+    return None
+
+
+def step_bytes(memory, case, precision, variant):
+    """Bytes of one step per point, counted as in the docstring, None without the rows needed."""
+    plain = memory_row(memory, case, precision, "plain")
+    if plain is None:
+        return None
+    options = options_of(variant)
+    fields, coefficients, psi = (int(plain[name]) for name in ("fields", "coefficients", "psi"))
+    if options.get("material_table") == "True" or options.get("mixed_precision") == "True":
+        own = memory_row(memory, case, precision, variant)
+        if own is None:
+            return None
+        coefficients = int(own["coefficients"])
+        if options.get("pad_rows") == "True":
+            copies = 2 if options.get("one_kernel") == "True" else 1
+            coefficients *= copies * fields / int(own["fields"])
+    reads_of_fields = 2 if options.get("one_kernel") == "True" else 3
+    return (reads_of_fields * fields + coefficients + 2 * psi) / int(plain["points"])
+
+
+def bound_from_bytes(memory, case, precision, change, against):
+    """The largest gain that fewer bytes can give: bytes of against over bytes of change."""
+    mine = step_bytes(memory, case, precision, change)
+    theirs = step_bytes(memory, case, precision, against)
+    if mine is None or theirs is None:
+        return None
+    return theirs / mine
+
+
+# ---- changes -------------------------------------------------------------------------------------
+
+
+def gains(folder):
+    """The rows of verdicts.csv that compare a change, without the noise bands, as dictionaries.
+
+    The first session wrote no column against; it compared everything with plain.
+    """
+    found = []
+    for row in folder["verdicts.csv"]:
+        if row["verdict"] == "noise band":
+            continue
+        against = row.get("against") or "plain"
+        values = {name: number(row[name]) for name in ("median", "smallest", "largest")}
+        band = (number(row.get("noise_smallest")), number(row.get("noise_largest")))
+        bound = bound_from_bytes(
+            folder["memory.csv"], row["case"], row["precision"], row["change"], against
+        )
+        found.append(
+            {
+                "folder": folder["name"],
+                "stage": row["stage"],
+                "case": row["case"],
+                "precision": row["precision"],
+                "change": row["change"],
+                "against": against,
+                **values,
+                "band": None if None in band else band,
+                "verdict": row["verdict"],
+                "bound": bound,
+            }
+        )
+    return found
+
+
+def added_changes(gain):
+    """The changes of CHANGES that a row adds to what it was compared with, None if it adds
+    anything else or takes something away."""
+    mine, theirs = options_of(gain["change"]), options_of(gain["against"])
+    if any(mine.get(name) != value for name, value in theirs.items()):
+        return None
+    added = [name for name in mine if name not in theirs and name not in BLOCK_OPTIONS]
+    if not added or any(name not in CHANGES for name in added):
+        return None
+    if any(mine[name] != "True" for name in added):
+        return None
+    return sorted(added, key=CHANGES.index)
+
+
+def figure_gains(all_gains):
+    """The rows of the figure of changes: each change on the cases of the rule, alone or together.
+
+    A row is a group of changes and the folder it was measured in, with its gains by case and
+    precision. Changes alone come first, in the order of CHANGES, then those together.
+    """
+    groups = {}
+    for gain in all_gains:
+        added = added_changes(gain)
+        if added is None or gain["case"] not in RULE_CASES:
+            continue
+        key = (" + ".join(added), gain["folder"])
+        groups.setdefault(key, {})[(gain["case"], gain["precision"])] = gain
+
+    def order(key):
+        names = key[0].split(" + ")
+        return len(names) > 1, CHANGES.index(names[0]), FOLDERS.index(key[1])
+
+    return {key: groups[key] for key in sorted(groups, key=order)}
+
+
+# ---- the summary ---------------------------------------------------------------------------------
+
+
+def mpts(value):
+    return f"{value:.0f}" if value >= 100 else f"{value:.1f}"
+
+
+def ratio(value):
+    return "" if value is None else f"{value:.3f}"
+
+
+def table(header, rows):
+    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    lines += ["| " + " | ".join(str(cell) for cell in row) + " |" for row in rows]
+    return lines
+
+
+def sessions_part(folders, missing):
+    lines = ["## Sessions", ""]
+    rows = []
+    for name, folder in folders.items():
+        machine, status = folder["machine.json"] or {}, folder["status.json"]
+        gpu = (machine.get("gpu") or {}).get("name", "no GPU")
+        cpu = f"{machine.get('cpu', '?')}, {machine.get('processors', '?')} processors"
+        commit = (status or machine).get("commit", "?")[:7]
+        if status:
+            states = [stage["state"] for stage in status["stages"].values()]
+            stages = f"{states.count('passed')} of {len(states)} passed"
+        else:
+            stages = "no status.json"
+        rows.append([name, commit, gpu, cpu, stages])
+    lines += table(["Folder", "Commit", "GPU", "CPU", "Stages"], rows)
+    lines.append("")
+    for name in missing:
+        lines.append(f"- `{name}`: not there yet, left out of every table and figure.")
+    for name, folder in folders.items():
+        if folder["missing"]:
+            files = ", ".join(f"`{file}`" for file in folder["missing"])
+            lines.append(f"- `{name}` has no {files}.")
+    return lines
+
+
+def correctness_part(folders):
+    lines = ["## Checks", "", "Every row of correctness.csv, counted by test and result.", ""]
+    rows = []
+    for name, folder in folders.items():
+        counts = {}
+        for row in folder["correctness.csv"]:
+            key = (row["test"], row["result"])
+            counts[key] = counts.get(key, 0) + 1
+        rows += [[name, test, result, count] for (test, result), count in sorted(counts.items())]
+    return lines + table(["Folder", "Test", "Result", "Rows"], rows)
+
+
+def speed_part(folders):
+    lines = ["## Speed", ""]
+    lines.append(
+        "Million grid points per second, median of five runs with the smallest and largest."
+        " The limit is the triad's bandwidth of the same session over the bytes of one step"
+        " per point, counted from memory.csv."
+    )
+    lines.append("")
+    rows, without = [], []
+    for name, folder in folders.items():
+        throughput = folder["throughput.csv"]
+        speeds = curve_speeds(throughput)
+        if not speeds:
+            without.append(name)
+            continue
+        bandwidth = triad_bandwidth(throughput)
+        if bandwidth:
+            low, high = bandwidth[1] / 1e9, bandwidth[2] / 1e9
+            lines.append(
+                f"- `{name}`, triad: {bandwidth[0] / 1e9:.1f} GB/s ({low:.1f} to {high:.1f})."
+            )
+        for (curve, case, precision), (middle, low, high) in speeds.items():
+            limit = share = ""
+            per_point = step_bytes(folder["memory.csv"], case, precision, curve[2])
+            if curve[1] == "cuda" and bandwidth and per_point:
+                limit = mpts(bandwidth[0] / per_point / 1e6)
+                share = f"{middle * 1e6 * per_point / bandwidth[0]:.2f}"
+            rows.append(
+                [
+                    name,
+                    solver_name(curve),
+                    case,
+                    PRECISIONS[precision],
+                    mpts(middle),
+                    f"{mpts(low)} to {mpts(high)}",
+                    limit,
+                    share,
+                ]
+            )
+    for name in without:
+        lines.append(f"- `{name}` has no curves.")
+    lines.append("")
+    header = ["Folder", "Solver", "Case", "Precision", "Mpt/s", "Range", "Limit", "Of limit"]
+    return lines + table(header, rows)
+
+
+def speedup_part(folders):
+    """GPU against the CPU of the same machine, and against the laptop if it is there."""
+    lines = ["## GPU against CPU", ""]
+    lines.append(
+        "Equal precision, case and starting fields. The C++ solver is plain multithreaded C++,"
+        " one point at a time, not hand-vectorized; its best thread count is taken. NumPy is a"
+        " row of its own."
+    )
+    lines.append("")
+    laptop = curve_speeds(folders["laptop"]["throughput.csv"]) if "laptop" in folders else {}
+    rows = []
+    for name, folder in folders.items():
+        speeds = curve_speeds(folder["throughput.csv"])
+        for (curve, case, precision), (gpu, _, _) in speeds.items():
+            if curve[1] != "cuda":
+                continue
+            for other_name, other in ((name, speeds), ("laptop", laptop)):
+                if other is laptop and name == "laptop":
+                    continue
+                for device in ("cpu", "numpy"):
+                    found = [
+                        (value[0], other_curve)
+                        for (other_curve, other_case, other_precision), value in other.items()
+                        if (other_curve[1], other_case, other_precision)
+                        == (device, case, precision)
+                    ]
+                    if not found:
+                        continue
+                    cpu, cpu_curve = max(found)
+                    rows.append(
+                        [
+                            name,
+                            solver_name(curve),
+                            other_name,
+                            solver_name(cpu_curve),
+                            case,
+                            PRECISIONS[precision],
+                            mpts(gpu),
+                            mpts(cpu),
+                            f"{gpu / cpu:.0f}",
+                        ]
+                    )
+    header = ["Folder", "GPU", "CPU from", "CPU", "Case", "Precision", "GPU Mpt/s", "CPU Mpt/s"]
+    return lines + table([*header, "GPU over CPU"], rows)
+
+
+def memory_part(folders):
+    lines = ["## Memory", ""]
+    lines.append(
+        "Bytes per point of the solvers of the curves: counted from the arrays of the solver, and"
+        " measured as the last column says: on the GPU with cudaMemGetInfo, on a CPU as the peak"
+        " resident memory of the process (D-036). NumPy's arrays are not counted."
+    )
+    lines.append("")
+    rows, largest = [], {}
+    for name, folder in folders.items():
+        seen = set()
+        for row in folder["memory.csv"]:
+            curve = (row["machine"], row["device"], row["variant"], row["threads"], "")
+            key = (curve, row["case"], row["precision"])
+            if row["stage"] != "curves" or row["attempt"].endswith("again") or key in seen:
+                continue
+            seen.add(key)
+            points = int(row["points"])
+            counted, measured = number(row["counted"]), number(row["measured"])
+            rows.append(
+                [
+                    name,
+                    solver_name(curve),
+                    row["case"],
+                    PRECISIONS[row["precision"]],
+                    "" if counted is None else f"{counted / points:.1f}",
+                    "" if measured is None else f"{measured / points:.1f}",
+                    row["measured_of"],
+                ]
+            )
+            where = (name, solver_name(curve), row["precision"])
+            largest[where] = max(largest.get(where, 0), points)
+    header = ["Folder", "Solver", "Case", "Precision", "Counted B", "Measured B", "Measured of"]
+    lines += table(header, rows)
+    lines.append("")
+    for (name, solver, precision), points in largest.items():
+        lines.append(
+            f"- `{name}`, {solver}, {PRECISIONS[precision]}: largest grid {points:,} points."
+        )
+    return lines
+
+
+def changes_part(all_gains):
+    lines = ["## Changes", ""]
+    lines.append(
+        "Each change against what it was compared with, in pairs of five rounds (D-036). Gain is"
+        " the median of t(against) / t(change), range its smallest and largest ratio, band the"
+        " ratios of the reference against itself. Bound is the gain that fewer bytes could give,"
+        " counted as in the script's docstring. A bound of 1.000 means that the change moves the"
+        " same bytes: what it gains has another cause, such as fewer launches or aligned rows."
+    )
+    lines.append("")
+    rows = []
+    for gain in all_gains:
+        band = gain["band"]
+        rows.append(
+            [
+                gain["folder"],
+                gain["stage"],
+                gain["case"],
+                PRECISIONS.get(gain["precision"], gain["precision"]),
+                gain["change"],
+                gain["against"],
+                ratio(gain["median"]),
+                f"{ratio(gain['smallest'])} to {ratio(gain['largest'])}",
+                "" if band is None else f"{ratio(band[0])} to {ratio(band[1])}",
+                gain["verdict"],
+                ratio(gain["bound"]),
+            ]
+        )
+    header = ["Folder", "Stage", "Case", "Precision", "Change", "Against", "Gain", "Range"]
+    return lines + table([*header, "Band", "Verdict", "Bound"], rows)
+
+
+def choice_part(folders):
+    lines = ["## What was kept", ""]
+    rows = []
+    for name, folder in folders.items():
+        for row in folder["choice.csv"]:
+            together = ""
+            if row["smallest_gain"]:
+                together = f"{ratio(number(row['smallest_gain']))} to "
+                together += ratio(number(row["largest_gain"]))
+            rows.append(
+                [
+                    name,
+                    row["change"],
+                    row["lines"],
+                    row["gain_needed"],
+                    ratio(number(row["best_alone"])),
+                    together,
+                    row["kept"],
+                    row["reason"],
+                ]
+            )
+    if not rows:
+        return lines + ["No folder has a choice.csv."]
+    header = ["Folder", "Change", "Lines", "Gain needed", "Best alone", "Together", "Kept"]
+    return lines + table([*header, "Reason"], rows)
+
+
+def summary(folders, missing, figure_names):
+    all_gains = [gain for folder in folders.values() for gain in gains(folder)]
+    lines = ["# Phase 5: summary of the results", ""]
+    lines.append(
+        "Written by `analysis/phase5_report.py` from the files in this folder. Nothing here is"
+        " edited by hand. Ratios are formed within one session only."
+    )
+    lines.append("")
+    for name in figure_names:
+        lines.append(f"![{name}](../../figures/{name})")
+    parts = [
+        sessions_part(folders, missing),
+        correctness_part(folders),
+        speed_part(folders),
+        speedup_part(folders),
+        memory_part(folders),
+        changes_part(all_gains),
+        choice_part(folders),
+    ]
+    for part in parts:
+        lines += ["", *part]
+    return lines
+
+
+# ---- the figures ---------------------------------------------------------------------------------
+
+
+def speed_figure(folders):
+    """Mpt/s against grid points of the boxes, one panel per precision, with the GPU's limit."""
+    figure, panels = plt.subplots(1, 2, figsize=(13, 5), sharey=True)
+    for panel, (precision, word) in zip(panels, PRECISIONS.items(), strict=True):
+        shown = set()
+        for name, folder in folders.items():
+            speeds = curve_speeds(folder["throughput.csv"])
+            bandwidth = triad_bandwidth(folder["throughput.csv"])
+            curves = sorted({curve for curve, _, p in speeds if p == precision})
+            for curve in curves:
+                found = sorted(
+                    (points_of(case), case, value)
+                    for (other, case, p), value in speeds.items()
+                    if other == curve and p == precision and points_of(case)
+                )
+                if not found:
+                    continue
+                x = [points for points, _, _ in found]
+                shown.update(x)
+                middle = [value[0] for _, _, value in found]
+                below = [value[0] - value[1] for _, _, value in found]
+                above = [value[2] - value[0] for _, _, value in found]
+                color, marker, line = look(curve, name)
+                panel.errorbar(
+                    x,
+                    middle,
+                    yerr=[below, above],
+                    color=color,
+                    marker=marker,
+                    linestyle=line,
+                    capsize=3,
+                    label=f"{solver_name(curve)} ({name})",
+                )
+                if curve[1] != "cuda" or bandwidth is None:
+                    continue
+                limits = [
+                    (points, bandwidth[0] / per_point / 1e6)
+                    for points, case, _ in found
+                    if (per_point := step_bytes(folder["memory.csv"], case, precision, curve[2]))
+                ]
+                if limits:
+                    panel.plot(
+                        *zip(*limits, strict=True),
+                        color=color,
+                        linestyle=(0, (1, 2)),
+                        linewidth=1.5,
+                        label=f"limit of {curve[2]}: triad / counted bytes ({name})",
+                    )
+        panel.set_xscale("log")
+        panel.set_yscale("log")
+        # Ticks at the boxes that ran, named by the points along an edge.
+        edges = [round(points ** (1 / 3)) for points in sorted(shown)]
+        panel.set_xticks(sorted(shown), [f"{edge}³" for edge in edges], minor=False)
+        panel.set_xticks([], minor=True)
+        panel.set_xlabel("grid points of the box-cpml cases")
+        panel.set_title(f"{word} precision")
+        if panel.has_data():
+            panel.legend(fontsize=7)
+    panels[0].set_ylabel("million grid points per second (median, range of five runs)")
+    return figure
+
+
+def look(curve, folder):
+    """Color by solver, marker by thread count, line by folder."""
+    device, variant, threads = curve[1], curve[2], curve[3]
+    if device == "cuda":
+        color = BLUE if variant == "plain" else AQUA
+    else:
+        color = ORANGE if device == "cpu" else GRAY
+    marker = "s" if threads == "1" else "o"
+    line = {"laptop": ":", "colab_s3": "--"}.get(folder, "-")
+    return color, marker, line
+
+
+def changes_figure(all_gains):
+    """Gain of each change with its range, the noise band and the bound from bytes."""
+    groups = figure_gains(all_gains)
+    height = max(4, 0.55 * len(groups) + 1.5)
+    figure, panels = plt.subplots(1, 2, figsize=(13, height), sharey=True)
+    offsets = dict(zip(RULE_CASES, (-0.25, 0, 0.25), strict=True))
+    for panel, (precision, word) in zip(panels, PRECISIONS.items(), strict=True):
+        for row, by_case in enumerate(groups.values()):
+            for case in RULE_CASES:
+                gain = by_case.get((case, precision))
+                if gain is None:
+                    continue
+                y = row + offsets[case]
+                if gain["band"]:
+                    low, high = gain["band"]
+                    panel.fill_betweenx(
+                        [y - 0.1, y + 0.1], low, high, color=GRAY, alpha=0.35, linewidth=0
+                    )
+                panel.errorbar(
+                    gain["median"],
+                    y,
+                    xerr=[[gain["median"] - gain["smallest"]], [gain["largest"] - gain["median"]]],
+                    color=CASE_COLORS[case],
+                    marker="o",
+                    markersize=5,
+                    capsize=2,
+                    linestyle="none",
+                )
+                if gain["bound"] is not None:
+                    # A change that moves the same bytes has its bound on the line at 1.
+                    panel.plot(gain["bound"], y, "|", color="black", markersize=10, zorder=3)
+        panel.axvline(1, color=GRAY, linewidth=1, zorder=1)
+        panel.set_title(f"{word} precision")
+        panel.set_xlabel("gain: t(reference) / t(change), median and range of five pairs")
+    panels[0].set_yticks(range(len(groups)))
+    panels[0].set_yticklabels([f"{changes} ({folder})" for changes, folder in groups])
+    panels[0].invert_yaxis()
+    handles = [
+        plt.Line2D([], [], color=color, marker="o", linestyle="none", label=case)
+        for case, color in CASE_COLORS.items()
+    ]
+    handles.append(plt.Rectangle((0, 0), 1, 1, color=GRAY, alpha=0.35, label="noise band"))
+    handles.append(
+        plt.Line2D([], [], color="black", marker="|", linestyle="none", label="bound from bytes")
+    )
+    figure.legend(handles=handles, fontsize=8, loc="outside lower center", ncols=len(handles))
+    return figure
+
+
+# ---- main ----------------------------------------------------------------------------------------
+
+
+def main(arguments):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("directory", type=Path, nargs="?", default=PHASE5)
+    parser.add_argument("--figures", type=Path, default=FIGURES)
+    options = parser.parse_args(arguments)
+    folders, missing = read_phase5(options.directory)
+    figures = {
+        "phase5_speed.png": speed_figure(folders),
+        "phase5_changes.png": changes_figure(
+            [gain for folder in folders.values() for gain in gains(folder)]
+        ),
+    }
+    options.figures.mkdir(parents=True, exist_ok=True)
+    for name, figure in figures.items():
+        figure.savefig(options.figures / name)
+        plt.close(figure)
+        print(f"wrote {options.figures / name}")
+    lines = summary(folders, missing, figures)
+    (options.directory / "summary.md").write_text("\n".join(lines) + "\n")
+    print(f"wrote {options.directory / 'summary.md'}")
+
+
+if __name__ == "__main__":
+    main(None)

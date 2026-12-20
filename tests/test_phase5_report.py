@@ -1,0 +1,237 @@
+"""Tests of analysis/phase5_report.py on made-up rows, and on the files of the first session."""
+
+import csv
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def report(monkeypatch):
+    monkeypatch.syspath_prepend(ROOT / "analysis")  # the script imports its neighbors
+    spec = importlib.util.spec_from_file_location(
+        "phase5_report", ROOT / "analysis" / "phase5_report.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def run(seconds, attempt="", device="cuda", case="box-cpml-64", precision="float32", **other):
+    """A row of throughput.csv: 1e6 points and 10 steps, so 10 / seconds Mpt/s."""
+    row = {
+        "stage": "curves",
+        "machine": "GPU" if device == "cuda" else "CPU",
+        "device": device,
+        "variant": "plain",
+        "threads": "" if device == "cuda" else "1",
+        "x86_64_v3": "",
+        "attempt": attempt,
+        "case": case,
+        "precision": precision,
+        "points": "1000000",
+        "steps": "10",
+        "seconds": str(seconds),
+    }
+    return row | other
+
+
+def memory(variant, fields, coefficients, psi=0, case="box", points=10):
+    return {
+        "stage": "curves",
+        "machine": "GPU",
+        "device": "cuda",
+        "threads": "",
+        "attempt": "",
+        "case": case,
+        "precision": "float32",
+        "variant": variant,
+        "points": str(points),
+        "fields": str(fields),
+        "coefficients": str(coefficients),
+        "psi": str(psi),
+        "counted": str(fields + coefficients + psi),
+        "measured": "",
+        "measured_of": "solver",
+    }
+
+
+def verdict(change, ratios, against=None, case="via80", verdict="helped"):
+    row = {
+        "stage": "changes",
+        "case": case,
+        "precision": "float32",
+        "change": change,
+        "median": str(ratios[1]),
+        "smallest": str(ratios[0]),
+        "largest": str(ratios[2]),
+        "noise_smallest": "0.99",
+        "noise_largest": "1.01",
+        "verdict": verdict,
+    }
+    if against is not None:
+        row["against"] = against
+    return row
+
+
+def test_a_speed_is_the_median_of_five_runs_with_their_range(report):
+    rows = [run(seconds) for seconds in (1, 2, 4, 5, 10)]
+    speeds = report.curve_speeds(rows)
+    assert speeds == {(("GPU", "cuda", "plain", "", ""), "box-cpml-64", "float32"): (2.5, 1, 10)}
+
+
+def test_runs_marked_again_are_left_out_and_the_second_attempt_counts(report):
+    rows = [run(1, attempt="1", device="cpu") for _ in range(5)]
+    rows += [run(0.1, attempt="1 again", device="cpu") for _ in range(5)]
+    rows += [run(seconds, attempt="2", device="cpu") for seconds in (2, 2, 5, 5, 5)]
+    rows += [run(0.1, attempt="2 again", device="cpu") for _ in range(5)]
+    [(curve, case, precision)] = report.curve_speeds(rows)
+    assert report.curve_speeds(rows)[curve, case, precision] == (2, 2, 5)
+    assert report.solver_name(curve) == "C++, 1 thread"
+
+
+def test_other_stages_are_not_curves(report):
+    rows = [run(1, stage="steady"), run(1, stage="triad")]
+    assert report.curve_speeds(rows) == {}
+
+
+def test_the_triad_moves_12_bytes_per_point(report):
+    rows = [run(seconds, stage="triad") for seconds in (1e-3, 2e-3, 4e-3)]
+    # 1e7 point updates in 1 ms: 1e10 points per second, 12 B each
+    assert report.triad_bandwidth(rows) == pytest.approx((60e9, 30e9, 120e9))
+    assert report.triad_bandwidth([run(1)]) is None
+
+
+def test_plain_bytes_are_those_of_the_first_session(report):
+    import phase5_session1
+
+    rows = [memory("plain", 240, 240, psi=20)]
+    assert report.step_bytes(rows, "box", "float32", "plain") == 100  # 96 B and 2 x 2 B of psi
+    assert phase5_session1.counted_bytes(rows, "box", "float32") == 100
+
+
+def test_the_bounds_from_bytes_of_d042_to_d046(report):
+    rows = [
+        memory("plain", 240, 240),  # 96 B per point, as in single without psi
+        memory("material_table=True", 240, 30),  # one byte per E component
+        memory("mixed_precision=True", 240, 120),
+        memory("one_kernel=True", 480, 240),  # two copies of the fields
+        memory("pad_rows=True", 300, 300),
+        memory("material_table=True pad_rows=True", 300, 40),  # padded by a quarter
+    ]
+
+    def bound(change, against="plain"):
+        return report.bound_from_bytes(rows, "box", "float32", change, against)
+
+    assert bound("material_table=True") == pytest.approx(96 / 75)
+    assert bound("mixed_precision=True") == pytest.approx(96 / 84)
+    assert bound("one_kernel=True") == pytest.approx(96 / 72)
+    # Padding is never read, and blocks, probes and shared memory move the same bytes.
+    assert bound("pad_rows=True") == 1
+    assert bound("join_probes=True") == 1
+    assert bound("block_z=32 block_y=8 shared_memory=True", "block_z=32 block_y=8") == 1
+    assert bound("material_table=True pad_rows=True") == pytest.approx(96 / 75.2)
+    # Without the row of the change's own coefficients there is no bound.
+    assert bound("material_table=True join_probes=True") is None
+
+
+def test_noise_bands_are_left_out_and_the_first_session_compared_with_plain(report):
+    rows = [
+        verdict("plain again", (0.99, 1.0, 1.01), verdict="noise band"),
+        verdict("join_probes=True", (1.2, 1.25, 1.3)),
+    ]
+    folder = {"name": "colab_s1", "verdicts.csv": rows, "memory.csv": []}
+    [gain] = report.gains(folder)
+    assert gain["change"] == "join_probes=True"
+    assert gain["against"] == "plain"
+    assert (gain["median"], gain["smallest"], gain["largest"]) == (1.25, 1.2, 1.3)
+    assert gain["band"] == (0.99, 1.01)
+    assert gain["bound"] is None  # memory.csv has no row
+
+
+def test_what_goes_into_the_figure_of_changes(report):
+    def added(change, against="plain"):
+        return report.added_changes({"change": change, "against": against})
+
+    assert added("join_probes=True") == ["join_probes"]
+    assert added("block_z=32 block_y=8 shared_memory=True", "block_z=32 block_y=8") == [
+        "shared_memory"
+    ]
+    assert added("pad_rows=True material_table=True") == ["material_table", "pad_rows"]
+    assert added("slab=4") is None
+    assert added("block_z=64 block_y=4") is None
+    assert added("PCBFIELD_FMAD=OFF") is None
+    assert added("material_table=True", "join_probes=True material_table=True") is None
+
+
+def test_the_figure_has_changes_alone_first_and_only_the_cases_of_the_rule(report):
+    def gain(change, case, folder="colab_s2"):
+        return {
+            "folder": folder,
+            "change": change,
+            "against": "plain",
+            "case": case,
+            "precision": "float32",
+        }
+
+    groups = report.figure_gains(
+        [
+            gain("join_probes=True material_table=True", "via80"),
+            gain("material_table=True", "via80"),
+            gain("pad_rows=True", "rows-255"),
+            gain("join_probes=True", "via20", "colab_s1"),
+        ]
+    )
+    assert list(groups) == [
+        ("join_probes", "colab_s1"),
+        ("material_table", "colab_s2"),
+        ("join_probes + material_table", "colab_s2"),
+    ]
+
+
+def write(path, rows):
+    with path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def test_missing_folders_are_named_and_the_rest_is_reported(report, tmp_path):
+    session = tmp_path / "colab_s1"
+    session.mkdir()
+    throughput = [run(s, case=f"box-cpml-{n}") for n in (64, 128) for s in (1, 1, 2, 2, 2)]
+    throughput += [run(1e-3, stage="triad", case="triad") for _ in range(5)]
+    write(session / "throughput.csv", throughput)
+    rows = [memory("plain", 240, 240, case=f"box-cpml-{n}") for n in (64, 128)]
+    write(session / "memory.csv", rows)
+    write(session / "verdicts.csv", [verdict("join_probes=True", (1.2, 1.25, 1.3))])
+    (session / "machine.json").write_text(json.dumps({"gpu": {"name": "GPU"}, "commit": "abc"}))
+    figures = tmp_path / "figures"
+
+    report.main([str(tmp_path), "--figures", str(figures)])
+
+    text = (tmp_path / "summary.md").read_text()
+    for name in ("laptop", "colab_s2", "colab_s3"):
+        assert f"- `{name}`: not there yet" in text
+    assert "- `colab_s1` has no `pairs.csv`, `profile.csv`, `correctness.csv`, `choice.csv`" in text
+    assert "- `colab_s1`, triad: 120.0 GB/s (120.0 to 120.0)." in text
+    # 5 Mpt/s (range 5 to 10) at 96 B per point against 120 GB/s: a limit of 1250 Mpt/s
+    assert (
+        "| colab_s1 | GPU, plain | box-cpml-64 | single | 5.0 | 5.0 to 10.0 | 1250 | 0.00 |" in text
+    )
+    assert "| colab_s1 | changes | via80 | single | join_probes=True | plain | 1.250 |" in text
+    assert "No folder has a choice.csv." in text
+    assert (figures / "phase5_speed.png").exists()
+    assert (figures / "phase5_changes.png").exists()
+
+
+def test_the_report_agrees_with_v015_on_the_first_session(report):
+    folders, _ = report.read_phase5(ROOT / "results" / "phase5")
+    text = "\n".join(report.summary(folders, [], []))
+    assert "- `colab_s1`, triad: 257.4 GB/s" in text  # as in findings.txt
+    assert "| colab_s1 | Tesla T4, plain | box-cpml-256 | single | 2062 |" in text
+    assert "| 0.83 |" in text  # the share of the limit in V-015

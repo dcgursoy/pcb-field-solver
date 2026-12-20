@@ -3853,3 +3853,42 @@ the final solver of `curve()`, its T33 one field at a time with both solvers ali
 are left out. The tests of `bench_fdtd.py` cover that path with stand-ins of the CUDA solver
 (`test_all_curves_of_the_gpu`, `test_final_solver_that_fails_t33_is_not_timed`). A C++ solver with the table as
 a stand-in for the final one in the rehearsal was not added: it would be a branch that only the rehearsal runs.
+
+### D-050: the report of Phase 5, `analysis/phase5_report.py`, written before session 3 (2026-12-20)
+
+Plan item 20 asks for a script that reads the files of all sessions, runs nothing, and writes
+`results/phase5/summary.md` and two figures: speed against grid size with ranges and the bandwidth limit, one panel per
+precision, and the gain of each change with its range, the noise band and the bound from bytes. The script is written
+now, on the files of sessions 1 and 2, so that session 3 only has to be read. Its summary and figures are not
+committed before the results of session 3. The choices that D-036 left open:
+
+- **Folders that are not there are named, not an error.** The script looks for `laptop`, `colab_s1`, `colab_s2` and
+  `colab_s3`. A missing folder or file is listed at the top of the summary and left out of every table and figure.
+- **A speed is the median of the five runs of a curve, with the smallest and largest as its range.** Only the stage
+  `curves` counts. A CPU's runs marked "again" are left out, as in `phase5_session1.py`. If a CPU had to measure its
+  curves a second time because the machine was not steady (D-038), the second attempt counts, and both appear in
+  `correctness.csv`.
+- **The bandwidth limit of a GPU curve** is the triad's bandwidth of the same session over the bytes of one step per
+  point, counted from `memory.csv` as in V-015: 3 F + C + 2 P, with fields F, coefficients C and psi P. A session
+  without a triad gets no limit. The limit of a variant other than plain, such as the final code of session 3, is
+  counted with the rules of the next point.
+- **The bound from bytes of a change** is the bytes of what it was compared with over its own. The material table and
+  mixed precision bring their own C; one kernel for h and E moves 2 F + C + 2 P; shared memory, padded rows, joined
+  probes, blocks and slabs move the same bytes by this count, so their bound is 1. Padding is never read (D-045), so it
+  is taken out of C in the same proportion as it adds to the fields. This is the rule of `phase5_session2.py` for
+  V-016; the two scripts were written at the same time, so each has its own copy.
+- **The figure of changes** shows the six changes that session 2 chose from (D-047) on the three cases of the rule,
+  alone and together, each against plain, and shared memory against plain on its own blocks of 32 x 8. Joined probes
+  come from session 1, the others from session 2, and rows from session 3 that add these options to plain are taken
+  too. Blocks, slabs and the build without fused multiply-adds were settled in V-015; they are in the table of the
+  summary, not in the figure. A ratio is never formed across sessions.
+- **The GPU is compared with the CPU** of the same Colab machine, and with the laptop if its folder is there, at
+  equal precision and case, with the C++ solver's best thread count and NumPy as a row of its own.
+- **The figures go to `figures/`** like those of the other phases: `phase5_speed.png` and `phase5_changes.png`.
+
+Run on the files of session 1, the summary repeats the numbers of V-015: a triad of 257.4 GB/s, 2062 Mpt/s and 0.83 of
+the limit on `box-cpml` 256³ in single, and the speeds of the Colab CPU. The tests use made-up rows: medians and
+ranges, the runs marked "again", the second attempt, the triad, the bytes and bounds of D-042 to D-046, the noise bands,
+which rows go into the figure, and missing folders. One test reads the committed files of session 1.
+
+**Open:** the files of session 3 and of the laptop.
