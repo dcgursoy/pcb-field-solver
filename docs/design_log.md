@@ -3468,7 +3468,9 @@ computes them:
 - The sanitizer ran 39 tests in 69.1 s in session 1. There are 107 now, which at the same rate take 190 s, within its
   limit of 5 minutes. The other limits of session 1 stay too.
 - The whole session, with the stages of tests in proportion to their tests (107 short, 44 long) and T31 to its variants
-  (200 against 96), takes 33.2 minutes at these rates: within the 30 to 40 of D-036. The test asks every stage to fit
+  (200 against 96), takes 33.2 minutes at these rates: within the 30 to 40 that were planned for it. (2026-12-21: this
+  entry named D-036 as the source, which sets no length for a session. The 30 to 40 stood only in a working plan
+  outside the repo. The 35 to 45 of D-041 were for session 1.) The test asks every stage to fit
   1.3 times into its limit. If `changes` and `combination`
   both reached their limits, the last T34 would start in minute 37.8, before 45. No limit is above 15 minutes, so the
   stages end within an hour. These are plans from the rates of session 1, not measurements.
@@ -3696,7 +3698,7 @@ documents:
   per-probe launches selectable as the baseline. D-048 has to say what the default does with a model of more than 256
   pairs, which the table refuses (D-042), and whether the options of the block shape stay.
 - The build without fused multiply-adds stays for T31 (V-015).
-- The full rehearsal on the CPU, CI green, then the list of session 3 (D-036, section 6): T30 to T35 on the cleaned
+- The full rehearsal on the CPU, CI green, then the list of session 3 (D-036): T30 to T35 on the cleaned
   code, all curves again, plain and final, the via from model to S in both precisions, final `ncu`, the CPU of Colab.
 
 ### D-048: what lost is removed, and what was kept becomes the default (2026-12-20)
@@ -3836,10 +3838,10 @@ at 7844b40 and c9840e4. These choices were made before session 3.
   minutes. T32 keeps its 8 minutes.
 - A profile takes as long as one of the same stage in session 1: `ncu-limits` 140 s for 8 profiles, `ncu-bytes`
   273 s for 12. Their limits stay 8 minutes.
-- In all the session takes 42.0 minutes at these rates, within the 35 to 45 of D-036, and the last stage starts
-  before minute 45. The test asks every stage to fit 1.3 times into its limit. Even if the curves took all their
-  15 minutes, T34 at the end would start long before minute 45. These are plans from the rates of earlier sessions,
-  not measurements.
+- In all the session takes 42.0 minutes at these rates, within the 35 to 45 that D-041 set for session 1 (corrected
+  2026-12-21: this entry named D-036, which sets no length), and the last stage starts before minute 45. The test
+  asks every stage to fit 1.3 times into its limit. Even if the curves took all their 15 minutes, T34 at the end would
+  start long before minute 45. These are plans from the rates of earlier sessions, not measurements.
 
 The plan allowed to cut `via20` in single to 2000 steps if both precisions did not fit. They fit, so it runs as in
 Phase 4.

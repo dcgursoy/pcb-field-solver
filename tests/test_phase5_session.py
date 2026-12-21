@@ -445,7 +445,7 @@ def test_session_3_fits_in_its_time(phase5_session, cuda_module, monkeypatch, tm
     assert (short, long, variants, variants_2) == (53, 16, 72, 200)
     assert (profiles("limits"), profiles("bytes"), len(published), via20_steps) == (8, 12, 2, 64000)
     assert round(sum(minutes.values()), 1) == 42.0
-    assert 35 <= sum(minutes.values()) <= 45  # the target of the plan (D-036)
+    assert 35 <= sum(minutes.values()) <= 45  # the target of D-041
     # Even if curves took all its time, steady-end would start long before minute 45.
     before = list(minutes)[: list(minutes).index("curves")]
     assert sum(minutes[name] for name in before) + 15 < phase5_session.LAST_START
