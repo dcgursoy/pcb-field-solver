@@ -3,8 +3,12 @@
 An electromagnetic field solver for the traces and vias of printed circuit boards, written from scratch. From the
 layers of a board and the sizes of its copper it computes impedance, S-parameters, crosstalk and the behavior of a via.
 A 2D solver handles the cross-section of a line, and a 3D solver steps Maxwell's equations in time (FDTD). The 3D solver
-exists in NumPy as the simple reference, in C++ and in CUDA for the GPU. The results are checked against exact solutions,
-published formulas and openEMS, an independent open-source solver.
+exists in NumPy as the simple reference, in C++ and in CUDA for the GPU.
+
+The 2D solver is within 0.0028 % of exact formulas. The S-parameters of a via with return vias agree with openEMS, an
+independent open-source solver, within 3.23e-5 on the same mesh (1 to 20 GHz). On a Tesla T4 the CUDA solver updates
+1935 million grid points per second on the finest grid of that via and 2363 million on a box of 256³ points, in single
+precision. One test fails and is documented: the via's S-parameters still change too much when its grid is refined.
 
 ![A pulse goes down a via, without and with return vias](figures/phase6_via_field.gif)
 
@@ -16,17 +20,19 @@ values beyond ±0.3 V/mm are clipped. The [full caption](#results-a-via-with-and
 
 | What | Result |
 |---|---|
-| [2D solver](#2d-impedance-solver-1) against exact formulas, 13 comparisons | largest difference 0.0028 % |
+| [2D solver](#2d-impedance-solver-1) against exact formulas, 14 comparisons | largest difference 0.0028 % |
 | [3D solver](#crosstalk-and-vias-1) against openEMS on the same mesh, via with return vias, 1 to 20 GHz | S differs by at most 3.23e-5 |
 | [Impedance](#results-the-example-board) of the board's microstrip, 0.144 mm wide, at 1 GHz | 49.94 ohm |
 | [Crosstalk](#results-crosstalk) between two of them, one trace width apart, over 100 mm, step with an 80 ps edge | 7.28 % at the near end, -36.1 % at the far end |
 | [Via](#results-a-via-with-and-without-return-vias) at 10 GHz, power lost between the planes | 29.0 ± 2.8 % without return vias, 4.2 ± 2.7 % with (± is an estimate of the grid error) |
-| [Speed](#performance) on a Tesla T4, 256³ points with absorbing layers | 2363 million points per second in single precision, 1102 in double |
+| [Speed](#performance) on a Tesla T4, the via with return vias on its finest grid, 3.03 million points | 1935 million points per second in single precision, 1036 in double |
+| The same, a box of 256³ points with absorbing layers | 2363 in single, 1102 in double |
 | [What fails](#crosstalk-and-vias-1): test T28, the via on finer grids | S still changes by up to 1.38e-2 between the two finest grids; the limit is 1e-2 |
 
-**Status:** all [phases](#phases) are done. T28 is accepted as a documented failure, which is why the via's results carry
-an uncertainty. Every other test T1 to T35 passes. Two comparisons with an approximate formula miss its quoted
-accuracy; an exact result supports the solver in one of them ([overview of all tests](#overview-of-all-tests)).
+**Status:** all [phases](#phases) are done. T28 is accepted as a documented failure, which is why the via's results
+carry an uncertainty. All other numbered tests of the 3D solvers (T1 to T35) pass. Two comparisons of the 2D solver with
+an approximate formula miss that formula's quoted accuracy. Cohn's formula for wide strips supports the solver in both
+([overview of all tests](#overview-of-all-tests)).
 
 ## Contents
 
@@ -118,10 +124,15 @@ electric wall in the middle.
 - **S-parameters:** one run per port; S = B A^-1 from the waves of all runs, then converted to the
   reference impedance (50 ohm, or 100 ohm differential).
 - **Stackup:** a YAML file of layers, materials and lines (`examples/stackups/six_layer.yaml`), read
-  with PyYAML's `safe_load` and checked strictly.
+  with PyYAML's `safe_load` and checked strictly. Copper is given in mm or as its weight in oz, and a material by its
+  permittivity (Dk) and, if known, its loss tangent (Df). Df has one use so far: `stackup.dielectric_loss` gives the
+  loss of a stripline in one dielectric by formula. Impedances, crosstalk and the 3D models of the board ignore it.
 - **Published values:** the grid across the line gives the 3D solver the same error as the 2D solver on
   that grid. Published values are therefore the extrapolated 2D value times the 3D solver's change with
   frequency ([design log](docs/design_log.md), D-023).
+
+[`examples/line_3d.py`](examples/line_3d.py) is a short start: it loads the board, solves its microstrip in 2D and runs
+the same line in 3D.
 
 ### Crosstalk and vias
 
@@ -153,7 +164,7 @@ ran only in the two earlier ones. Every test that ran in the earlier sessions pa
 
 | Area | Tests | What is tested | Reference | Worst result (limit) | Result |
 |---|---|---|---|---|---|
-| [2D solver](#2d-impedance-solver-1) | exact cases | impedance of striplines and pairs, capacitance of a square coax, 13 comparisons | conformal mapping, Cohn | 0.0028 % (0.01 %) | pass |
+| [2D solver](#2d-impedance-solver-1) | exact cases | impedance of striplines and pairs, capacitance of a square coax, 14 comparisons | conformal mapping, Cohn | 0.0028 % (0.01 %) | pass |
 | | thin microstrips and pairs | impedance and eps_eff, 27 comparisons | Hammerstad-Jensen, Kirschning-Jansen | 0.1773 % (0.21 %) | pass |
 | | thick striplines | impedance, 5 comparisons | Wheeler's approximate formula | 0.5840 % (0.51 %) | **2 of 5 fail** |
 | | thick microstrips | impedance and eps_eff, 6 comparisons | Hammerstad-Jensen, error not known | 0.4889 % (none) | report |
@@ -202,7 +213,7 @@ single cases are in [results/phase1/validation.md](results/phase1/validation.md)
 | Stripline | Z | Cohn 1954 | exact | 4 | 0.0012 % |
 | Stripline pair | Z | Cohn 1955 | exact | 6 | 0.0028 % |
 | Thick stripline | Z | Wheeler 1978 | 0.5 % | 5 | 0.5840 % |
-| Thick stripline | Z | Cohn 1955, wide strip | exact | 2 | 0.0001 % |
+| Thick stripline | Z | Cohn 1955, wide strip | exact | 3 | 0.0010 % |
 | Microstrip | Z | Hammerstad-Jensen 1980 | 0.03 % / 0.13 % | 7 | 0.0940 % |
 | Microstrip | eps | Hammerstad-Jensen 1980 | 0.2 % | 4 | 0.1773 % |
 | Thick microstrip | Z | Hammerstad-Jensen 1980 | not known | 3 | 0.4889 % |
@@ -216,8 +227,9 @@ for eps_eff. All pairs in the table have infinitely thin traces. Closely coupled
 thickness use the same code but have not been compared with a published result.
 
 The limit of each comparison is the quoted error plus 0.01 % for the solver. Two of the five comparisons with Wheeler's
-formula exceed it. For one of the two there is also an exact result, which agrees with the solver and not with the
-formula ([design log](docs/design_log.md), V-003).
+formula exceed it. For both there is also Cohn's formula for wide strips. It agrees with the solver to 0.0010 % and
+0.0001 %, so Wheeler's formula is off there. Cohn's formula is exact except that it takes the two edges of the strip as
+independent, which should cost less than 0.01 % at these widths ([design log](docs/design_log.md), V-003).
 
 ![Error against cell size and box size](figures/phase1_convergence.png)
 
@@ -268,7 +280,7 @@ steps from random fields, both precisions). How far the CUDA solver is from NumP
 From `analysis/phase3_validation.py` (T1 to T12) and `analysis/phase3_openems.py` (T13, T14), on the C++
 solver in double precision. Every row is a relative difference unless a unit is given. All rows are in
 [results/phase3/validation.md](results/phase3/validation.md) and
-[results/phase3/openems.md](results/phase3/openems.md). The limits were fixed before the runs.
+[results/phase3/openems.md](results/phase3/openems.md).
 
 Cases: SL, a stripline in eps_r 4.2; MS, the board's 50 ohm microstrip on L1; MD, a microstrip on
 eps_r 10.2; PR, the board's 100 ohm pair on L3. Band 1 to 20 GHz.
@@ -299,21 +311,21 @@ eps_r 10.2; PR, the board's 100 ohm pair on L3. Band 1 to 20 GHz.
 
 T6, T10 and T11 first missed their limits. T6 needed a longer record (B-015), T10 and T11 larger boxes and
 longer source gaps. The limits did not change ([design log](docs/design_log.md),
-B-015, B-016, B-017, D-025). openEMS solves the same
-discrete equations on the same mesh, so it confirms the implementation, not the convergence of the grid,
-which T9 measures.
+B-015, B-016, B-017, D-025).
 
 ![Phase 3 validation](figures/phase3_validation.png)
 
 Top left: a stripline agrees with the 2D solver on the same grid. Top right: how far from the source the
-planes of a port must be. Bottom left: the rise of eps_eff with frequency against Kirschning and
-Jansen. Bottom right: S of a dielectric section against the exact chain of the grid.
+planes of a port must be. The green lines are planes from 1, 2, 3, 4, 6 and 8 mm, from top to bottom. Bottom left: the
+rise of eps_eff with frequency against Kirschning and Jansen. The box at 5 h was too small and is up to 0.99 % off, more
+than the limit of 0.7 %; the box at 10 h passes. Bottom right: S of a dielectric section against the exact chain of the
+grid.
 
 ### Crosstalk and vias
 
-From `analysis/phase4_crosstalk.py`, `analysis/phase4_via.py` and `analysis/phase4_openems.py`, on the C++
-solver in double precision. All rows are in [results/phase4](results/phase4). The limits were fixed before
-the runs. "Test" in the last column means that the case runs in the pytest suite.
+From `analysis/phase4_crosstalk.py`, `analysis/phase4_via.py` and `analysis/phase4_openems.py`, on the C++ solver in
+double precision. All rows are in [results/phase4](results/phase4). "Test" in the last column means that the case runs
+in the pytest suite.
 
 Pairs: two of the board's 50 ohm traces on L1 (microstrip, w = 0.144 mm) or L3 (stripline, w = 0.302 mm), with
 gaps s = w, 2 w and 3 w between their edges. The band is 1 to 20 GHz for the pairs and T29, and 0.25 to 20
@@ -342,26 +354,22 @@ GHz for the other via tests.
 | T28, second grids | via with return vias | cells of 20 µm against 40 µm | S | 1e-2 | **1.38e-2, fails** |
 | T28, second grids | via without return vias | same | S | 1e-2 | **1.02e-2, fails** |
 | T29 | via with return vias | openEMS, same mesh, our fit of its records | S, 1 to 20 GHz | 5e-3 | 3.23e-5 |
-| T29 | via without return vias | same | S, 1 to 20 GHz | none, report | 1.28e-4 |
+| T29 | via without return vias | openEMS, same cells, its lines 2 mm longer | S, 1 to 20 GHz | none, report | 1.28e-4 |
 
-T28 fails in S11 at 20 GHz, in both cases and on both sets of grids. The first set was 80, 56.6 and 40 µm. Its
-last step adds cells between the trace and its plane (2 at 56.6 µm, 4 at 40 µm) but none in x and z at the
-copper, so it could not show convergence ([design log](docs/design_log.md), B-020). The second set, 80, 40 and 20
-µm, was chosen after that miss and before its runs, with the same limit. Its last step refines every direction
-at the copper, and it misses the limit as well (D-035, V-014). Up to 10 GHz the change from 40 to 20 µm is below
-7e-3 in both cases. T23 first failed too and passed with longer records (B-019).
+T28 fails in S11 at 20 GHz, in both cases and on both sets of grids: 80, 56.6 and 40 µm, whose last step refines only
+the height of the cells at the copper, and then 80, 40 and 20 µm, chosen after that miss and before its runs, with the
+same limit ([design log](docs/design_log.md), B-020, V-014). Up to 10 GHz the change from 40 to 20 µm is below 7e-3 in
+both cases. T23 first failed too and passed with longer records (B-019).
 
 What these tests do not cover: no published reference was used for how the two modes of a microstrip pair
-change with frequency. openEMS gets the same boxes and the same mesh, so T29 confirms the
-implementation, not the geometry or the convergence of the grid.
+change with frequency. And openEMS gets the sizes of the copper from us, so T29 does not check the geometry.
 
 ### CUDA solver
 
 From session 3 on a Tesla T4, commit d118d57, with the final kernels of Phase 5 (see [Performance](#performance)). The
-limits were fixed before the first measurement of Phase 5 (D-036). The files are in
-[colab_s3](results/phase5/colab_s3/), the summary of all sessions in [summary.md](results/phase5/summary.md). Differences
-of fields are relative to the largest field value. "Test" in the last column means that the case is a GPU test of the
-pytest suite.
+files are in [colab_s3](results/phase5/colab_s3/), the summary of all sessions in
+[summary.md](results/phase5/summary.md). Differences of fields are relative to the largest field value. "Test" in the
+last column means that the case is a GPU test of the pytest suite.
 
 The model of T30 and T31 uses every feature of the solver and starts from random fields. It runs for 1000 steps with
 each of four sets of boundaries.
@@ -401,8 +409,14 @@ extrapolation.
 | L3, pair, 0.149 mm, spacing 0.200 mm | Zdiff, published | 99.97 ohm | 99.97 ohm | 98.79 ohm |
 | L3, pair, 0.149 mm, spacing 0.200 mm | eps_eff, published | 4.2 | 4.2 | 4.2 |
 
-The largest |S11| of the 25 mm lines is -43.2 dB for L1 in 50 ohm, and the largest |Sdd11| -71.6 dB for
-L3 in 100 ohm differential. As a check, the S-parameters of the two runs agree with those of an ideal line with the
+As a check against a closed form, the thick microstrip of Hammerstad and Jensen gives 49.69 ohm and an eps_eff of 2.841
+for the L1 line at low frequency, where the solver has 49.94 ohm and 2.835. For the L3 pair there is no such row: no
+formula was found for close pairs of thick traces. The solver itself is checked on pairs with infinitely thin traces
+([above](#2d-impedance-solver-1)).
+
+The largest |S11| of the 25 mm lines is -43.2 dB for L1 in 50 ohm, and the largest |Sdd11| -71.6 dB for L3 in 100 ohm
+differential. The lines have no losses, so |S21| is nearly 1: it stays above -0.0003 dB in both cases. It is in the CSV
+files and not in the figure. As a check, the S-parameters of the two runs agree with those of an ideal line with the
 measured propagation constant and impedance to 2.0e-7 (L1) and 4.8e-9 (L3); the limit was 1e-4.
 
 ![The board's lines against frequency](figures/phase3_board.png)
@@ -436,6 +450,13 @@ FEXT on the microstrip keeps growing with length, because the odd mode is faster
 100 mm at s = w they drift 69 ps apart. In the stripline both modes have the same speed, and the small FEXT
 that is left comes from the mismatch to 50 ohm.
 
+In the figure the bottom right panel shows how little the change of the modes with frequency matters for FEXT: leaving
+it out changes the voltage by less than 0.2 % of the step, even over 100 mm.
+
+The trends agree with the standard theory of weakly coupled lines. For the L1 pair at s = w, with resistors that match
+the pair (48.7 ohm), theory gives 7.21 % of NEXT on a long line and -4.33 % of FEXT at 10 mm. The computed peaks are
+7.28 % and -4.36 %.
+
 ![Peak crosstalk against the gap](figures/phase6_crosstalk_vs_spacing.png)
 
 Peak crosstalk against the gap s between the edges of the two traces, in widths w of the trace, for the same step and
@@ -447,8 +468,10 @@ about 20 mm it no longer depends on the length.
 - **Gaps.** The L3 trace is 2.1 times as wide as the L1 trace, so equal s / w is not an equal distance. At a gap of about
   0.3 mm the stripline pair has 6.3 % of NEXT (s = w) and the microstrip pair 3.2 % (s = 2 w).
 - **NEXT.** Between two planes it falls exponentially with the gap, on the microstrip only about as a power of the
-  distance. So the stripline has less NEXT once the gap is wider than about 0.9 mm. At s = 3 w the microstrip still has
-  1.8 % of NEXT, and 15 % of FEXT over 100 mm.
+  distance. So the stripline has less NEXT once the gap is wider than about 0.9 mm: at 0.88 mm it is 0.580 % against
+  0.562 % on the microstrip, at 1.0 mm 0.356 % against 0.451 %
+  ([crosstalk_equal_gaps.csv](results/phase6/crosstalk_equal_gaps.csv)). At s = 3 w the microstrip still has 1.8 % of
+  NEXT, and 15 % of FEXT over 100 mm.
 - **FEXT of the stripline** comes only from the small mismatch to 50 ohm. It is not drawn beyond 2.25 w. It passes
   through zero near 3 w, and after that it only shows that the width, rounded to 1 µm, misses 50 ohm by 0.012 %.
 
@@ -501,19 +524,28 @@ of the L1 line.
 ![One frame of the animation of the via](figures/phase6_via_field.png)
 
 One frame of the [animation at the top of this page](figures/phase6_via_field.gif), 62.5 ps after its first one. A pulse
-comes in on L1 (from the left), goes down the via and leaves on L6 (to the right). Left: without return vias. Right: with
-two return vias, at the same time. The upper pictures are a side view through the traces, with the heights drawn 2.5
-times larger; the lower ones are a top view halfway between the planes L2 and L4. L3 has no copper in this model. The
-color is the vertical electric field Ey, red up and blue down, for a pulse of 1 V on L1. The pulse has a positive and a
-negative half, so the rings change color. The scale is linear and the same everywhere, and it ends at ±0.3 V/mm. Stronger
-fields are clipped and get the darkest color: those at the traces (about 11 V/mm under them) and, during the animation,
-the wave close to the via (up to about 0.6 V/mm without and 0.5 V/mm with return vias).
+comes in on L1 (from the left), goes down the via and leaves on L6 (to the right). Left: without return vias. Right:
+with two return vias, at the same time. The upper pictures are a side view through the traces, with the heights drawn
+2.5 times larger; the lower ones are a top view halfway between the planes L2 and L4. L3 has no copper in this model.
+The color is the vertical electric field Ey, red up and blue down, for a pulse of 1 V on L1. The pulse has a positive
+and a negative half, so the rings change color. The scale is linear and the same everywhere, and it ends at ±0.3 V/mm.
+Stronger fields are clipped and get the darkest color: those at the traces (about 11 V/mm under them) and, during the
+animation, the wave close to the via (up to 0.63 V/mm without and 0.56 V/mm with return vias).
 
-With return vias the wave is about half as strong: 4 mm from the via its peak is 0.17 instead of 0.29 V/mm along the
-traces, and 0.13 instead of 0.27 V/mm across them. It does not disappear, because the pulse is very short (its spectrum
-peaks near 12 GHz) and two return vias help less at high frequencies, as the table shows.
-`analysis/phase6_animation.py` makes the animation on cells of 80 µm. It is a picture; the numbers in the table come from
-the finer runs.
+With return vias the wave is about half as strong. How much they help depends on the direction. The largest field 4 mm
+from the via is:
+
+| Direction | Without return vias | With |
+|---|---|---|
+| along the traces, on the side of L1 | 0.26 V/mm | 0.18 V/mm |
+| along the traces, on the side of L6 | 0.29 V/mm | 0.17 V/mm |
+| across the traces, beyond a return via | 0.27 V/mm | 0.13 V/mm |
+
+The wave does not disappear. The pulse is very short, its spectrum peaks near 12 GHz, and at such frequencies the return
+vias help less than at low ones, as the table above shows.
+`analysis/phase6_animation.py` makes the animation on cells of 80 µm and writes these values to
+[via_field_80um.csv](results/phase6/via_field_80um.csv). It is a picture; the numbers in the table above come from the
+finer runs.
 
 The model has no losses, and its planes are infinite. On a real board the wave between them comes back from the edges and
 from other vias, which this model leaves out. The model also treats the power plane L4 as a ground and lets the return
@@ -530,8 +562,8 @@ uses a straight line between the two. All rows are in
 
 Speeds are in **Mpt/s**, million grid points per second. One point means all six field components advanced by one time
 step. Each speed is the median of five timed runs. Building the model is not included, and the source of the vias has
-ended before the first timed run, so its two launches per step are not in the times (D-037). The method, the
-predictions and the limits were written down before the first measurement (D-036).
+ended before the first timed run, so its two launches per step are not in the times (D-037). The method and the
+predictions were written down before the first measurement (D-036).
 
 *Plain* is the direct translation of the update equations to CUDA, the baseline. *Final* is what the solver now does
 by default: plain with the two changes that were kept (below).
@@ -579,7 +611,11 @@ solver: it also has padded rows, which were not kept.
 
 The only CPU that was timed is that of the same Colab machine: an **Intel Xeon at 2.00 GHz with 2 vCPUs** (virtual
 processors). The C++ solver is plain multithreaded C++, one point at a time, not hand-vectorized. A vectorized code or
-a bigger CPU would narrow the gap. The ratios hold for this CPU and this code only.
+a bigger CPU would narrow the gap. The ratios hold for this CPU and this code only. It is a weak CPU: in the validation
+runs of Phase 4 the same C++ solver ran `via80` at 47 to 105 million points per second in double on the
+author's laptop ([via_runs.csv](results/phase4/via_runs.csv),
+[via_repeat80_runs.csv](results/phase4/via_repeat80_runs.csv)). Those runs are a record and not a benchmark, so there is
+no ratio for them.
 
 | Case | Precision | T4, final | C++ on the Xeon (range) | T4 over C++ | NumPy on the Xeon (range) | T4 over NumPy |
 |---|---|---|---|---|---|---|
@@ -591,7 +627,8 @@ a bigger CPU would narrow the gap. The ratios hold for this CPU and this code on
 | `via80` | double | 991 | 15.6 (10.2 to 15.9) | 64 | not timed | |
 
 - The ratios use the medians. This CPU was not steady: in every row one or two of the five C++ runs were much slower
-  than the others.
+  than the others. The 64³ cases were timed again at the end of each stage. Those five runs are not in the table; the
+  slowest C++ ones reach down to 6.9 in single and 7.3 in double.
 - The C++ solver runs the plain arrays, and the T4 the tuned final solver. With plain on both, the T4 over C++ is 109,
   63, 124, 69, 78 and 51 in the order of the table.
 - C++ is given with the number of threads that was faster, two on the boxes and one on `via80`. The second thread
@@ -683,12 +720,19 @@ the code (D-048).
 Linux x86-64, or WSL on Windows. You need [uv](https://docs.astral.sh/uv/); it installs Python 3.13
 and everything else in Python.
 
+```
+git clone https://github.com/dcgursoy/pcb-field-solver
+cd pcb-field-solver
+```
+
 Without a CUDA compiler, only the Python part:
 
 ```
 uv sync
 uv run pytest
 ```
+
+Many tests are skipped then, and that is normal: they need the compiled solvers or a GPU.
 
 With the CUDA compiler, which needs no GPU. The second command lints, compiles the CUDA module and
 runs every test that does not need a GPU:
@@ -697,6 +741,18 @@ runs every test that does not need a GPU:
 scripts/install_cuda_compiler.sh    # Ubuntu 24.04, uses sudo
 scripts/check.sh
 ```
+
+To repeat a result, run its script from `analysis/`. The scripts of the 2D solver (`phase1_*`),
+`phase6_crosstalk_vs_spacing.py` and `phase5_report.py` need only `uv sync`. Those that run the 3D solver use the C++
+one, which is built together with the CUDA module. That needs the CUDA compiler, but no GPU:
+
+```
+export PCBFIELD_CUDA=ON
+uv sync
+uv run --no-sync python analysis/phase6_animation.py
+```
+
+Keep the variable set, or use `uv run --no-sync`: without either, `uv run` builds the package again without the module.
 
 On a machine with an NVIDIA GPU (Turing or newer), all tests including the kernels:
 
@@ -710,9 +766,9 @@ in Google Colab, select a T4 GPU and run all cells. It runs the same script.
 
 The measurements of Phase 5 have a notebook of their own,
 [`notebooks/colab_benchmark.ipynb`](https://colab.research.google.com/github/dcgursoy/pcb-field-solver/blob/main/notebooks/colab_benchmark.ipynb).
-It runs `scripts/phase5_session.sh` one group of stages at a time, for the session and the commit set in its
-second cell: session 3, the last of three, as it ran for the results above. Its rehearsal, which CI runs too, needs
-no GPU: it uses tiny grids and the C++ solver, and leaves out what only a GPU can do:
+It runs `scripts/phase5_session.sh` one group of stages at a time, for the session and the commit set in its second
+cell: session 3, the last of three, as it ran for the results above. Its rehearsal, which CI runs too, needs the CUDA
+compiler but no GPU: it uses tiny grids and the C++ solver, and leaves out what only a GPU can do:
 
 ```
 bash scripts/phase5_session.sh 3 --device cpu --quick
@@ -742,7 +798,7 @@ The project was done in phases, and the text above refers to them.
 | `src/pcbfield/` | the Python package, including the NumPy reference |
 | `cuda/` | the CUDA and C++ solvers and their Python bindings |
 | `tests/` | pytest suite |
-| `examples/` | a runnable example and the stackup of the example board |
+| `examples/` | two runnable examples and the stackup of the example board |
 | `analysis/` | scripts that produce the published numbers and figures |
 | `crosscheck/` | the script that runs our cases in openEMS |
 | `figures/` | figures and the animation, output of the scripts in `analysis/` |
@@ -751,3 +807,7 @@ The project was done in phases, and the text above refers to them.
 | `notebooks/` | Colab notebooks for the GPU tests and the benchmark |
 | [`docs/design_log.md`](docs/design_log.md) | decisions (D), validation results (V), and bugs with their causes (B) |
 | [`docs/resume_notes.md`](docs/resume_notes.md) | resume and interview notes, with the source of each number |
+
+## License
+
+[MIT](LICENSE)
