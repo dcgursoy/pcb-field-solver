@@ -91,7 +91,22 @@ KNOWN_OPTIONS = (*CHANGES, *BLOCK_OPTIONS, "slab", "PCBFIELD_FMAD")
 # The figure of changes shows the slabs of session 1 too: they hurt, and what did not help is a
 # result as well.
 FIGURE_CHANGES = (*CHANGES, "slab")
-CASE_COLORS = {"via80": BLUE, "via20": ORANGE, "box-cpml-256": AQUA}
+# What the figure calls them, for a reader who does not know the options of the solver. The first
+# line is a name of its own.
+CHANGE_NAMES = {
+    "join_probes": "one launch for all probes",
+    "material_table": "table of materials\nin place of coefficients",
+    "mixed_precision": "coefficients in single\nwith fields in double",
+    "shared_memory": "shared memory\nin the kernel for H",
+    "pad_rows": "padded rows\n(a multiple of 32 points)",
+    "one_kernel": "one kernel for E and H",
+    "slab": "slabs of {} planes\n(E right after H)",
+}
+FIGURE_CASES = {  # label, color and marker
+    "via80": ("via, cells of 80 µm", BLUE, "o"),
+    "via20": ("via, cells of 20 µm", ORANGE, "s"),
+    "box-cpml-256": ("box of 256³ points", AQUA, "D"),
+}
 SOLVER_NAMES = {"cpu": "C++", "numpy": "NumPy"}
 DEVICES = ("cuda", "cpu", "numpy")  # the order of the curves in the figure of speeds
 
@@ -847,6 +862,8 @@ def changes_part(all_gains):
         " same bytes: what it gains has another cause, such as fewer launches or aligned rows."
     )
     lines.append("")
+    names = [f"`{o}` is {n.format('n')}".replace("\n", " ") for o, n in CHANGE_NAMES.items()]
+    lines += [f"In the figure {', '.join(names)}.", ""]
     rows = []
     for gain in all_gains:
         band = gain["band"]
@@ -907,6 +924,21 @@ def speed_caption(folders):
         " On the GPU the bars are too short to see. The points of the CPU are moved a little to the"
         " side so that their bars do not cover each other. The limits are those of the table of"
         " speeds."
+    )
+
+
+def changes_caption(all_gains):
+    groups = figure_gains(all_gains)
+    if not groups:
+        return "No folder compares changes."
+    return (
+        "The gain of each change on the three cases of the rule of D-036. The table Changes says in"
+        " which session each was measured."
+        " Shared memory is compared with the plain solver on its own blocks of 32 x 8, every other"
+        " change with the plain solver. A bar goes from the smallest to the largest of five ratios;"
+        " most are shorter than the marker. The black mark is the gain that fewer bytes could give,"
+        " and is at 1 for a change that moves the same bytes. A point that is missing was not"
+        " measured."
     )
 
 
@@ -1057,12 +1089,30 @@ def speed_figure(folders):
     return figure
 
 
+def change_labels(groups):
+    """The rows of the figure of changes in words. A change measured together with others is only
+    named, without its second line. Where a row was measured is said if two have the same words."""
+    words = []
+    for changes, _, _ in groups:
+        names = []
+        for change in changes.split(" + "):
+            option, _, planes = change.partition("=")
+            names.append(CHANGE_NAMES[option].format(planes))
+        if len(names) > 1:
+            names = [name.splitlines()[0] for name in names]
+        words.append("\n+ ".join(names).replace(" 1 planes", " 1 plane"))
+    return [
+        f"{label}\n({folder}, {stage})" if words.count(label) > 1 else label
+        for label, (_, folder, stage) in zip(words, groups, strict=True)
+    ]
+
+
 def changes_figure(all_gains):
     """Gain of each change with its range, the noise band and the bound from bytes."""
     groups = figure_gains(all_gains)
-    height = max(4, 0.55 * len(groups) + 1.5)
-    figure, panels = plt.subplots(1, 2, figsize=(13, height), sharey=True)
-    offsets = dict(zip(RULE_CASES, (-0.25, 0, 0.25), strict=True))
+    height = max(4, 0.55 * len(groups) + 1.7)
+    figure, panels = plt.subplots(1, 2, figsize=(9, height), sharex=True, sharey=True)
+    offsets = dict(zip(RULE_CASES, (-0.27, 0, 0.27), strict=True))
     for panel, (precision, word) in zip(panels, PRECISIONS.items(), strict=True):
         for row, by_case in enumerate(groups.values()):
             for case in RULE_CASES:
@@ -1073,37 +1123,52 @@ def changes_figure(all_gains):
                 if gain["band"]:
                     low, high = gain["band"]
                     panel.fill_betweenx(
-                        [y - 0.1, y + 0.1], low, high, color=GRAY, alpha=0.35, linewidth=0
+                        [y - 0.12, y + 0.12], low, high, color=GRAY, alpha=0.4, linewidth=0
                     )
+                _, color, marker = FIGURE_CASES[case]
                 panel.errorbar(
                     gain["median"],
                     y,
                     xerr=[[gain["median"] - gain["smallest"]], [gain["largest"] - gain["median"]]],
-                    color=CASE_COLORS[case],
-                    marker="o",
+                    color=color,
+                    marker=marker,
                     markersize=5,
                     capsize=2,
                     linestyle="none",
+                    zorder=4,
                 )
                 if gain["bound"] is not None:
                     # A change that moves the same bytes has its bound on the line at 1.
-                    panel.plot(gain["bound"], y, "|", color="black", markersize=10, zorder=3)
+                    panel.plot(gain["bound"], y, "|", color="black", markersize=8, zorder=3)
         panel.axvline(1, color=GRAY, linewidth=1, zorder=1)
+        panel.grid(axis="y", visible=False)
+        # Thin lines between the changes, so that the three cases of one are read together.
+        for row in range(1, len(groups)):
+            panel.axhline(row - 0.5, color="#e6e6e6", linewidth=0.8, zorder=0)
+        panel.set_xlabel("gain: time without / time with the change")
         panel.set_title(f"{word} precision")
-        panel.set_xlabel("gain: t(reference) / t(change)\nmedian and range of five pairs")
-    panels[0].set_yticks(range(len(groups)))
-    labels = [f"{changes} ({folder}, {stage})" for changes, folder, stage in groups]
-    panels[0].set_yticklabels(labels)
-    panels[0].invert_yaxis()
+    panels[0].set_yticks(range(len(groups)), change_labels(groups))
+    panels[0].set_ylim(max(len(groups), 1) - 0.5, -0.5)
     handles = [
-        plt.Line2D([], [], color=color, marker="o", linestyle="none", label=case)
-        for case, color in CASE_COLORS.items()
+        plt.Line2D([], [], color=color, marker=marker, linestyle="none", label=label)
+        for label, color, marker in FIGURE_CASES.values()
     ]
-    handles.append(plt.Rectangle((0, 0), 1, 1, color=GRAY, alpha=0.35, label="noise band"))
     handles.append(
-        plt.Line2D([], [], color="black", marker="|", linestyle="none", label="bound from bytes")
+        plt.Line2D(
+            [],
+            [],
+            color="black",
+            marker="|",
+            linestyle="none",
+            label="gain possible from fewer bytes",
+        )
     )
-    figure.legend(handles=handles, fontsize=8, loc="outside lower center", ncols=len(handles))
+    handles.append(
+        plt.Rectangle(
+            (0, 0), 1, 1, color=GRAY, alpha=0.4, label="noise: plain solver against itself"
+        )
+    )
+    figure.legend(handles=handles, loc="outside lower center", ncols=3)
     return figure
 
 
@@ -1128,7 +1193,7 @@ def main(arguments):
         print(f"wrote {options.figures / name}")
     captions = {
         "phase5_speed.png": speed_caption(folders),
-        "phase5_changes.png": "The gain of each change, from the table Changes.",
+        "phase5_changes.png": changes_caption(all_gains),
     }
     lines = summary(folders, missing, captions)
     (options.directory / "summary.md").write_text("\n".join(lines) + "\n")

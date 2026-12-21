@@ -596,3 +596,40 @@ def test_the_figure_of_speeds_on_the_committed_files(report):
         assert len(markers) == len(panel.containers)  # told apart without color
         assert not legend.get_window_extent().overlaps(panel.get_tightbbox())
     report.plt.close(figure)
+
+
+def test_the_words_for_the_changes(report):
+    assert set(report.CHANGE_NAMES) == set(report.FIGURE_CHANGES)
+    assert set(report.FIGURE_CASES) == set(report.RULE_CASES)
+    groups = [("slab=1", "colab_s1", "changes"), ("slab=16", "colab_s1", "changes")]
+    groups += [("join_probes + pad_rows", "colab_s2", "combination")]
+    assert report.change_labels(groups) == [
+        "slabs of 1 plane\n(E right after H)",
+        "slabs of 16 planes\n(E right after H)",
+        "one launch for all probes\n+ padded rows",
+    ]
+    # The same change measured twice: only then the label says where.
+    groups = [("join_probes", "colab_s2", stage) for stage in ("changes", "combination")]
+    assert report.change_labels(groups) == [
+        "one launch for all probes\n(colab_s2, changes)",
+        "one launch for all probes\n(colab_s2, combination)",
+    ]
+
+
+def test_the_figure_of_changes_shows_every_point_of_the_committed_files(report):
+    folders, _ = report.read_phase5(ROOT / "results" / "phase5")
+    all_gains = [gain for folder in folders.values() for gain in report.gains(folder)]
+    groups = report.figure_gains(all_gains)
+    figure = report.changes_figure(all_gains)
+    for panel, precision in zip(figure.axes, report.PRECISIONS, strict=True):
+        points = [key for by_case in groups.values() for key in by_case if key[1] == precision]
+        assert len(panel.containers) == len(points)
+    # No label lies on the next one, and the legend lies on nothing.
+    figure.canvas.draw()
+    labels = [label.get_window_extent() for label in figure.axes[0].get_yticklabels()]
+    assert len(labels) == len(groups)
+    assert all(low.y1 < high.y0 for high, low in zip(labels, labels[1:], strict=False))
+    [legend] = figure.legends
+    for panel in figure.axes:
+        assert not legend.get_window_extent().overlaps(panel.get_tightbbox())
+    report.plt.close(figure)
