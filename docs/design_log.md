@@ -3521,7 +3521,8 @@ Times of a rehearsal cannot decide, so every change that was measured enters, an
   together asked to be above 15 % instead of at least 15 %. Three of these survived the earlier tests. The loss limit
   together at exactly 0.97 cannot be tested: the gain is 1 / median, which is never exactly 0.97 in floating point.
 
-**Open:** all of session 2 on a GPU.
+**Open:** all of session 2 on a GPU. (Closed 2026-12-21: session 2 ran on 2026-12-20, V-016, and session 3
+measured the code that it left, V-017.)
 
 **Two reasons of item 5 corrected (2026-12-20).** Both commits came after c9840e4, the commit that session 2 ran,
 and fix the reason in `choice.csv` in cases that session 2 did not meet: none of its reasons names T33 or a case not
@@ -3949,7 +3950,8 @@ speedup and a limit of session 3 that were computed by hand from the CSV files; 
 Phase 2. Two more check that the legends and labels of the figures cover nothing. Others check that `bench_fdtd.py`,
 `phase5_via.py` and `profile_fdtd.py` still write the columns and metrics that the report reads.
 
-**Open:** nothing. The files of session 3 came on 2026-12-21; those of the laptop never will (D-051).
+**Open:** nothing. The files of session 3 came on 2026-12-21, and the report reads them without a missing file or a
+failure (V-017). The files of the laptop never come (D-051).
 
 ### D-051: no CPU benchmark on the laptop; the T4 is compared with the CPU of its Colab machine (2026-12-21)
 
@@ -3970,3 +3972,194 @@ What follows from it:
 - **The trial of compiler flags is not made.** The C++ solver keeps its normal build.
 - **`scripts/laptop_benchmark.sh` and the check for an idle laptop stay,** for anyone who wants the comparison. The
   report still reads a folder `laptop` if there is one, but no longer lists it as missing.
+
+### V-017: the third session on Colab (2026-12-21)
+
+Session 3 of D-049 ran on a Tesla T4 (compute capability 7.5, driver 580.82.07, CUDA 13.0, ECC on) at commit
+d118d57, from 16:12 UTC for 36.7 minutes. All 22 stages passed; none reached its time limit. The files are in
+`results/phase5/colab_s3/`: the tables of Nsight Compute are in `ncu/*.txt` and `ncu/*.json`, the times of the stages
+in `status.json`, the counts of tests in `logs/`. The numbers below are those of `analysis/phase5_report.py`, which
+reads these files and runs nothing, or are read from a row. `tests/test_phase5_session3.py` computes the tables and
+the other main numbers of this entry again from the files. *Plain* is the solver with `PLAIN`, *final* the one with its
+defaults, joined probes and the material table (D-048).
+
+**Time.** The plan of D-049 was 42.0 minutes. Three long stages took longer than planned: `curves` 569.7 s (planned
+556), `ncu-limits` 157.3 s (140) and `ncu-bytes` 325.8 s (273). Three took much less: the sanitizer 29.6 s (111), T32b
+236.5 s (324) and `via20` in single 158.9 s (381, planned up to its cap). No stage reached its limit in any of the
+three sessions, so whether a stage stopped at its limit on Colab also stops its processes (D-041) was never seen there.
+A test on the CPU covers it.
+
+**The checks.**
+
+| Test | Result | Limit |
+|---|---|---|
+| the GPU tests, with the short T30a and T30b | 53 passed | |
+| T30a and T30b long (1000 steps) | 16 passed | |
+| compute-sanitizer | 53 passed, 0 errors; the planted write past the end was found | |
+| T31 | identical to NumPy in all 72 cases | identical |
+| T32, T32b | the next table | 1e-8; 3e-4 |
+| T33, final against plain after 200 steps | 27 passed, the largest 5.56e-6 single, 1.02e-14 double | 2e-5; 5e-14 |
+| T34, 2N over N steps, start; end | 2.001 and 2.003; 2.002 and 2.004 | 2 within 3 % |
+| T34, end over start | 1.023 (single), 1.025 (double) | 1 within 5 % |
+| T35, plain only (D-049) | 6 passed, the largest 1.69 % (single, 256³) | 2 % |
+| triad: read over written; counted over known bytes | 1.940; 1.092 | 2 within 5 %; at most 1.15 |
+
+*The difference from NumPy* (`cuda_vs_numpy.csv`, the final solver, four sets of boundaries, at most 1000 steps): at
+most 2.13e-5 in single and 3.69e-14 in double, both with absorbing layers after 1000 steps. The limits are 1e-4 and
+1e-12. The plain kernels of V-007 reached 2.2e-5 and 3.6e-14, so the table costs no visible accuracy.
+
+**The via from the model to S,** with the final solver. The published S is that of the C++ solver in double. Steps are
+those of the runs with the source on L1 and on L6. Each time was measured once, so it is no benchmark.
+
+| Via | Test | Steps | Largest change of S | Limit | Both runs, s | Model to S, s |
+|---|---|---|---|---|---|---|
+| `via80` double | T32 | 14000, 14000 | 6.845e-10 in S21 at 2.6 GHz | 1e-08 | 20.4 | 42.5 |
+| `via80` single | T32 | 14000, 14000 | 0.0001457 in S22 at 0.25 GHz | 0.0003 | 11.9 | 33.9 |
+| `via20` double | T32b | 32000, 32000 | 6.944e-10 in S21 at 9.9 GHz | 1e-08 | 182.7 | 235.2 |
+| `via20` single | no test | 32000, 34000 | 0.0001374 in S22 at 0.25 GHz | none | 105.0 | 157.6 |
+
+In double both vias took the published number of steps. `via20` in single needed one check of 2000 steps more in one
+run, and its probes were quiet long before the cap of 64000. In single the change on `via80` is larger than the 9.67e-5
+of the plain kernels in V-015, and half of the limit. Why was not looked into.
+
+**Speeds** in Mpt/s, the median of five runs with the smallest and largest. The gain is final over plain.
+
+| Case | Plain, single | Final, single | Gain | Plain, double | Final, double | Gain |
+|---|---|---|---|---|---|---|
+| `box-cpml` 64³ | 1627 (1627 to 1628) | 1832 (1822 to 1838) | 1.126 | 885 (885 to 889) | 959 (950 to 964) | 1.083 |
+| `box-cpml` 128³ | 1970 (1966 to 1970) | 2268 (2266 to 2270) | 1.152 | 1049 (1049 to 1049) | 1120 (1114 to 1120) | 1.068 |
+| `box-cpml` 192³ | 2025 (2025 to 2037) | 2352 (2350 to 2353) | 1.162 | 1046 (1036 to 1052) | 1098 (1096 to 1101) | 1.050 |
+| `box-cpml` 256³ | 1997 (1984 to 2001) | 2363 (2341 to 2376) | 1.184 | 1067 (1064 to 1070) | 1102 (1088 to 1108) | 1.033 |
+| `box-cpml` 320³ | 1990 (1982 to 1996) | 2242 (2204 to 2251) | 1.127 | 1043 (1038 to 1044) | 1051 (1041 to 1056) | 1.008 |
+| `box-pec` 64³ | 2246 (2245 to 2248) | 2597 (2595 to 2597) | 1.156 | 1200 (1199 to 1200) | 1244 (1243 to 1244) | 1.036 |
+| `box-pec` 128³ | 2373 (2361 to 2374) | 2713 (2712 to 2717) | 1.143 | 1232 (1231 to 1232) | 1267 (1264 to 1270) | 1.028 |
+| `box-pec` 256³ | 2233 (2225 to 2244) | 2638 (2613 to 2654) | 1.181 | 1179 (1177 to 1181) | 1193 (1191 to 1197) | 1.011 |
+| `via80` | 1234 (1233 to 1236) | 1716 (1694 to 1722) | 1.391 | 796 (793 to 796) | 991 (990 to 997) | 1.245 |
+| `via80-no-probes` | 1608 (1608 to 1609) | 1780 (1778 to 1781) | 1.107 | 953 (952 to 953) | 1020 (1018 to 1024) | 1.071 |
+| `via20` | 1628 (1628 to 1630) | 1935 (1927 to 1936) | 1.188 | 941 (939 to 944) | 1036 (1034 to 1043) | 1.101 |
+| `via20-no-probes` | 1726 (1711 to 1726) | 1914 (1914 to 1917) | 1.109 | 989 (989 to 989) | 1062 (1058 to 1065) | 1.074 |
+
+- **The gain is large only on the vias with their probes:** 1.391 on `via80` and 1.188 on `via20` in single. Without
+  the probes it is 1.107 and 1.109. The rest comes from one launch for all probes in place of 60. On the boxes, which
+  have no probes, only the table is left: 1.126 to 1.184 in single and 1.008 to 1.083 in double on those above.
+- **On large boxes in double the final solver gains next to nothing:** 1.011 on `box-pec` 256³ and 1.008 on `box-cpml`
+  320³, where the ranges of the two solvers overlap. With 1.028 on `box-pec` 128³ these are the three curves below the
+  1.03 that D-036 asks for "helped". No case got slower.
+- **These gains are weaker evidence than the pairs of V-016.** Five runs of plain come first, then five of final
+  (D-049). There is no noise band, and plain took 2.3 and 2.5 % longer after all curves than before them (T34). So a
+  gain of a few percent may be partly drift, in either direction.
+- **The numbers of the final solver are these, not the 1.557 of V-016.** That combination also had padded rows, which
+  were removed.
+- **Rows.** Rows of 256 points are 1.176 and 1.223 times as fast per point as rows of 255 and 257 with the plain
+  kernels, and 1.218 and 1.291 times with the final ones. Without padding this loss stays.
+
+Before the 315 timed runs of the GPU the SM clock read 645 to 1515 MHz (median 1110), and `nvidia-smi` reported the
+throttle reason 0x4 before every one, as in session 2.
+
+**Memory** per point of the arrays on the GPU, counted and measured with `cudaMemGetInfo`:
+
+| Case | Precision | Counted, plain | Final | Saved | Measured, plain | Final | Saved |
+|---|---|---|---|---|---|---|---|
+| `box-pec` 256³ | single | 48.0 B | 27.0 B | 43.7 % | 48.1 B | 27.0 B | 43.9 % |
+| `box-pec` 256³ | double | 96.0 B | 51.0 B | 46.9 % | 96.1 B | 51.0 B | 46.9 % |
+| `box-cpml` 256³ | single | 51.8 B | 30.8 B | 40.6 % | 52.6 B | 31.5 B | 40.1 % |
+| `box-cpml` 256³ | double | 103.5 B | 58.5 B | 43.5 % | 103.6 B | 58.5 B | 43.5 % |
+| `box-cpml` 320³ | single | 51.0 B | 30.0 B | 41.2 % | 51.5 B | 30.3 B | 41.1 % |
+| `box-cpml` 320³ | double | 102.0 B | 57.0 B | 44.1 % | 102.2 B | 57.2 B | 44.0 % |
+| `via80` | single | 56.8 B | 35.9 B | 36.9 % | 80.3 B | 51.6 B | 35.7 % |
+| `via80` | double | 113.7 B | 68.7 B | 39.6 % | 129.0 B | 80.3 B | 37.8 % |
+| `via20` | single | 52.7 B | 31.7 B | 39.9 % | 56.7 B | 35.3 B | 37.8 % |
+| `via20` | double | 105.3 B | 60.3 B | 42.7 % | 110.7 B | 65.0 B | 41.2 % |
+
+On `via80` the measured numbers are far above the counted ones because the grid is small: 8 to 16 MiB more than
+counted are up to 44 % of its arrays. On `box-cpml` 256³ in single the final solver takes 2.44 % more than counted,
+as in session 2. It is not held to T35 (D-049). The largest grid that ran is 320³, 32.8 million points, with 3.35 GB
+on the GPU in double for plain and 1.87 GB for final. A larger one was not tried.
+
+**What limits the kernels.** The triad reached 260.4 GB/s. Its bandwidth over the counted bytes per point is the limit
+of each curve. Plain reached 0.54 to 0.87 of it in single and 0.69 to 0.91 in double, final 0.60 to 0.78 and 0.64 to
+0.76. So the table lowers the bytes, but the final solver uses less of the bandwidth. By the counted bytes alone the
+table could gain 1.20 to 1.28 in single and 1.22 to 1.31 in double. Only `via80` in single gained more than its bound,
+because joined probes save launches and not bytes.
+
+Bytes per point from and to memory, with the caches emptied before each kernel (`ncu`), next to the counted ones:
+
+| Case | Precision | Measured, plain | Final | Saved | Counted, plain | Final | Saved |
+|---|---|---|---|---|---|---|---|
+| `box-cpml` 192³ | single | 132.0 B | 105.5 B | 20.1 % | 106.0 B | 85.0 B | 19.8 % |
+| `box-cpml` 192³ | double | 267.8 B | 208.5 B | 22.2 % | 212.0 B | 167.0 B | 21.2 % |
+| `box-cpml` 256³ | single | 135.2 B | 103.4 B | 23.6 % | 103.5 B | 82.5 B | 20.3 % |
+| `box-cpml` 256³ | double | 267.5 B | 213.2 B | 20.3 % | 207.0 B | 162.0 B | 21.7 % |
+| `box-cpml` 320³ | single | 134.6 B | 107.3 B | 20.3 % | 102.0 B | 81.0 B | 20.6 % |
+| `box-cpml` 320³ | double | 275.8 B | 222.9 B | 19.2 % | 204.0 B | 159.0 B | 22.1 % |
+
+How much of the time the memory and the 64-bit units were busy (`ncu`, stage `limits`):
+
+| Case | Precision | Solver | Memory, h | Memory, E | 64-bit units, h | 64-bit units, E |
+|---|---|---|---|---|---|---|
+| `box-cpml` 256³ | single | plain | 84 % | 90 % | 0 % | 0 % |
+| `box-cpml` 256³ | single | final | 84 % | 87 % | 0 % | 0 % |
+| `box-cpml` 256³ | double | plain | 88 % | 90 % | 46 % | 43 % |
+| `box-cpml` 256³ | double | final | 88 % | 89 % | 46 % | 66 % |
+| `via20` | single | plain | 76 % | 88 % | 0 % | 0 % |
+| `via20` | single | final | 64 % | 81 % | 0 % | 0 % |
+| `via20` | double | plain | 87 % | 89 % | 47 % | 43 % |
+| `via20` | double | final | 84 % | 86 % | 47 % | 71 % |
+
+- **In single the memory limits the final kernels too,** as far as these counters show: it is the busiest unit, and the
+  64-bit units do nothing. On `via20` it is busy 64 and 81 % of the time, less than for plain.
+- **In double the memory is still the busiest,** but the table takes bytes from the kernel for E and no arithmetic. The
+  64-bit units go from 43 to 66 and 71 % there. On the boxes of 192³ and more, and on `box-pec` 128³, final runs
+  2.13 to 2.21 times as fast in single as in double, above the 1.96 of the counted bytes. D-036 took a ratio well
+  above that of the bytes as the sign that the 64-bit units limit double. This points to them as a part of the limit,
+  and as a reason for the small gain. It is not proved: `ncu` measured 19 to 22 % fewer bytes on `box-cpml` 192³ to
+  320³ in double, and nothing here shows directly why the time did not follow.
+- **The share of the 64-bit units is of all cycles here.** V-015 and the report give it of the cycles in which a
+  multiprocessor was active. That number is not steady: for the kernel for h, which is the same in plain and final,
+  it was 46, 46, 54 and 73 % in the four profiles in double of this session. Of all cycles it was 46 to 47 % in all of
+  them, and in the two of session 1. The conclusion of V-015 for the plain kernels stays: less than the memory.
+
+**The CPU of the same Colab machine** (D-051): an Intel Xeon at 2.00 GHz with 2 vCPUs. The final solver on the T4 ran
+`via80` at 1716 Mpt/s in single and 991 in double. Against this CPU, at equal precision and grid:
+
+| Case | Precision | T4 final, Mpt/s | C++ Mpt/s, threads | T4 plain over C++ | T4 final over C++ | NumPy Mpt/s | T4 final over NumPy |
+|---|---|---|---|---|---|---|---|
+| `box-cpml` 64³ | single | 1832 | 14.9 (9.1 to 15.3), 2 | 109 | 123 | 18.5 (16.0 to 18.9) | 99 |
+| `box-cpml` 64³ | double | 959 | 14.0 (9.1 to 14.1), 2 | 63 | 68 | 9.5 (8.4 to 9.6) | 101 |
+| `box-cpml` 128³ | single | 2268 | 15.9 (8.1 to 16.3), 2 | 124 | 143 | 16.1 (15.7 to 17.0) | 141 |
+| `box-cpml` 128³ | double | 1120 | 15.1 (8.4 to 15.3), 2 | 69 | 74 | 7.5 (7.1 to 7.6) | 149 |
+| `via80` | single | 1716 | 15.7 (9.7 to 16.2), 1 | 78 | 109 |  |  |
+| `via80` | double | 991 | 15.6 (10.2 to 15.9), 1 | 51 | 64 |  |  |
+
+- **The CPU is small and its C++ code is not hand-vectorized.** The solver is plain multithreaded C++, one point at a
+  time (D-036). A vectorized code or a larger CPU would narrow the gap. By how much was not measured.
+- **The runs on the CPU scatter widely.** In 11 of the 12 C++ curves the slowest of the five runs had only 0.51 to 0.68
+  of the median speed. The fastest are close to the median. The slowest run of the T4 over the fastest of the C++
+  solver gives 62 to 139, the fastest over the slowest 98 to 281.
+- **The number of threads is the one that was fastest** (D-036). Two threads were 0.84 to 1.04 times as fast as one, so
+  the second vCPU hardly helps.
+- **In single NumPy is as fast as the C++ solver on this CPU,** or a little faster. In double the C++ solver is about
+  1.5 and 2 times as fast as NumPy.
+- **There is no speedup for `box-cpml` 192³, 256³ and 320³ and for `via20`,** because no CPU was timed there (D-051).
+
+**The predictions** that this session can check:
+
+| Prediction | Measured | |
+|---|---|---|
+| D-036: plain in single reaches at least 0.5 of the bandwidth limit | 0.79 on `box-cpml` 256³, 0.66 on `via20` | holds again |
+| D-036: in double the 64-bit units may limit as well | plain: less busy than the memory, and single over double is 1.55 to 1.94, below the 2.00 of the bytes | not for plain; possible for final, see above |
+| D-036: single over double on `box-cpml` is 2.0 up to 192³, 2.15 above | 1.84, 1.88, 1.94, 1.87, 1.91 from 64³ to 320³ | never above the bytes, so not refuted; the 2.15 depended on the next row, which fails |
+| D-036: the neighbors along x add 8 B in single from 256³ to 320³, 16 B in double from 192³ to 256³ and again to 320³ | without psi: 0.9; 4.7 and 11.3 B | **refuted** again |
+| D-036: rows of 256 are at most 5 % faster than both others | 1.176 and 1.223 | **refuted** again |
+| D-036: the table takes 27 B in place of 48 in single | 27.0 in place of 48.1 B, measured on `box-pec` 256³ | holds |
+| D-036: rounding may keep `via20` in single from becoming quiet | quiet after 32000 and 34000 steps | did not happen |
+| D-049: the final solver takes more than 2 % above its count on `box-cpml` 256³ in single | 2.44 %, an excess of 12 MiB, against 14 MiB for plain | holds |
+| D-049: the planned time of the curves may be too short | 569.7 s against 556 | holds, by 14 s |
+| V-016: what joined probes and the table gain without padded rows was not measured | 1.391 and 1.245 on `via80`, 1.188 and 1.101 on `via20`, 1.184 and 1.033 on `box-cpml` 256³ (single and double) | now known, but not in pairs |
+
+*The neighbors along x.* D-036 predicted the bytes "less those of psi". V-015 compared them with psi left in. With the
+counted psi taken out, session 1 gives 0.7 B in single, and 4.3 and 11.0 B in double. So in double the bytes grow in
+both steps, by less than predicted, and V-015's "only the last step in double grew" is true only with psi left in. The
+prediction is wrong either way. Why is not known.
+
+**Problems found.** None in the data. No check failed, and no row is missing.
