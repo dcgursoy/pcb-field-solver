@@ -1,35 +1,65 @@
 # pcb-field-solver
 
-An electromagnetic field solver for PCB transmission lines, written from scratch: a simple NumPy
-implementation that serves as the reference, and a CUDA C++ implementation of the same equations.
-The goal is to compute characteristic impedance, S-parameters, crosstalk and via behavior from a real
-PCB stackup, and to validate the results against analytical solutions and an independent solver.
+An electromagnetic field solver for the traces and vias of printed circuit boards, written from scratch. From the
+layers of a board and the sizes of its copper it computes impedance, S-parameters, crosstalk and the behavior of a via.
+A 2D solver handles the cross-section of a line, and a 3D solver steps Maxwell's equations in time (FDTD). The 3D solver
+exists in NumPy as the simple reference, in C++ and in CUDA for the GPU. The results are checked against exact solutions,
+published formulas and openEMS, an independent open-source solver.
 
-**Status: Phases 0 to 5 done. One Phase 4 test, T28, fails and was accepted as a documented failure.**
+![A pulse goes down a via, without and with return vias](figures/phase6_via_field.gif)
 
-- **2D solver:** the impedance of microstrips, striplines and edge-coupled pairs.
-- **3D solver:** validated in NumPy, and its CUDA version agrees with NumPy on a Tesla T4. Lines from a YAML stackup get
-  ports, frequency-dependent impedance and S-parameters, checked against exact references and against openEMS. All
-  Phase 3 tests (T1 to T14) pass.
-- **Crosstalk and vias:** two coupled traces, and a via with and without return vias. Of the tests (T15 to T29), T28
-  fails: the via still changes too much between the two finest grids of the test, also on a second, finer set of grids.
-  The via's results are therefore given with an estimated uncertainty, and Phase 4 is closed with that failure on record.
-- **Speed on the T4:** the boxes with absorbing layers and the vias of [Performance](#performance), with 0.26 to 33
-  million points, run at 1716 to 2363 million points per second in single precision and at 959 to 1120 in double.
+A pulse goes through a via from the top trace to the bottom one. Without return vias (left) it launches a wave between
+the planes. With two return vias (right) that wave is about half as strong. The color is the vertical electric field;
+values beyond ±0.3 V/mm are clipped. The [full caption](#results-a-via-with-and-without-return-vias) has the details.
 
-| Phase | Content | State |
-|---|---|---|
-| 0 | Repository, build system, CUDA smoke test | done |
-| 1 | 2D quasi-static impedance solver | done |
-| 2 | 3D FDTD core in NumPy and CUDA | done |
-| 3 | Ports, S-parameters, comparison with openEMS | done |
-| 4 | Crosstalk and vias | done, except that test T28 fails (below) |
-| 5 | Performance | done |
-| 6 | Results and figures | not started |
+## Results at a glance
+
+| What | Result |
+|---|---|
+| [2D solver](#2d-impedance-solver-1) against exact formulas, 13 comparisons | largest difference 0.0028 % |
+| [3D solver](#crosstalk-and-vias-1) against openEMS on the same mesh, via with return vias, 1 to 20 GHz | S differs by at most 3.23e-5 |
+| [Impedance](#results-the-example-board) of the board's microstrip, 0.144 mm wide, at 1 GHz | 49.94 ohm |
+| [Crosstalk](#results-crosstalk) between two of them, one trace width apart, over 100 mm, step with an 80 ps edge | 7.28 % at the near end, -36.1 % at the far end |
+| [Via](#results-a-via-with-and-without-return-vias) at 10 GHz, power lost between the planes | 29.0 ± 2.8 % without return vias, 4.2 ± 2.7 % with (± is an estimate of the grid error) |
+| [Speed](#performance) on a Tesla T4, 256³ points with absorbing layers | 2363 million points per second in single precision, 1102 in double |
+| [What fails](#crosstalk-and-vias-1): test T28, the via on finer grids | S still changes by up to 1.38e-2 between the two finest grids; the limit is 1e-2 |
+
+**Status:** all [phases](#phases) are done. T28 is accepted as a documented failure, which is why the via's results carry
+an uncertainty. Every other test T1 to T35 passes. Two comparisons with an approximate formula miss its quoted
+accuracy; an exact result supports the solver in one of them ([overview of all tests](#overview-of-all-tests)).
+
+## Contents
+
+- [Motivation](#motivation)
+- [Method](#method)
+- [Validation](#validation): [overview of all tests](#overview-of-all-tests), [2D solver](#2d-impedance-solver-1),
+  [3D solver](#3d-solver-1), [lines and ports](#lines-ports-and-s-parameters-1),
+  [crosstalk and vias](#crosstalk-and-vias-1), [CUDA solver](#cuda-solver)
+- Results: [the example board](#results-the-example-board), [crosstalk](#results-crosstalk),
+  [a via with and without return vias](#results-a-via-with-and-without-return-vias)
+- [Performance](#performance)
+- [Building and testing](#building-and-testing)
+- [Phases](#phases) and [layout of the repository](#layout)
 
 ## Motivation
 
-To be written in Phase 6.
+At high speed a trace on a board is no longer a plain wire. Three effects then decide whether a signal arrives clean:
+
+- **Impedance.** A trace over a plane is a transmission line. Where its impedance changes, part of the signal is
+  reflected. The width that gives the wanted impedance depends on the layers of the board.
+- **Crosstalk.** Two traces side by side share a part of their fields, so a signal on one appears on the other. This
+  limits how close they can be, and over what length.
+- **Vias.** A via takes the signal to another layer, and the return current in the planes has to follow. Without a path
+  nearby it crosses between the planes as a wave, which takes power from the signal.
+
+Good tools compute all of this, openEMS among them, and this project does not replace them. It is written from scratch
+for two reasons. One is to understand such a solver down to the update of a single grid point. The other is to have full
+control over the validation: the grid, the box, the absorbing layers and the ports can each be changed alone, and the
+error of each can be measured.
+
+Such a solver does a lot of simple work, which suits a GPU. The via with return vias has 3.03 million points on its
+finest grid, and one run takes 32000 time steps. In each step every point is updated from its neighbors only, so many
+points can be updated at once. The speed then depends mostly on how fast the memory is, and that is a strength of a GPU.
 
 ## Method
 
@@ -691,16 +721,33 @@ bash scripts/phase5_session.sh 3 --device cpu --quick
 The speeds of the CPU solvers come from the same notebook, which times NumPy and the C++ solver on the CPU of the
 Colab machine.
 
+## Phases
+
+The project was done in phases, and the text above refers to them.
+
+| Phase | Content | State |
+|---|---|---|
+| 0 | Repository, build system, CUDA smoke test | done |
+| 1 | 2D quasi-static impedance solver | done |
+| 2 | 3D FDTD core in NumPy, C++ and CUDA | done |
+| 3 | Ports, S-parameters, comparison with openEMS | done |
+| 4 | Crosstalk and vias | done, except that test T28 fails |
+| 5 | Performance | done |
+| 6 | Animation, crosstalk against spacing, documentation | done |
+
 ## Layout
 
-| Directory | Content |
+| Directory or file | Content |
 |---|---|
 | `src/pcbfield/` | the Python package, including the NumPy reference |
-| `cuda/` | CUDA kernels and their Python bindings |
+| `cuda/` | the CUDA and C++ solvers and their Python bindings |
 | `tests/` | pytest suite |
-| `examples/` | runnable examples |
+| `examples/` | a runnable example and the stackup of the example board |
 | `analysis/` | scripts that produce the published numbers and figures |
-| `figures/` | output of those scripts |
-| `results/` | recorded output of runs that the documentation quotes |
+| `crosscheck/` | the script that runs our cases in openEMS |
+| `figures/` | figures and the animation, output of the scripts in `analysis/` |
+| `results/` | recorded output of the runs that the documentation quotes, one folder per phase |
 | `scripts/` | build, check, benchmark and profiling scripts |
-| `docs/design_log.md` | decisions, validation results, and bugs with their causes |
+| `notebooks/` | Colab notebooks for the GPU tests and the benchmark |
+| [`docs/design_log.md`](docs/design_log.md) | decisions (D), validation results (V), and bugs with their causes (B) |
+| [`docs/resume_notes.md`](docs/resume_notes.md) | resume and interview notes, with the source of each number |
