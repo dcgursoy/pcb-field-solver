@@ -4433,3 +4433,106 @@ On L3 the published modes are the static ones (D-031), so this row only shows th
   kept).
 - Broken on purpose (scratch runs, not kept), the first test fails: resistors of 51 ohm, NEXT and FEXT swapped, the two
   modes swapped, and the gaps on L1 2 % too large.
+
+### D-054: what Phase 6 adds, and where its texts come from (2026-12-21)
+
+The brief asks for a README with motivation, method, a table of validation results, performance and figures, and for
+`docs/resume_notes.md`. The user was away and had asked that the recommended choice be taken and logged, so these
+choices were made without a question.
+
+Most of it existed, because each phase put its results into the README when it ended:
+
+| Asked for | Where it is | From |
+|---|---|---|
+| method | README, "Method" | Phases 1 to 4 |
+| every validation test, its reference and its error | README, "Validation", one table per phase | Phases 1 to 4 |
+| performance results | README, "Performance", and `results/phase5/summary.md` | Phase 5 |
+| figure: impedance against trace width | `phase1_impedance_vs_width.png` | Phase 1 |
+| figure: S-parameters | `phase3_board.png`; of the via, `phase4_via.png` | Phases 3 and 4 |
+| figure: TDR of a via | `phase4_via.png`, bottom right | Phase 4 |
+| figure: crosstalk against spacing | `phase4_crosstalk.png` had three gaps only, as curves against frequency and length; now `phase6_crosstalk_vs_spacing.png` (D-053) | **Phase 6** |
+| figure: animation of the field | `phase6_via_field.gif` (D-052) | **Phase 6** |
+| motivation | README | **Phase 6** |
+| resume bullets and interview questions | `docs/resume_notes.md` | **Phase 6** |
+
+- **No published result changes.** The two scripts of Phase 6 read results of Phase 4 and write only their own files.
+  The curves of D-053 and the runs of D-052 have tests of their own, but no T-number, since they validate no solver.
+- **The via for the animation,** because it shows what the via's table says in numbers, and its model existed. It
+  runs on the coarsest grid of Phase 4, which is enough for a picture. A GIF, because GitHub shows it in the README
+  without a player.
+- **No new dependency in `pyproject.toml`.** The GIF is written with Pillow, which matplotlib needs anyway.
+- **The resume notes** have four bullets and ten questions. Each names below it the files or log entries of its
+  numbers. The notes themselves are written by hand, and no test compares them with these sources, so a later change of
+  a result has to be carried over by hand.
+- **Speed in the notes** follows D-051: the speed of the GPU comes first, and a speedup never without its CPU. No bullet
+  has a speedup over a CPU. The notes also list what must not be said, such as "all tests pass".
+- **Repeated before this entry:** both scripts, from the committed code. They gave the same two PNG files, the same GIF
+  and the same CSV, byte for byte. Three scratch runs were made again too and gave the numbers in these entries: the
+  via on cells of 56.6 µm (D-052), the pairs at equal gaps in mm, and the finer grid at seven of its eight gaps (D-053).
+
+*Also corrected in this phase:* the reason for storing eta0 H (D-009), and the open points in this log now say which
+later entry answered them.
+
+### Phase 6: summary (2026-12-21)
+
+Phase 6 adds the two missing figures (D-052, D-053) and the resume notes, and closes the project. This is what the
+brief asked of each phase and where it is:
+
+| Phase | Asked for | Where | State |
+|---|---|---|---|
+| 0 | build system, a kernel that runs | D-001 to D-005, V-001, V-002 | done, on a Colab T4, since the laptop has no NVIDIA GPU |
+| 1 | 2D impedance solver, compared with formulas, convergence of the grid | D-006 to D-008, V-003, V-004 | done; within 0.0028 % of 13 exact references. Two of five comparisons with Wheeler's formula exceed its quoted 0.5 %; for one of them an exact result agrees with the solver |
+| 2 | 3D FDTD in NumPy, four validation tests, CUDA equal to NumPy | D-009 to D-011, V-005 to V-007 | done; the final CUDA kernels differ from NumPy by at most 2.13e-5 in single and 3.69e-14 in double (V-017) |
+| 3 | ports, S-parameters, openEMS, a stackup in YAML | D-012 to D-028, V-008 to V-010 | done, T1 to T14 pass; parts of the brief were left out, see below |
+| 4 | crosstalk against spacing and length, a via with and without return vias, TDR | D-029 to D-035, V-011 to V-014 | done, except that **T28 fails** |
+| 5 | speed, profile, one optimization at a time | D-036 to D-051, V-015 to V-017 | done, T30 to T35 pass; the CPU benchmark on the laptop was dropped |
+| 6 | README, figures, resume notes | D-052 to D-054 | done |
+
+**What fails.** T28, the convergence of the via's grid. S may change by at most 1e-2 between the two finest grids. It
+changed by 1.61e-2 with and 1.25e-2 without return vias on the first set of grids, and by 1.38e-2 and 1.02e-2 on the
+second. The limit was not changed. The via's results have an estimated uncertainty of twice the last change (D-035), which
+is not a bound.
+
+**What the brief asked for and is not there, or is different:**
+
+- **Lumped ports** were not built. No result needs one, because the ports separate the two waves on a line and the
+  resistors are put in by formula (D-028).
+- **Df and copper weights in the stackup file.** The file takes only eps_r, and copper as a thickness in mm (D-021):
+  2 oz is entered as 0.070 mm. The user accepted a lossless example board. The 3D solver can compute losses in a
+  dielectric, and T6 checks them on a line, but no result for the board has any.
+- **The DFT** is not computed during the run. The probes are recorded, and their spectra are computed afterwards.
+- **Wadell's stripline formulas** were not used, because the book was not accessible. Cohn's exact results and Wheeler's
+  formula take their place (D-008).
+- **The CPU benchmark on the laptop** was dropped (D-051). So the only CPU is the one of the Colab machine, an Intel
+  Xeon at 2.00 GHz with 2 vCPUs. The final solver runs `via80` on the T4 at 1716 Mpt/s in single and 991 in double. That
+  is 109 and 64 times as fast as the C++ solver on that small CPU, and the C++ code is not hand-vectorized. No CPU
+  was timed on boxes above 128³ or on `via20`.
+
+**Limits of the results:**
+
+- **Nothing was measured on a real board.** The references are exact theory, published formulas and another solver.
+  openEMS got the same boxes and the same mesh, so it confirms the implementation, not the geometry or the grid.
+- **The via and the crosstalk have no losses,** in the dielectric or the copper.
+- **The planes of the via model are infinite.** On a real board the wave between them would come back from the edges and
+  from other vias. All planes count as ground, also the power plane L4, which the return vias join to L2 and L5. The
+  via is square, and its sizes are assumptions.
+- **The published results of Phases 3 and 4 come from the C++ solver in double.** The CUDA solver ran the via with return
+  vias from the model to S and agrees (T32, T32b), but no line of Phase 3 and no pair of Phase 4.
+- **One model of GPU,** a Tesla T4 on Colab.
+
+**Still open.** Of the lines marked **Open** in this log none is left without an answer. What nobody has answered:
+
+- Why the final kernels gain so little on large boxes in double, 1.033 on `box-cpml` 256³ and 1.008 on 320³. The likely
+  cause is the power limit of the card, which lowers the clock, so that the 64-bit units count for more. It is not
+  proved: no profile was made at the clock of the timed runs (V-017).
+- What else slows down the single kernel for h and E (V-016), and why larger planes cost fewer bytes than counted (V-015,
+  V-017).
+- Why S of `via80` in single is further from the published one with the final kernels than with the plain ones,
+  1.457e-4 against 9.67e-5. Both are within the limit of 3e-4 (V-017).
+- Why the counter of written bytes reads too high (V-002). It is calibrated, not explained.
+- The error of the via's grid of 20 µm, which is estimated and not measured. That needs a finer grid.
+- Wheeler's formula has not been compared with Wadell's book (D-008). No reference was found for closely coupled pairs
+  of thick traces (V-003), and none for how the two modes of a microstrip pair change with frequency (Phase 4).
+- What causes the difference between openEMS and our solver below 1 GHz, at most 3.23e-4 in S of the via (V-013).
+
+With this, all phases of the brief are closed, with T28 as a documented failure.
