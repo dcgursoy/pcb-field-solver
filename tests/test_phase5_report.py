@@ -489,8 +489,9 @@ def test_missing_folders_are_named_and_the_rest_is_reported(report, tmp_path):
     report.main([str(tmp_path), "--figures", str(figures)])
 
     text = (tmp_path / "summary.md").read_text()
-    for name in ("laptop", "colab_s2", "colab_s3"):
+    for name in ("colab_s2", "colab_s3"):
         assert f"- `{name}`: not there yet" in text
+    assert "laptop" not in text  # not missing: its run was dropped (D-051)
     missing = "`pairs.csv`, `profile.csv`, `correctness.csv`, `via.csv`, `identical.csv`"
     missing += ", `status.json`"
     assert f"- `colab_s1` has no {missing}." in text
@@ -526,6 +527,7 @@ def test_the_report_agrees_with_v015_on_the_first_session(report):
     folders, _ = report.read_phase5(ROOT / "results" / "phase5")
     text = "\n".join(report.summary(folders, [], []))
     assert "- `colab_s1`, triad: 257.4 GB/s" in text  # as in findings.txt
+    assert "- The CPU of `colab_s1`: Intel(R) Xeon(R) CPU @ 2.00GHz, 2 vCPUs." in text
     # The speed and the share of the limit in V-015, on the row of box-cpml-256 in single
     row = "| colab_s1 | Tesla T4, plain | box-cpml-256 | single |"
     row += " 2062 | 2062 to 2065 | 2487 | 0.83 |"

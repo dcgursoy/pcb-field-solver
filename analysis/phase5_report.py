@@ -2,10 +2,11 @@
 
 Usage: uv run --no-sync python analysis/phase5_report.py [PHASE5_DIRECTORY] [--figures DIRECTORY]
 
-The script reads the files that scripts/phase5_session.sh and scripts/laptop_benchmark.sh wrote in
-the folders laptop, colab_s1, colab_s2 and colab_s3 of PHASE5_DIRECTORY (by default results/phase5)
-and runs nothing. A folder or file that is not there yet is named in the summary and left out. Each
-folder is only asked for the files that its session was meant to write (WRITTEN_BY).
+The script reads the files that scripts/phase5_session.sh wrote in the folders colab_s1, colab_s2
+and colab_s3 of PHASE5_DIRECTORY (by default results/phase5) and runs nothing. A folder or file that
+is not there yet is named in the summary and left out. Each folder is only asked for the files that
+its session was meant to write (WRITTEN_BY). A folder laptop from scripts/laptop_benchmark.sh is
+read too, but not asked for: that run was dropped (D-051).
 
 A speed is the median of the five timed runs of a curve, with the smallest and largest of them as
 its range (D-036). As in phase5_session1.py, a CPU's runs of the first case at the end, marked
@@ -123,10 +124,10 @@ def read_phase5(directory):
     folders, missing = {}, []
     for name in FOLDERS:
         folder = read_folder(directory / name)
-        if folder is None:
-            missing.append(name)
-        else:
+        if folder is not None:
             folders[name] = folder
+        elif name != "laptop":  # that run was dropped (D-051)
+            missing.append(name)
     return folders, missing
 
 
@@ -739,6 +740,13 @@ def speedup_part(folders):
         " the one at which it was fastest is taken, not all threads (D-036, D-050). NumPy is a"
         " row of its own."
     )
+    lines.append("")
+    for name, folder in folders.items():
+        machine = folder.get("machine.json")
+        timed = {curve[1] for curve, _, _ in curve_speeds(folder["throughput.csv"])}
+        if machine and timed >= {"cuda", "cpu"}:
+            cpu = f"{machine.get('cpu', '?')}, {machine.get('processors', '?')} vCPUs"
+            lines.append(f"- The CPU of `{name}`: {cpu}.")
     lines.append("")
     laptop = curve_speeds(folders["laptop"]["throughput.csv"]) if "laptop" in folders else {}
     rows = []

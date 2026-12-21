@@ -2593,7 +2593,7 @@ which CPU time a speedup divides, not what is measured.
 
 **A trial of compiler flags for the C++ solver:** `-march=x86-64-v3 -ffp-contract=off`, on the idle laptop. The
 flags are adopted for all CPU numbers if they gain at least 20 % on both `box-cpml` 128³ and `via80`, and the
-solver stays identical to NumPy.
+solver stays identical to NumPy. (Not run: D-051.)
 
 **The laptop has to be idle.** The benchmark refuses to write CPU results unless the laptop is on AC, the
 one-minute load in WSL is below 0.5, and Windows reports less than 10 % load in three samples. It records the power
@@ -2796,7 +2796,7 @@ yet; that needs the laptop to be left alone.
 `phase5_identical.py` after 1000 steps. Without `-ffp-contract=off` the compiler uses fused multiply-adds and the
 same comparison fails (trial, not kept in the repo), so it can tell the difference. **Open:** whether the flags make
 the solver faster. Trials on the laptop in use varied too much to say, and the verdict waits for the run on the idle
-laptop. Until then the normal build stays the default.
+laptop. Until then the normal build stays the default. (That run was dropped, so it stays: D-051.)
 
 ### D-039: what is profiled, and when a profile counts (2026-12-16)
 
@@ -2924,8 +2924,8 @@ commands, both builds, the limits and the files, and says nothing about the kern
 sanitizer (trial, not kept in the repo). All five groups ran and gave five zip files. The stand-in for `ncu` printed
 no table. Its five stages were recorded as failed, and the session went on. **Open:** everything on a real GPU.
 
-**The run on the idle laptop** gives the CPU numbers that the T4 is compared with. It is started by hand, after a
-commit, in a WSL terminal in the directory of the repo:
+**The run on the idle laptop** (dropped on 2026-12-21, D-051) gives the CPU numbers that the T4 is compared with. It
+is started by hand, after a commit, in a WSL terminal in the directory of the repo:
 
 ```
 bash scripts/laptop_benchmark.sh
@@ -2954,7 +2954,8 @@ Session 1 of D-041 ran on a Tesla T4 (compute capability 7.5, driver 580.82.07, 
 `analysis/phase5_session1.py`, which reads these files, runs nothing and writes `findings.txt`; the 18 of 24 cases
 of slabs and the 3.2 % of the blocks are counted from its lines.
 
-The laptop run of D-041 has not been made yet. Its numbers will be added to this entry.
+The laptop run of D-041 has not been made yet. Its numbers will be added to this entry. (2026-12-21: they will not,
+the run was dropped, D-051.)
 
 **The checks.**
 
@@ -3021,6 +3022,7 @@ plain).
 116 times as fast as the C++ solver in single on `box-cpml` 64³ and 128³ and 73 times on `via80`, and 58 to 65 times
 (48 on `via80`) in double. Against NumPy it was 81 to 129 times as fast. The C++ solver is plain multithreaded C++,
 not hand-vectorized, and two processors are a small CPU. The comparison with the laptop follows its run.
+(2026-12-21: that run was dropped, D-051.)
 
 **For session 2.** The stage `changes` took 719 s of its 900. The list of session 2 has more pairs, so commit 17
 shortens it or raises the limit. Whether stopping a stage at its limit also stops the processes it started is still
@@ -3786,7 +3788,7 @@ at 7844b40 and c9840e4. These choices were made before session 3.
   After 200 steps the final one is compared with plain (T33), with the limit of another kernel, since it has the
   kernel of the table. If it fails, it is not timed. Then plain is timed, which also chooses the number of steps,
   and the final one with the same number. The CPU curves stay plain: the C++ solver is the baseline on the CPU
-  (D-048), and the run on the idle laptop measures it the same way.
+  (D-048), and the run on the idle laptop, since dropped (D-051), would measure it the same way.
 - **Only plain is held to T35,** on `box-cpml-256` as in sessions 1 and 2. The final solver gets its row in
   `memory.csv`, with its counted and measured bytes, and no limit. Session 2 already measured it there
   (`colab_s2/memory.csv`, the variants with joined probes and the table): in single the T4 took 2.44 % and 2.84 %
@@ -3934,4 +3936,24 @@ sessions 1 and 2 compare the summary with V-015 and with the 96 and 200 cases of
 `cuda_vs_numpy.csv` of Phase 2. Others check that `bench_fdtd.py`, `phase5_via.py` and `profile_fdtd.py` still write the
 columns and metrics that the report reads.
 
-**Open:** the files of session 3 and of the laptop.
+**Open:** the files of session 3. (Until D-051 also those of the laptop.)
+
+### D-051: no CPU benchmark on the laptop; the T4 is compared with the CPU of its Colab machine (2026-12-21)
+
+D-036 planned two CPUs to compare the T4 with: the laptop, idle and on AC, and the CPU of the same Colab machine. The
+user decided on 2026-12-21, before session 3, to drop the laptop run, which needs the laptop left alone with every
+other program closed. This is a change to the plan. It was never run, so no result is left out.
+
+What follows from it:
+
+- **The CPU of every published speedup is the one of the Colab machine,** in session 1 an Intel Xeon at 2.00 GHz with
+  2 vCPUs. This is a small CPU, and the C++ solver is not hand-vectorized (D-036). So the speedups are larger than
+  against the laptop's eight cores: its C++ solver reached 58 to 160 Mpt/s in the trials of D-036, with other programs
+  running, against 16 to 18 Mpt/s on Colab in session 1. Those trials are no result, but the direction is clear.
+- **A speedup is never given without its CPU.** The README and the summary name the model and its vCPUs next to the
+  numbers, and the speed of the GPU alone comes first.
+- **There is no CPU speed for `box-cpml` 192³ and 256³.** On Colab only 64³, 128³ and `via80` are timed (D-036), so
+  these three have a speedup.
+- **The trial of compiler flags is not made.** The C++ solver keeps its normal build.
+- **`scripts/laptop_benchmark.sh` and the check for an idle laptop stay,** for anyone who wants the comparison. The
+  report still reads a folder `laptop` if there is one, but no longer lists it as missing.

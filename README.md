@@ -439,11 +439,8 @@ GPU: it uses tiny grids and the C++ solver, and leaves out what only a GPU can d
 bash scripts/phase5_session.sh 3 --device cpu --quick
 ```
 
-The speeds of the CPU solvers are measured on an idle laptop on AC power:
-
-```
-bash scripts/laptop_benchmark.sh
-```
+The speeds of the CPU solvers come from the same notebook. It times NumPy and the C++ solver on the CPU of the
+Colab machine, which in session 1 was an Intel Xeon at 2.00 GHz with 2 vCPUs (virtual processors).
 
 ## Layout
 
