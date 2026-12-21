@@ -9,12 +9,13 @@ tests, listed in the [README](../README.md).
 1. **Solver and validation**
 
    > Wrote 2D Laplace and 3D FDTD solvers for PCB lines and vias: 2D stripline impedance within 0.003 % of exact
-   > formulas, 3D via S-parameters within 1.3e-4 of openEMS on the same mesh, 1 to 20 GHz.
+   > formulas, S-parameters of a via with return vias within 3.3e-5 of openEMS on the same mesh, 1 to 20 GHz.
 
-   Source: 0.0028 % is the largest of the 13 comparisons with exact references, 12 of them striplines, V-003 and
-   `results/phase1/validation.md`. 1.28e-4 is the via without return vias, a report without a limit; with them it is
-   3.23e-5, the test T29 (V-013, `results/phase4/via_openems_none.md` and `via_openems_return.md`). Both are absolute
-   differences of S on cells of 56.6 µm. From 0.25 to 0.95 GHz they reach 3.23e-4 and 2.63e-4.
+   Source: 0.0028 % is the largest of the 14 comparisons with exact references, 13 of them striplines, V-003 and
+   `results/phase1/validation.md`. 3.23e-5 is the test T29 (V-013, `results/phase4/via_openems_return.md`). Without
+   return vias the difference is 1.28e-4, a report without a limit (`via_openems_none.md`). There the cells are the
+   same, but our lines are 2 mm shorter on each side, so it is not quite the same mesh. Both are absolute differences of
+   S on cells of 56.6 µm. From 0.25 to 0.95 GHz they reach 2.63e-4 with and 3.23e-4 without return vias.
 
 2. **GPU implementation**
 
@@ -67,7 +68,7 @@ and 128³ boxes, V-017. Laptop: 47 to 105 million points per second on this via 
 - "Validated against measurements." No board was built or measured. The references are formulas and another solver.
 - "openEMS shows that the results are accurate." On the same mesh it confirms the implementation, not the convergence.
 - "All tests pass." T28 fails on both sets of grids. In Phase 1, two of five comparisons with Wheeler's formula also
-  exceed its quoted error (V-003).
+  exceed its quoted error. Cohn's formula for wide strips supports the solver in both (V-003).
 - "Optimized the GPU code by 1.39x" as a general claim. That is one small grid in single. Do not quote the 1.557 of
   V-016: it includes padded rows, which were removed.
 - "The GPU gives exactly the numbers of NumPy." Only the build without fused multiply-adds does (T31).
@@ -96,8 +97,9 @@ Look up: `src/pcbfield/fdtd_model.py`, `src/pcbfield/fdtd_numpy.py`, D-007, V-00
 Conformal mapping gives the exact answer for the line itself, not for a grid. My 2D solver is within 0.0028 % of it,
 which tests the equations, the grid and the extrapolation together. For a line with a section of another dielectric I
 have the exact solution of the grid. It agrees with the 3D code to 3.75e-8, which tests the code but says nothing
-about the cell size. openEMS is independent code. On the same mesh, from 1 to 20 GHz, S of the via agrees to 3.23e-5
-with return vias and 1.28e-4 without; below 1 GHz the difference grows to 3.2e-4. This confirms my implementation, but
+about the cell size. openEMS is independent code. On the same mesh, from 1 to 20 GHz, S of the via with return vias
+agrees to 3.23e-5. Without them it is 1.28e-4, on the same cells but with our lines 2 mm shorter; below 1 GHz the
+difference grows to 3.2e-4. This confirms my implementation, but
 openEMS got the mesh and the geometry from me. Finer grids test convergence. The raw 3D impedance of my microstrip has
 an error of 3.5 % from the coarse cross-section. I remove it with the 2D value, and with halved cells the corrected
 results change by at most 1.34e-4. The via has no such correction, and it fails its test. I have no measurements.
@@ -148,15 +150,15 @@ Look up: D-036, V-015, V-017, `results/phase5/summary.md`.
 
 ### 6. Which optimizations helped, which failed, and why?
 
-I kept two. One launch now records all 60 field probes, where the plain version needs 60 launches per step. And one
-byte per E component and point says which pair of coefficients to use, in place of storing both numbers, so less has
-to be read. Together they gain 1.39 on the small via in single. Most of it comes from the probes: without them it is
-1.11. The biggest failure was one kernel for H and E. By my count it needs 72 bytes per point in place of 96 in
-single, if the neighbors are still in the cache. It ran at 0.63 to 0.91 of the plain speed. On the 20 µm via it moved
-10 % more bytes in single and 21 % more in double, which fits neighbors that are no longer in the cache but does not
-explain all of the loss. Updating a few planes at a time saved up to 25 % of the bytes, but was slower in 18 of 24
-cases, because it needs many small launches. Padded rows gained up to 1.145 next to the other changes. My rule, fixed
-before, asked for 1.15, so I removed them.
+I kept two. One launch now records all 60 field probes, where the plain version needs 60 launches per step. And one byte
+per E component and point says which pair of coefficients to use, in place of storing both numbers, so less has to be
+read. Together they gain 1.39 on the small via in single. Most of it comes from the probes: without them it is 1.11. The
+biggest failure was one kernel for H and E. By my count it needs 72 bytes per point in place of 96 in single, if the
+neighbors are still in the cache. It ran at 0.63 to 0.91 of the plain speed. On the 20 µm via it moved 10 % more bytes
+in single and 21 % more in double, which fits neighbors that are no longer in the cache but does not explain all of the
+loss. Updating a few planes at a time saved up to 25 % of the bytes, but was measurably slower in 18 of 24 cases and
+faster in none, because it needs many small launches. Padded rows gained up to 1.145 next to the other changes. My rule,
+fixed before, asked for 1.15, so I removed them.
 
 Look up: V-015, V-016, V-017, D-042, D-046 to D-048 (the last commit with the removed kernels is ce81def).
 
