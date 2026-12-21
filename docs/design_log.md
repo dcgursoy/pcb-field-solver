@@ -4294,3 +4294,142 @@ the arithmetic counts for more. That is not proved (V-017).
 
 The **Open** lines of D-038 to D-046 ask for runs on a GPU or on the laptop. V-015, V-016 and V-017 answer the
 first, and D-051 drops the second. All tests T30 to T35 pass, so Phase 5 is complete.
+
+## Phase 6: results and figures
+
+### D-052: the animation of the via, `analysis/phase6_animation.py` (2026-12-21)
+
+The figure shows what the README says in words: without return vias the via launches a wave between the planes, and
+return vias weaken it.
+
+- **Model.** That of D-032 and D-033 through `via3d.via_case_model`, with the source on L1, the gap g = 1 mm of T23
+  and cells of 80 µm, on the C++ solver. Three things differ from the runs of Phase 4. The absorbing layer at the end
+  of x starts at 6 mm instead of 2.5 mm, so that the ring can be seen spreading. The planes of the ports are 0.5 mm
+  apart, which only shortens the lines. The run is in single precision. That gives 583,317 points and 3185 steps per
+  case, which took 20 and 21 s on the laptop. No result of Phase 4 comes from these runs. L3 holds no copper in this
+  model, so it has no label in the picture.
+- **Quantity.** Ey, the field from plane to plane, because the wave between two planes has its E straight across them.
+  It is scaled to a pulse whose largest voltage on L1 is 1 V, measured at the port plane furthest from the via (6.5 mm),
+  which the pulse passes before any reflection returns. The pulse is a differentiated Gaussian with a positive and a
+  negative half, so the rings change color.
+- **Cuts.** The side view x = 0 shows both traces, the barrel and both plane pairs. The top view halfway between L2 and
+  L4 shows the ring and is the only one in which the return vias can be seen. The heights of the side view are drawn
+  2.5 times larger; otherwise the 92 µm under the traces would be 3 pixels high. The side view shows the cells of the
+  grid, the top view values interpolated between the grid points. The copper is drawn from the boxes that the model is
+  built from (`via3d.copper_boxes`).
+- **Colors.** One linear scale for all panels and frames, red up, blue down, white zero, ending at ±0.3 V/mm. That is
+  about the peak of the ring 4 mm from the via without return vias. Stronger fields are clipped and get the darkest
+  color. This concerns the field under the traces, about 1 V / 0.092 mm = 11 V/mm, and also the wave between the planes
+  close to the via. In the top view, along the traces, it reaches 0.63 V/mm without return vias and is clipped up to
+  3.8 mm from the via. With them it reaches 0.52 V/mm and is clipped up to 1.6 mm. In the still image only the side
+  without return vias is clipped there (0.49 V/mm, up to 2.4 mm; with them 0.24 V/mm). So close to the via the picture
+  shows less of the difference than there is. A wider scale would make the ring at 4 mm pale. The script prints these
+  numbers.
+- **GIF.** It has 64 colors for the field and 64 grays, and each pixel takes the nearest one without dithering. With
+  128 colors the file was 4.9 MB, now it is 2.7 MB. Pillow's own reduction of the colors turned the white background
+  slightly gray, so the script finds the nearest color itself.
+- **Layout.** The first version solved matplotlib's constrained layout again at every frame. It settled only after about
+  12 frames, so the whole figure crept up by 4 pixels in every loop. The layout is now settled and frozen before the
+  first frame.
+- **How much weaker the wave is.** The title of the right half says "about half as strong", not that the wave is gone:
+
+| | without return vias | with |
+|---|---|---|
+| largest \|Ey\| 4 mm from the via, along z (the traces) | 0.294 V/mm | 0.174 V/mm |
+| the same along x (over the return via) | 0.274 V/mm | 0.128 V/mm |
+| energy of the pulse, 0.25 to 20 GHz, lost between the planes, from S of Phase 4 at 20 µm | 31.7 % | 6.8 % |
+
+The peaks are the largest values in the 50 frames, 2.5 ps apart, not over every time step; reading the field more often
+changes them by less than 1 % (scratch run, not kept). They are taken at the grid point nearest to 4 mm, which is
+4.06 mm along x.
+
+**How it was checked:**
+- The energy comes from other runs (the published S, weighted with the spectrum of the pulse) and agrees roughly with
+  the picture: 31.7 / 6.8 = 4.7, whose square root is 2.2, against ratios of the field of 1.7 along z and 2.1 along x.
+  They need not be equal: the field is a peak at two points and the energy a sum over all directions, and the energy
+  covers only the 88 % of the pulse's energy that lies between 0.25 and 20 GHz, where S was measured.
+- On cells of 56.6 µm the four values of the field are 0.289, 0.172, 0.270 and 0.127 V/mm, at most 2 % from those at
+  80 µm (not kept). To repeat this, set `VIA_FINEST = 0.0566 * MM` in the script after the imports; it then also
+  overwrites the two figures.
+- Running the script again gave the same GIF and PNG, byte for byte.
+- Over all 50 frames of the GIF only the digits of the time and the insides of the four panels change.
+- `tests/test_phase6_animation.py`: the copper in both cuts against sizes written out in the test, the height of the top
+  view between L2 and L4, the whole script on 30 steps into a temporary directory (frames, size, loop, the pause at the
+  end, titles and color bar that stay in place), the colors of the field unchanged in the GIF, the energy lost against
+  the limits given by S, and the clipped distance on a made-up field. The check of the titles fails without the frozen
+  layout.
+
+### D-053: crosstalk against the gap: static lines through the points of Phase 4 (2026-12-21)
+
+`analysis/phase6_crosstalk_vs_spacing.py` draws the peak NEXT and FEXT of the board's two 50 ohm pairs from s = 0.5 w to
+6 w (`figures/phase6_crosstalk_vs_spacing.png`, `results/phase6/crosstalk_vs_spacing.csv`).
+
+- **Static lines, published points.** The eight 3D runs of Phase 4 on L1 took 1173 s, so two modes at 23 gaps would take
+  about two hours. V-011 found that the change with frequency moves the FEXT of these pairs by less than 0.2 % of the
+  step. So the lines use the extrapolated modes of the 2D solver (`phase1_modes` of `phase4_crosstalk.py`, which now
+  takes the gaps as an argument), followed by the same composition and waveform code as Phase 4 (D-029, D-030). The
+  points at w, 2 w and 3 w are read from `results/phase4/crosstalk_lengths.csv`, which holds the peaks at every length
+  in one table; `crosstalk.csv` has no row for NEXT at 10 mm.
+- **Lengths.** 10 and 100 mm, as in the README's table. NEXT stops growing by about 20 mm, so the figure shows it at
+  100 mm only. FEXT of the microstrip grows with length and is shown at both. The CSV has everything at both lengths.
+- **The gap is in trace widths, and the two widths differ** (0.144 mm on L1, 0.302 mm on L3). Equal s / w is therefore
+  not an equal distance, and the figure must not be read as "the stripline always has less NEXT". Both pairs solved at
+  the same gap in mm (a scratch run, not kept) have this NEXT at 100 mm:
+
+| Gap, mm | L1, % | L3, % |
+|---|---|---|
+| 0.302 | 2.97 | 6.25 |
+| 0.864 | 0.580 | 0.619 |
+| 0.9 | 0.541 | 0.535 |
+| 1.0 | 0.451 | 0.356 |
+| 1.8 | 0.156 | 0.0137 |
+
+  The stripline pair has more NEXT up to about 0.9 mm, and less beyond, where its exponential fall wins. The CSV has a
+  column with the gap in mm.
+- **Axis and sign.** The values span five decades, so the axis is logarithmic and shows the size of FEXT; the labels
+  give its sign, and the CSV keeps it.
+- **What is left out.** On the stripline both modes have the same speed, so FEXT = -NEXT (rho_e + rho_o), with
+  rho = (Z - 50) / (Z + 50): it is only mismatch. An error e of Z0 in both modes shifts rho_e + rho_o by about e, and so
+  FEXT by e NEXT; errors of opposite sign partly cancel. The largest error of the 2D solver against an exact stripline
+  pair is e = 0.0028 % (V-003). That is for infinitely thin traces: V-003 has no reference for a close pair of thick
+  ones, so e is borrowed. On a grid twice as fine, Z0 of the L3 modes moves by at most 0.00025 %, so e is a cautious
+  choice. A FEXT of the stripline smaller than ten times e NEXT is not drawn, which ends the curve at 2.25 w. There are
+  two reasons for the small values. Near 3 w the sum passes through zero and FEXT changes sign. Beyond that FEXT is only
+  about 0.012 % of NEXT, because the width rounded to 1 µm misses 50 ohm by that much. The second is a property of the
+  rounding, not of the gap, and the solver does resolve it (at 4 w it changes by 2 % on the finer grid). The published
+  -9.8e-6 % at 3 w is below the limit too and is not drawn.
+- **The estimate holds only in one dielectric.** FEXT of the microstrip comes from the different speeds of its modes, so
+  the column `fext_resolution_percent` is empty for L1 and all of its FEXT is drawn. There, the finer grid moves FEXT at
+  100 mm by at most 0.0007 % of the step. Leaving out the change with frequency matters much more (0.096 %, table below).
+- **NEXT needs no such limit.** Errors of opposite sign in the two modes shift it by (e_even - e_odd) / 4. With V-003's
+  errors for a close pair that would be 0.0008 % of the step, or 6 % of the smallest NEXT (0.013 %, L3 at 6 w). But the
+  two modes become the same line as the gap grows, and their errors with them: on the finer grid this NEXT changes by
+  only 0.01 % of its value.
+- **The rule "s = 3 w" is not marked.** The points already stand at 3 w, and the rule is quoted both for the gap and for
+  the distance between centers.
+
+**Lines against points** (static minus published, % of the step, at s = w; 2 w; 3 w):
+
+| Pair | NEXT, 10 mm | NEXT, 100 mm | FEXT, 10 mm | FEXT, 100 mm |
+|---|---|---|---|---|
+| L1 | -0.0030; -0.0038; -0.0041 | at most 2.2e-5 | 0.014; 0.014; 0.013 | -0.011; 0.073; 0.096 |
+| L3 | at most 5e-7 | at most 5e-7 | at most 5e-9 | at most 2e-9 |
+
+On L3 the published modes are the static ones (D-031), so this row only shows that the script repeats Phase 4.
+
+**How it was checked** (`tests/test_phase6_crosstalk_vs_spacing.py`):
+- The pairs at w, 2 w and 3 w are solved again and compared with the published peaks. The limits on L1 are 0.016 % of
+  the step at 10 mm and 0.2 % at 100 mm: the largest difference of the static and the published FEXT(t) at any time
+  (1.52e-4 and 1.90e-3, V-011), rounded up, since two peaks cannot differ by more than the curves do. V-011 gives no such
+  number for NEXT; the same limits are used for it. On L3 the limit is 1e-5 %. The same values must agree with the CSV to
+  its 6 digits. This ties the CSV to a fresh solve; the next two tests read only the CSV.
+- NEXT and every drawn FEXT fall from each gap to the next, with the expected sign.
+- A check that does not use the crosstalk code: between two planes b apart, the field far from a trace falls as
+  exp(-pi x / b). For b = 0.771 mm and w = 0.302 mm that is a factor exp(1.2306) per w. NEXT of the L3 pair falls at this
+  rate from 3 w to 6 w (limit of the test 0.2 % of the exponent).
+- NEXT of the L1 pair falls about as 1 / (s + w)^2, the inverse square of the distance between centers: by 3.06 from 3 w
+  to 6 w, against (7/4)^2 = 3.06. This is an observation, not a test.
+- The finer grid is `make_grid(section).refined()`, at eight gaps from 0.5 w to 6 w on both layers (a scratch run, not
+  kept).
+- Broken on purpose (scratch runs, not kept), the first test fails: resistors of 51 ohm, NEXT and FEXT swapped, the two
+  modes swapped, and the gaps on L1 2 % too large.
