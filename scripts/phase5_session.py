@@ -1,4 +1,4 @@
-"""One session of Phase 5 on a GPU: its stages, the most important ones first (D-036, D-041, D-048).
+"""One session of Phase 5 on a GPU: its stages, the most important ones first (D-036, D-041, D-049).
 
 Run it through scripts/phase5_session.sh SESSION [--group GROUP] [--output DIRECTORY]
            [--device cpu] [--quick]
@@ -11,7 +11,7 @@ which failed are left out. No stage starts later than 45 minutes after the first
 downloads the files in between. All calls with the same directory are one session with one clock.
 A stage runs only once in it, also after an interruption.
 
-The directory (phase5_output/colab_s1 by default) holds the files of bench_fdtd.py,
+The directory (phase5_output/colab_s3 by default) holds the files of bench_fdtd.py,
 profile_fdtd.py, phase5_identical.py and phase5_via.py, and
     status.json     state, exit status and time of each stage
     logs/NAME.txt   everything that a stage printed
@@ -155,48 +155,48 @@ def checks(c):
 T30B_FULL = [*UV_RUN, *PYTEST, "-m", "cuda and many_launches"]
 
 
-def stages_of_session_1(device, quick, output):
-    """The plain kernels with their profile, and the changes against them.
+def stages_of_session_3(device, quick, output):
+    """The final measurements, of the code with the changes that were kept (D-036, D-049).
 
-    It was planned for commit 7844b40, where no change needs a new kernel. The stages take all
-    changes that the scripts and the tests know, so from D-042 on also the material table. The
-    changes that lost in session 2 are no longer there (D-048).
+    T30 to T35 on this code, the curves of the plain and the final solver, the via from the model to
+    S, the final profiles and the CPU of Colab. Sessions 1 and 2 ran their own lists, at 7844b40 and
+    c9840e4 (D-041, D-047), which named changes that are gone now (D-048).
     """
     c = Commands(device, quick, output)
     one_curve = c.rehearse("--cases", "box-cpml-64", "--precisions", "float32", "--threads", "1")
     one_numpy_curve = one_curve[:4]
-    one_build = c.rehearse("--cases", "box-cpml-192", "--precisions", "float32")
-    one_via = c.rehearse("--precisions", "float32")
-    t32 = [*UV_RUN, "python", "analysis/phase5_via.py", device, str(output), "--vias", "via80"]
+    via = [*UV_RUN, "python", "analysis/phase5_via.py", device, str(output), *c.tiny()]
     on_colab = ("--cases", "box-cpml-64", "box-cpml-128", "via80")
 
     return [
         *checks(c),
+        # In session 2 the long tests took 75 s, before the speeds as there.
+        Stage("T30b-full", "checks", 6, T30B_FULL),
         # The two steady stages are T34, so they enclose all other speeds of the plain solver.
         Stage("steady-start", "speeds", 4, c.bench("steady")),
         Stage("triad", "speeds", 2, c.bench("triad")),
         Stage("curves", "speeds", 15, c.bench("curves", *one_curve)),
-        Stage("changes", "speeds", 15, c.bench("changes", *c.rehearse("--cases", "via80"))),
         Stage("steady-end", "speeds", 4, c.bench("steady")),
-        Stage("T32", "more", 8, [*t32, *c.tiny(), *one_via]),
-        Stage("fmad-1-on", "more", 3, c.bench("fmad", *one_build)),
-        Stage("fmad-2-off", "more", 3, c.bench("fmad", *one_build), unfused=True),
-        Stage("fmad-3-off", "more", 3, c.bench("fmad", *one_build), unfused=True),
-        Stage("fmad-4-on", "more", 3, c.bench("fmad", *one_build)),
+        # From the model to S with the defaults, which are the final kernels. Double first (D-036).
+        Stage("T32", "more", 8, [*via, "--vias", "via80", *c.rehearse("--precisions", "float32")]),
+        Stage("T32b", "more", 8, [*via, "--vias", "via20", "--precisions", "float64"]),
+        # A report, not a test. --quick runs the same small via whatever via is named, so a
+        # rehearsal of it would repeat that of T32.
+        Stage(
+            "via20-single",
+            "more",
+            9,
+            c.on_gpu(*via, "--vias", "via20", "--precisions", "float32"),
+        ),
         Stage("ncu-triad", "profile", 3, c.profile("triad")),
         Stage("ncu-limits", "profile", 8, c.profile("limits", case="via20")),
         Stage("ncu-bytes", "profile", 8, c.profile("bytes", case="box-cpml-192")),
-        Stage("ncu-reuse", "profile", 10, c.profile("reuse")),
-        Stage("ncu-changes", "profile", 8, c.profile("changes")),
-        # How long a T4 takes for these was not known, so they come after everything that only this
-        # session can tell.
-        Stage("T30b-full", "profile", 6, T30B_FULL),
         Stage("numpy", "cpu", 5, c.bench("curves", *one_numpy_curve, device="numpy")),
         Stage("cpu", "cpu", 10, c.bench("curves", *(one_curve or on_colab), device="cpu")),
     ]
 
 
-SESSIONS = {1: stages_of_session_1}
+SESSIONS = {3: stages_of_session_3}
 GROUPS = ("checks", "speeds", "more", "profile", "cpu")
 ALL_IS_WELL = ("passed", "needs a GPU")
 

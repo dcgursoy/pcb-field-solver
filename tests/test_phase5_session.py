@@ -5,19 +5,25 @@ Here small shell commands take their place, to see what becomes of stages that g
 """
 
 import ast
+import csv
 import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from pcbfield import fdtd_cases
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 NOTEBOOK = ROOT / "notebooks" / "colab_benchmark.ipynb"
+SESSION_1 = ROOT / "results" / "phase5" / "colab_s1"
+SESSION_2 = ROOT / "results" / "phase5" / "colab_s2"
 
 
 def load(name, monkeypatch):
@@ -123,7 +129,7 @@ def test_nothing_of_a_finished_stage_runs_on(phase5_session, tmp_path):
 )
 def test_verdict_of_t31(phase5_session, tmp_path, text, exit_status, state):
     """Exit status 1 alone would not tell a wrong number from a crash."""
-    (t31,) = [s for s in session_1(phase5_session, tmp_path) if s.name == "T31"]
+    (t31,) = [s for s in session_3(phase5_session, tmp_path) if s.name == "T31"]
     assert phase5_session.judge(t31, exit_status, text) == state
 
 
@@ -136,7 +142,7 @@ def test_verdict_of_t31(phase5_session, tmp_path, text, exit_status, state):
     ],
 )
 def test_sanitizer_has_to_find_the_mistake(phase5_session, tmp_path, text, exit_status, state):
-    stages = session_1(phase5_session, tmp_path)
+    stages = session_3(phase5_session, tmp_path)
     (mistake,) = [s for s in stages if s.name == "sanitizer-finds-mistake"]
     assert phase5_session.judge(mistake, exit_status, text) == state
 
@@ -213,30 +219,24 @@ def test_directory_of_another_session_is_refused(phase5_session, run_stages):
 
 def test_rehearsal_without_a_gpu_has_to_be_quick(phase5_session):
     with pytest.raises(SystemExit):
-        phase5_session.main(["1", "--device", "cpu"])
+        phase5_session.main(["3", "--device", "cpu"])
 
 
-# ---- session 1 -----------------------------------------------------------------------------------
+# ---- session 3 -----------------------------------------------------------------------------------
 
 
-def session_1(phase5_session, output, device="cuda", quick=False):
-    return phase5_session.stages_of_session_1(device, quick, output)
+def session_3(phase5_session, output, device="cuda", quick=False):
+    return phase5_session.stages_of_session_3(device, quick, output)
 
 
-UNFUSED = {
-    1: ["build-unfused", "smoke-unfused", "T31", "fmad-2-off", "fmad-3-off"],
-}
-
-
-@pytest.mark.parametrize("session", [1])
-def test_environments_of_the_two_builds(phase5_session, tmp_path, monkeypatch, session):
+def test_environments_of_the_two_builds(phase5_session, tmp_path, monkeypatch):
     """Two builds in one directory would replace each other."""
     monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", "/some/where")
     monkeypatch.setenv("PCBFIELD_FMAD", "OFF")  # left over in the shell
     monkeypatch.setenv("PCBFIELD_X86_64_V3", "ON")
     monkeypatch.delenv("PCBFIELD_REQUIRE_GPU", raising=False)
     unfused = []
-    for stage in phase5_session.SESSIONS[session]("cuda", False, tmp_path):
+    for stage in session_3(phase5_session, tmp_path):
         environment = phase5_session.environment_of(stage, "cuda")
         assert environment["PCBFIELD_CUDA"] == "ON"
         assert environment["PCBFIELD_REQUIRE_GPU"] == "1"
@@ -248,69 +248,83 @@ def test_environments_of_the_two_builds(phase5_session, tmp_path, monkeypatch, s
         else:
             assert "PCBFIELD_FMAD" not in environment
             assert environment["UV_PROJECT_ENVIRONMENT"] == "/some/where"
-    assert unfused == UNFUSED[session]
+    assert unfused == ["build-unfused", "smoke-unfused", "T31"]
     rehearsal = phase5_session.environment_of(stage, "cpu")
     assert "PCBFIELD_REQUIRE_GPU" not in rehearsal  # or the GPU tests would fail there
 
 
-def test_order_and_limits_of_session_1(phase5_session, tmp_path):
-    stages = session_1(phase5_session, tmp_path)
-    names = [stage.name for stage in stages]
-    assert len(set(names)) == len(names)
-    groups = list(dict.fromkeys(stage.group for stage in stages))
-    assert groups == list(phase5_session.GROUPS)
-    assert [s.group for s in stages] == sorted((s.group for s in stages), key=groups.index)
+ORDER_3 = {  # D-049
+    "checks": ["gpu", "build", "smoke", "tests", "sanitizer-finds-mistake", "sanitizer"]
+    + ["build-unfused", "smoke-unfused", "T31", "T30b-full"],
+    "speeds": ["steady-start", "triad", "curves", "steady-end"],
+    "more": ["T32", "T32b", "via20-single"],
+    "profile": ["ncu-triad", "ncu-limits", "ncu-bytes"],
+    "cpu": ["numpy", "cpu"],
+}
 
-    # Correctness first, then the speeds between the two stages of T34, ncu after all of them.
-    order = ["build", "tests", "T31", "steady-start", "curves", "changes", "steady-end", "T32"]
-    order += ["fmad-1-on", "fmad-2-off", "fmad-3-off", "fmad-4-on", "ncu-triad", "ncu-changes"]
-    order += ["T30b-full", "cpu"]  # the duration of T30b-full is not known
-    assert [name for name in names if name in order] == order
+
+def test_order_and_limits_of_session_3(phase5_session, tmp_path):
+    """Every kernel passes its tests before it is timed. T34 encloses the curves."""
+    stages = session_3(phase5_session, tmp_path)
+    assert [(stage.group, stage.name) for stage in stages] == [
+        (group, name) for group, names in ORDER_3.items() for name in names
+    ]
+    assert list(ORDER_3) == list(phase5_session.GROUPS)
     # What the notebook promises.
     assert phase5_session.LAST_START + max(stage.minutes for stage in stages) <= 60
 
 
-def test_selected_tests_of_session_1(phase5_session, tmp_path):
+def test_selected_tests_of_session_3(phase5_session, tmp_path):
     """The sanitizer slows every launch down, and the long tests have a limit of their own."""
-    commands = {s.name: s.command for s in session_1(phase5_session, tmp_path)}
+    commands = {s.name: s.command for s in session_3(phase5_session, tmp_path)}
     short = "cuda and not many_launches"
     assert commands["tests"][-2:] == commands["sanitizer"][-2:] == ["-m", short]
     assert "compute-sanitizer" in commands["sanitizer"]
     assert commands["T30b-full"][-2:] == ["-m", "cuda and many_launches"]
 
 
-def test_comparisons_of_session_1_are_the_full_ones_on_the_gpu(phase5_session, tmp_path):
+def test_comparisons_of_session_3_are_the_full_ones_on_the_gpu(phase5_session, tmp_path):
     """T31 and T32 also pass with the C++ solver, with few steps or on tiny grids.
 
-    Such a pass would say nothing about the kernels, and the rehearsal cannot notice it.
+    Such a pass would say nothing about the kernels, and the rehearsal cannot notice it. The vias
+    run with the defaults of the solver, which are the final kernels (D-048).
     """
-    commands = {s.name: s.command for s in session_1(phase5_session, tmp_path)}
+    commands = {s.name: s.command for s in session_3(phase5_session, tmp_path)}
     python = ["uv", "run", "--no-sync", "python"]
     where = ["cuda", str(tmp_path)]
     assert commands["T31"] == [*python, "analysis/phase5_identical.py", *where]
-    assert commands["T32"] == [*python, "analysis/phase5_via.py", *where, "--vias", "via80"]
+    via = [*python, "analysis/phase5_via.py", *where]
+    assert commands["T32"] == [*via, "--vias", "via80"]  # both precisions, double first
+    assert commands["T32b"] == [*via, "--vias", "via20", "--precisions", "float64"]
+    assert commands["via20-single"] == [*via, "--vias", "via20", "--precisions", "float32"]
     # Without this option compute-sanitizer ends with the status of the tests.
     for name in ("sanitizer-finds-mistake", "sanitizer"):
         sanitizer = ["uv", "run", "--no-sync", "compute-sanitizer", "--error-exitcode", "86"]
         assert commands[name][: len(sanitizer)] == sanitizer
 
 
-RAN = {  # (script, stage) of each benchmark and profile
-    1: [("bench_fdtd", stage) for stage in ("steady", "triad", "curves", "changes", "steady")]
-    + [("bench_fdtd", "fmad")] * 4
-    + [("profile_fdtd", stage) for stage in ("triad", "limits", "bytes", "reuse", "changes")],
-}
+def test_rehearsal_of_the_vias(phase5_session, tmp_path):
+    """--quick runs one small via in place of any, so via20 in single would repeat T32."""
+    commands = {s.name: s.command for s in session_3(phase5_session, tmp_path, "cpu", True)}
+    via = ["uv", "run", "--no-sync", "python", "analysis/phase5_via.py", "cpu", str(tmp_path)]
+    assert commands["T32"] == [*via, "--quick", "--vias", "via80", "--precisions", "float32"]
+    assert commands["T32b"] == [*via, "--quick", "--vias", "via20", "--precisions", "float64"]
+    assert commands["via20-single"] is None
 
 
-@pytest.mark.parametrize("session", [1])
+# (script, stage) of each benchmark and profile
+RAN = [("bench_fdtd", stage) for stage in ("steady", "triad", "curves", "steady")]
+RAN += [("profile_fdtd", stage) for stage in ("triad", "limits", "bytes")]
+
+
 @pytest.mark.parametrize(("device", "quick"), [("cuda", False), ("cuda", True), ("cpu", True)])
 def test_benchmarks_accept_their_arguments(
-    phase5_session, cuda_module, monkeypatch, tmp_path, device, quick, session
+    phase5_session, cuda_module, monkeypatch, tmp_path, device, quick
 ):
     """The rehearsal runs other arguments than the session, so a typo could hide in the latter."""
     scripts = {name: load(name, monkeypatch) for name in ("bench_fdtd", "profile_fdtd")}
     ran = []
-    for stage in phase5_session.SESSIONS[session](device, quick, tmp_path):
+    for stage in session_3(phase5_session, tmp_path, device, quick):
         path = Path(next((p for p in stage.command or [] if p.startswith("scripts/")), ""))
         if path.stem not in scripts:
             continue
@@ -328,13 +342,115 @@ def test_benchmarks_accept_their_arguments(
                 assert options.cases == scripts["bench_fdtd"].STAGE_CASES[options.stage]
             else:
                 assert options.cases == scripts["profile_fdtd"].STAGES[options.stage].cases
-        if options.stage == "changes":
-            assert list(options.changes) == list(scripts["bench_fdtd"].NAMES)
 
-    expected = [(script, stage, device) for script, stage in RAN[session]]
-    if session == 1:
-        expected += [("bench_fdtd", "curves", "numpy"), ("bench_fdtd", "curves", "cpu")]
+    expected = [(script, stage, device) for script, stage in RAN]
+    expected += [("bench_fdtd", "curves", "numpy"), ("bench_fdtd", "curves", "cpu")]
     assert ran == expected
+
+
+def collected(marks):
+    """How many tests have these marks."""
+    command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
+    text = subprocess.run([*command, "-m", marks], cwd=ROOT, capture_output=True, text=True).stdout
+    return int(re.search(r"^(\d+)/\d+ tests collected", text, re.MULTILINE)[1])
+
+
+def seconds_of(session):
+    """How long each stage of a session on Colab took."""
+    status = json.loads((session / "status.json").read_text())["stages"]
+    return {name: stage["seconds"] for name, stage in status.items()}
+
+
+def passed(session, stage):
+    """How many tests a stage of a session ran."""
+    text = (session / "logs" / f"{stage}.txt").read_text()
+    return int(re.search(r"(\d+) passed", text)[1])
+
+
+def rows(path):
+    with path.open(newline="") as file:
+        return list(csv.DictReader(file))
+
+
+def test_session_3_fits_in_its_time(phase5_session, cuda_module, monkeypatch, tmp_path):
+    """The limits of session 3 from the durations of sessions 1 and 2 (D-049).
+
+    A stage takes as long as in session 2, or as in session 1 if session 2 did not have it. A stage
+    of tests takes as long per test as in session 2, and T31 per variant. A curve takes twice as
+    long as in session 1, for the plain and the final solver. A profile takes as long as one of the
+    same stage in session 1. A via takes as long per point update as via80 in the same precision in
+    session 1, and as long besides per point; via20 in double for its published steps, in single for
+    as many as its cap allows.
+    """
+    bench, profile = (load(name, monkeypatch) for name in ("bench_fdtd", "profile_fdtd"))
+    seconds_1, seconds_2 = seconds_of(SESSION_1), seconds_of(SESSION_2)
+
+    short, long = collected("cuda and not many_launches"), collected("cuda and many_launches")
+    lists = (fdtd_cases.LAUNCH_OPTIONS, fdtd_cases.TABLE_OPTIONS)
+    variants = 8 * (1 + sum(len(options) for options in lists))  # 4 boundaries, 2 precisions
+    variants_2 = len(rows(SESSION_2 / "identical.csv"))
+    curves_1 = [r for r in rows(SESSION_1 / "throughput.csv") if r["stage"] == "curves"]
+    curves_1 = {(r["case"], r["precision"]) for r in curves_1}
+    curves = {(name, p) for name, case in bench.CASES.items() for p in case.precisions}
+    assert curves == curves_1  # so twice the time of session 1
+
+    def profiles(stage, session=None):
+        """How many profiles a stage makes now, or made in a session."""
+        if session:
+            return len(list((session / "ncu").glob(f"{stage}_*.json")))
+        found = profile.STAGES[stage]
+        return sum(
+            len(profile.variants(found, case, precision))
+            for case in found.cases
+            for precision in ("float32", "float64")
+        )
+
+    published = rows(ROOT / "results" / "phase4" / "via_converge_return_runs.csv")
+    published = [r for r in published if r["run"].startswith("via with return vias")]
+    via20_steps = sum(int(r["steps"]) for r in published)  # the two runs, in double
+    via20_points = bench.CASES["via20"].points
+    vias_1 = {r["precision"]: r for r in rows(SESSION_1 / "via.csv")}  # via80
+
+    def via20(precision, steps):
+        row = vias_1[precision]
+        updates = int(row["points"]) * (int(row["steps_l1"]) + int(row["steps_l6"]))
+        per_update = float(row["run_seconds"]) / updates
+        besides = float(row["model_to_s_seconds"]) - float(row["run_seconds"])
+        return per_update * via20_points * steps + besides * via20_points / int(row["points"])
+
+    planned = (
+        seconds_1
+        | seconds_2
+        | {
+            "tests": seconds_2["tests"] * short / passed(SESSION_2, "tests"),
+            "sanitizer": seconds_2["sanitizer"] * short / passed(SESSION_2, "sanitizer"),
+            "T30b-full": seconds_2["T30b-full"] * long / passed(SESSION_2, "T30b-full"),
+            "T31": seconds_2["T31"] * variants / variants_2,
+            "curves": 2 * seconds_1["curves"],
+            "T32b": via20("float64", via20_steps),
+            "via20-single": via20("float32", 2 * via20_steps),  # its cap (D-040)
+        }
+    )
+    for stage in ("limits", "bytes"):
+        per_profile = seconds_1[f"ncu-{stage}"] / profiles(stage, SESSION_1)
+        planned[f"ncu-{stage}"] = per_profile * profiles(stage)
+    stages = session_3(phase5_session, tmp_path)
+    for stage in stages:
+        assert 1.3 * planned[stage.name] <= 60 * stage.minutes, stage.name
+    minutes = {stage.name: planned[stage.name] / 60 for stage in stages}
+    new = {"tests": 7, "sanitizer": 111, "T31": 9, "T30b-full": 27, "curves": 556}
+    new |= {"T32b": 324, "via20-single": 381, "ncu-limits": 140, "ncu-bytes": 273}  # seconds
+    assert {name: round(planned[name]) for name in new} == new
+
+    assert (short, long, variants, variants_2) == (53, 16, 72, 200)
+    assert (profiles("limits"), profiles("bytes"), len(published), via20_steps) == (8, 12, 2, 64000)
+    assert round(sum(minutes.values()), 1) == 42.0
+    assert 35 <= sum(minutes.values()) <= 45  # the target of the plan (D-036)
+    # Even if curves took all its time, steady-end would start long before minute 45.
+    before = list(minutes)[: list(minutes).index("curves")]
+    assert sum(minutes[name] for name in before) + 15 < phase5_session.LAST_START
+    # As planned, the last stage starts before minute 45.
+    assert sum(minutes.values()) - minutes["cpu"] < phase5_session.LAST_START
 
 
 # ---- the notebook --------------------------------------------------------------------------------

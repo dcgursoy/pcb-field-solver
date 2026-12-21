@@ -422,11 +422,10 @@ in Google Colab, select a T4 GPU and run all cells. It runs the same script.
 The measurements of Phase 5 have a notebook of their own,
 [`notebooks/colab_benchmark.ipynb`](https://colab.research.google.com/github/dcgursoy/pcb-field-solver/blob/main/notebooks/colab_benchmark.ipynb).
 It runs `scripts/phase5_session.sh` one group of stages at a time, for the session and the commit set in its
-second cell. The same sessions on tiny grids, without a GPU, as CI runs them:
+second cell. Session 3 is the last of three. The same session on tiny grids, without a GPU, as CI runs it:
 
 ```
-bash scripts/phase5_session.sh 1 --device cpu --quick
-bash scripts/phase5_session.sh 2 --device cpu --quick
+bash scripts/phase5_session.sh 3 --device cpu --quick
 ```
 
 The speeds of the CPU solvers are measured on an idle laptop on AC power:

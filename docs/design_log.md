@@ -3701,8 +3701,8 @@ change that does not stay is removed, with its tests, and that the log names the
 memory (D-044), padded rows (D-045) and one kernel for h and E (D-046). With them go their options in
 `CudaOptions` and in Python, their kernels and update functions, the second copy of the fields and the padding in
 the storage, their entries in `fdtd_cases.py`, `bench_fdtd.py`, `profile_fdtd.py`, `profile_target.py` and
-`phase5_identical.py`, and their tests. The last commit that has them is the parent of the commit that adds this
-entry. Session 2 ran all of them at c9840e4, and D-042 to D-046 describe them.
+`phase5_identical.py`, and their tests. The last commit that has them is ce81def, the commit before their removal.
+c9840e4, the commit of session 2, has all of them, and D-042 to D-046 describe them.
 
 - **The plain kernels lose the argument `first`,** the first plane of a slab. D-036 added it before session 1 so
   that plain would be the same code in all sessions. Now the plain kernels of session 3 differ from those of
@@ -3749,3 +3749,72 @@ of the CUDA solver, and `CompiledFdtd(model, "cuda")` gets both. The choices tha
   launches against plain (T30b), the table alone and with joined probes against NumPy, and the default solver
   once more for what it launched. Without a GPU, a test checks the defaults of `CudaOptions` and of the C++
   solver, and the error above.
+
+### D-049: the list of session 3, and its time limits (2026-12-20)
+
+`scripts/phase5_session.sh 3` runs the last session of D-036 on Colab: the code of D-048, with the changes that
+were kept as the defaults of the CUDA solver. Only this session feeds the main table of the README. The list of
+session 1 is removed with it: it named stages and changes that are gone, and sessions 1 and 2 ran their own lists
+at 7844b40 and c9840e4. These choices were made before session 3.
+
+| Group | Stages, in this order |
+|---|---|
+| `checks` | both builds, the GPU tests, the sanitizer, T31, the long T30b |
+| `speeds` | T34 at the start, triad, curves of plain and final, T34 at the end |
+| `more` | T32 on `via80` in double and single, T32b on `via20` in double, `via20` in single |
+| `profile` | triad, limits and bytes of the plain and the final kernels |
+| `cpu` | NumPy and the C++ solver on Colab's CPU |
+
+- **The curves time two solvers of the GPU per case:** plain (`fdtd_compiled.PLAIN`) and final, the solver with its
+  defaults, which `bench_fdtd.py` calls `final`. Both are made from the same problem and start from the same noise.
+  After 200 steps the final one is compared with plain (T33), with the limit of another kernel, since it has the
+  kernel of the table. If it fails, it is not timed. Then plain is timed, which also chooses the number of steps,
+  and the final one with the same number. On `box-cpml-256` both are held to T35. The CPU curves stay plain: the
+  C++ solver is the baseline on the CPU (D-048), and the run on the idle laptop measures it the same way.
+- **No copy of all fields on the host.** Both solvers stay on the GPU until both are timed, and T33 reads one field
+  of each at a time. Otherwise `box-cpml-320` in double would need about 1.6 GB more on the host than the 220 B per
+  point that `bench_fdtd.py` checks before a case (32.8 million points, six fields of 8 B, counted). Model, noise
+  and problem in double, with the table, peaked at 152 B per point on boxes of 128 and 160 points per edge (trial
+  on the laptop, not kept in the repo).
+- **The stage `fmad` stays plain.** It compares two builds on the plain kernels, as in session 1, and is not part of
+  session 3.
+- **The vias run with the defaults,** from the model to S, as a user would run them (`phase5_via.py`). T32 takes
+  `via80` in double and then in single, as in session 1. T32b takes `via20` in double, with the limit 1e-8 and the
+  published 32000 steps per run. `via20` in single is the report of D-036, a stage of its own, so that a run that
+  goes on to its cap cannot leave T32b unfinished. A rehearsal leaves it out: with `--quick` the script runs one
+  small via whatever via is named, so it would repeat the rehearsal of T32.
+- **The profiles** of `limits` and `bytes` now profile the final kernels next to the plain ones; their names in
+  `ncu/` end in `_final`. `changes` and `reuse` are not in session 3.
+- **T30b and the sanitizer** run the GPU tests of D-048: 53 short ones and 16 with 1000 steps (counted by the test
+  below). T31 has 72 variants in all, plain and the eight variants of `fdtd_cases.py` on four sets of boundaries in
+  two precisions.
+
+**Time limits,** from the durations of sessions 1 and 2 (`results/phase5/colab_s1/`, `colab_s2/`).
+`test_session_3_fits_in_its_time` computes them:
+
+- A stage takes as long as in session 2, or as in session 1 if session 2 did not have it. Stages of tests take as
+  long per test as in session 2: the short tests 7 s, the sanitizer 111 s, the long tests 27 s, and T31 9 s for its
+  72 variants.
+- The curves take twice as long as in session 1, 556 s, for two solvers in place of one. That is more than they
+  should need, since the final solver takes no steps to find the length of a run and is faster. Their limit stays
+  15 minutes.
+- A via takes as long per point update as `via80` in the same precision in session 1, and as long besides per
+  point. `via80` is the smaller grid, so these are upper estimates. T32b, `via20` in double for the 64000 published
+  steps: 324 s. `via20` in single up to its cap of twice the published steps: 381 s. Their limits are 8 and 9
+  minutes. T32 keeps its 8 minutes.
+- A profile takes as long as one of the same stage in session 1: `ncu-limits` 140 s for 8 profiles, `ncu-bytes`
+  273 s for 12. Their limits stay 8 minutes.
+- In all the session takes 42.0 minutes at these rates, within the 35 to 45 of D-036, and the last stage starts
+  before minute 45. The test asks every stage to fit 1.3 times into its limit. Even if the curves took all their
+  15 minutes, T34 at the end would start long before minute 45. These are plans from the rates of earlier sessions,
+  not measurements.
+
+The plan allowed to cut `via20` in single to 2000 steps if both precisions did not fit. They fit, so it runs as in
+Phase 4.
+
+**The notebook** stays pinned to the commit of session 2 until the commit of this list is on `main` (D-041). Then
+it gets `SESSION = 3` and the full hash of that commit. Its test reads the directory of the session from the
+notebook without asking the list, so it holds for a notebook that names an older session.
+
+**The rehearsal** `phase5_session.sh 3 --device cpu --quick` runs on the laptop and in CI, in place of those of
+sessions 1 and 2.

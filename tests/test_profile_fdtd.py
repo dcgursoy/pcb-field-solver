@@ -223,10 +223,21 @@ SINGLE, DOUBLE = "float32", "float64"
 JOIN = {"join_probes": True}
 BLOCKS = [{"block_z": z, "block_y": y} for z, y in ((64, 4), (128, 1), (1, 128))]
 TABLE = {"material_table": True}
-# The profiles of D-036 and D-039: case, precision, options.
+FINAL = {"join_probes": True, "material_table": True}  # D-048
+# The profiles of D-036, D-039 and D-049: case, precision, options.
 PROFILES = {
-    "limits": [(c, p, {}) for c in ("box-cpml-256", "via20") for p in (SINGLE, DOUBLE)],
-    "bytes": [(f"box-cpml-{n}", p, {}) for n in (192, 256, 320) for p in (SINGLE, DOUBLE)],
+    "limits": [
+        (c, p, options)
+        for c in ("box-cpml-256", "via20")
+        for p in (SINGLE, DOUBLE)
+        for options in ({}, FINAL)
+    ],
+    "bytes": [
+        (f"box-cpml-{n}", p, options)
+        for n in (192, 256, 320)
+        for p in (SINGLE, DOUBLE)
+        for options in ({}, FINAL)
+    ],
     "changes": [("via20", SINGLE, options) for options in ({}, JOIN, *BLOCKS, TABLE)]
     + [("via20", DOUBLE, options) for options in ({}, JOIN, TABLE)],
     "reuse": [("box-cpml-192", p, {}) for p in (SINGLE, DOUBLE)],
@@ -380,7 +391,7 @@ def test_profile_of_something_else_is_refused(
     command = ["bytes", "--output", str(tmp_path), "--cases", "box-cpml-192"]
     assert scripts.profile_fdtd.main([*command, "--precisions", SINGLE]) == 1
     assert message in capsys.readouterr().out
-    assert [row["result"] for row in read(tmp_path / "correctness.csv")] == ["FAIL"]
+    assert [row["result"] for row in read(tmp_path / "correctness.csv")] == ["FAIL"] * 2
     assert not (tmp_path / "profile.csv").exists()
 
 
@@ -412,7 +423,7 @@ def test_case_that_does_not_fit_is_a_failure(scripts, stand_in, tmp_path, monkey
     )
     command = ["bytes", "--output", str(tmp_path), "--precisions", SINGLE]
     assert scripts.profile_fdtd.main(command) == 1
-    assert [p["case"] for p in stand_in.programs] == ["box-cpml-192", "box-cpml-320"]
+    assert [p["case"] for p in stand_in.programs] == ["box-cpml-192"] * 2 + ["box-cpml-320"] * 2
 
 
 @pytest.mark.parametrize(

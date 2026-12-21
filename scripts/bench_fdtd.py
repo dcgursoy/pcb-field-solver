@@ -1,4 +1,4 @@
-"""Speed and memory of the NumPy, C++ and CUDA solvers (design log, D-036 to D-038, D-041, D-048).
+"""Speed and memory of the NumPy, C++ and CUDA solvers (D-036 to D-038, D-041, D-048, D-049).
 
 Usage: uv run --no-sync python scripts/bench_fdtd.py STAGE --device DEVICE --output DIRECTORY
            [--session NAME] [--cases NAME ...] [--precisions float32 float64] [--threads N ...]
@@ -8,7 +8,8 @@ STAGE is one of
     triad    a[i] = b[i] + s * c[i], for the bandwidth that a simple kernel reaches
     steady   T34: does the time grow with the number of steps, and is the plain solver as fast as in
              the first steady stage that wrote to this directory?
-    curves   speed and memory of the plain solver on each case
+    curves   speed and memory of the plain solver on each case. On the GPU also of the final one,
+             with the changes that were kept (D-048), after T33 against plain
     changes  each change of the CUDA solver against the plain one, in pairs. --changes chooses
              changes by their names in CHANGES, all of them by default
     fmad     curves on the two cases that compare the builds with and without fused multiply-adds.
@@ -288,7 +289,13 @@ CURVE_CASES = {
 }
 
 
+# The changes that Phase 5 kept, which are the defaults of the CUDA solver (D-048).
+FINAL = {"join_probes": True, "material_table": True}
+
+
 def label(options):
+    if options == FINAL:
+        return "final"
     return " ".join(f"{name}={value}" for name, value in options.items()) or "plain"
 
 
@@ -485,7 +492,8 @@ class Bench:
             counted = solver.device_bytes()
             del counted["records"]  # they depend on the length of the run
             counted["counted"] = sum(counted.values())
-            if where["case"] == "box-cpml-256" and self.device == "cuda" and variant == "plain":
+            on_the_gpu = self.device == "cuda" and variant in ("plain", "final")
+            if where["case"] == "box-cpml-256" and on_the_gpu:
                 difference = measured - counted["counted"]
                 passed = abs(difference) <= T35_LIMIT * counted["counted"]
                 relative = difference / counted["counted"]
@@ -545,8 +553,9 @@ def variant_columns(solver):
 
 def print_speed(where, steps, seconds):
     speeds = [where["points"] * steps / s / 1e6 for s in seconds]
+    variant = f" {where['variant']}" if "variant" in where else ""
     print(
-        f"{where['case']} {where['precision']}: median {median(speeds):.4g} Mpt/s, "
+        f"{where['case']} {where['precision']}{variant}: median {median(speeds):.4g} Mpt/s, "
         f"{min(speeds):.4g} to {max(speeds):.4g}, {steps} steps",
         flush=True,
     )
@@ -555,33 +564,51 @@ def print_speed(where, steps, seconds):
 # ---- stages --------------------------------------------------------------------------------------
 
 
-def curves(bench):
-    """Speed and memory of the plain solver."""
+def curves(bench, final=True):
+    """Speed and memory of the plain solver, and on the GPU also of the final one, if final."""
+    with_final = final and bench.device == "cuda"
     for case, precisions in bench.cases():
         memory_before = kilobytes("/proc/self/status", "VmRSS")
         model, names = bench.build(case)
         noise = Noise(model)
         for precision in precisions:
-            curve(bench, model, noise, names | {"precision": precision}, memory_before)
+            where = names | {"precision": precision}
+            curve(bench, model, noise, where, memory_before, with_final)
         del model, noise  # or they would still take memory while the next model is built
 
 
-def curve(bench, model, noise, where, memory_before):
+def curve(bench, model, noise, where, memory_before, with_final):
+    """The plain solver, and if with_final after it the final one (D-049).
+
+    The final solver is compared with plain after the same first steps (T33). Both stay on the GPU
+    until both are timed, and are compared one field at a time, so that the host never holds all
+    fields of one of them. The number of steps of a timed run comes from plain.
+    """
     problem = None if bench.device == "numpy" else CompiledProblem(model, where["precision"])
-    solver = bench.make_solver(model, problem, where, {})
+    plain = bench.make_solver(model, problem, where, {})
     if bench.options.child:
         # The peak of this process, which makes nothing else (run_processes). One step touches all
         # arrays. getrusage would not do: it starts with the peak of the parent.
-        solver.run(1)
+        plain.run(1)
         measured = kilobytes("/proc/self/status", "VmHWM") - memory_before
-        bench.write_memory(where, "plain", solver, measured, "model and solver")
-    noise.put_into(solver)
-    solver.run(bench.protocol.warmup_steps)
-    steps = bench.steps_for_a_run(solver)
-    rounds = range(1, bench.protocol.rounds + 1)
-    runs = [TimedRun(solver, "plain", steps, n) for n in rounds]
-    seconds = bench.time("throughput.csv", where, runs)
-    print_speed(where, steps, seconds)
+        bench.write_memory(where, "plain", plain, measured, "model and solver")
+    noise.put_into(plain)
+    timed = [("plain", plain)]
+    if with_final:
+        plain.run(bench.protocol.check_steps)
+        final = bench.make_solver(model, problem, where, FINAL)
+        noise.put_into(final)
+        final.run(bench.protocol.check_steps)
+        if passes_t33(bench, where, "final", final, partial(result_of, plain), FINAL):
+            timed.append(("final", final))  # or it is not timed
+    steps = None
+    for name, solver in timed:
+        solver.run(bench.protocol.warmup_steps)
+        steps = steps or bench.steps_for_a_run(solver)  # plain comes first
+        rounds = range(1, bench.protocol.rounds + 1)
+        runs = [TimedRun(solver, name, steps, n) for n in rounds]
+        seconds = bench.time("throughput.csv", where, runs)
+        print_speed(where | {"variant": name}, steps, seconds)
 
 
 def read_rows(path):
@@ -823,11 +850,7 @@ def compare_with_plain(bench, model, problem, noise, where, list_of_options):
         variant = bench.make_solver(model, problem, where, options)
         noise.put_into(variant)
         variant.run(bench.protocol.check_steps)
-        difference, identical = compare(variant, expected)
-        fused = bench.columns["fused_multiply_adds"]
-        limit = t33_limit(options, where["precision"], fused)
-        passed = identical if limit == "identical" else difference <= limit
-        if bench.check("T33", where, name, difference, limit, passed):  # or it is not timed
+        if passes_t33(bench, where, name, variant, expected.__getitem__, options):  # or not timed
             variant.run(bench.protocol.warmup_steps)
             ratios = time_pair(bench, where, plain, plain_name, variant, name, steps)
             band = band or ratios
@@ -838,22 +861,43 @@ def compare_with_plain(bench, model, problem, noise, where, list_of_options):
         del variant  # gives its memory back before the next one is made
 
 
+def names_of_results(solver):
+    """The fields, and the records of the probes as "probe NAME"."""
+    return [*FIELDS, *(f"probe {name}" for name in solver.probes)]
+
+
+def result_of(solver, name):
+    """A copy of one of the names_of_results."""
+    if name.startswith("probe "):
+        return solver.probe(name.removeprefix("probe "))
+    return solver.field(name)
+
+
 def results_of(solver):
     """Copies of all fields and probe records."""
-    fields = {name: solver.field(name) for name in FIELDS}
-    return fields | {f"probe {name}": solver.probe(name) for name in solver.probes}
+    return {name: result_of(solver, name) for name in names_of_results(solver)}
 
 
 def compare(solver, expected):
-    """The largest difference relative to the largest field value, and if all numbers are equal."""
-    scale = max(np.abs(expected[name]).max() for name in FIELDS)
+    """The largest difference relative to the largest field value, and if all numbers are equal.
+
+    expected(name) gives what the solver should have, by the names of names_of_results.
+    """
+    scale = max(np.abs(expected(name)).max() for name in FIELDS)
     largest, identical = 0.0, True
-    for name, values in expected.items():  # one at a time, to save memory
-        is_probe = name.startswith("probe ")
-        found = solver.probe(name.removeprefix("probe ")) if is_probe else solver.field(name)
+    for name in names_of_results(solver):  # one at a time, to save memory
+        found, values = result_of(solver, name), expected(name)
         largest = np.maximum(largest, np.abs(found - values).max() / scale)  # keeps a NaN
         identical &= np.array_equal(found, values)
     return float(largest), identical
+
+
+def passes_t33(bench, where, name, solver, expected, options):
+    """T33: whether a solver after the first steps is as close to plain as its options allow."""
+    difference, identical = compare(solver, expected)
+    limit = t33_limit(options, where["precision"], bench.columns["fused_multiply_adds"])
+    passed = identical if limit == "identical" else difference <= limit
+    return bench.check("T33", where, name, difference, limit, passed)
 
 
 def time_pair(bench, where, plain, plain_name, variant, name, steps):
@@ -883,8 +927,11 @@ def write_verdict(bench, where, name, plain_name, ratios, band):
 
 
 def fmad(bench):
-    """Curves of this build, and the comparison if it is the last of the four processes."""
-    curves(bench)
+    """Curves of this build, and the comparison if it is the last of the four processes.
+
+    The builds are compared on the plain kernels, as in session 1 (V-015).
+    """
+    curves(bench, final=False)
     if bench.device == "cpu":
         print("REHEARSAL: the C++ solver is the same in both builds. Nothing is compared.")
         return

@@ -337,38 +337,85 @@ def test_rehearsal_of_the_changes_says_that_plain_ran(bench_fdtd, tmp_path, caps
 
 
 def test_all_curves_of_the_gpu(bench_fdtd, stand_in, tmp_path, capsys):
-    """Which cases run, and that the memory is read right before and after a solver is made."""
+    """Which cases run, plain and final, and that the memory is read right around making one."""
     assert bench_fdtd.main(["curves", "--device", "cuda", "--output", str(tmp_path)]) == 0
+    assert set(bench_fdtd.CASES) == {*BOXES, *VIAS}
     expected = [
         (name, precision)
-        for name in [*BOXES, *VIAS]
+        for name in bench_fdtd.CASES
         for precision in ("float32", "float64")
         if precision == "float32" or not name.startswith("rows")
     ]
     rows = read(tmp_path / "throughput.csv")
-    assert len(rows) == 5 * len(expected)
+    assert len(rows) == 2 * 5 * len(expected)
     # The tiny grids have 64 points.
-    assert capsys.readouterr().out.count("median 0.064 Mpt/s") == len(expected)
-    assert {(row["case"], row["precision"]) for row in rows} == set(expected)
+    assert capsys.readouterr().out.count("median 0.064 Mpt/s") == 2 * len(expected)
+    assert [(row["case"], row["precision"], row["variant"]) for row in rows[::5]] == [
+        (*where, variant) for where in expected for variant in ("plain", "final")
+    ]
     assert [event[1] for event in stand_in.events if event[0] == "build"] == list(bench_fdtd.CASES)
-    for solver in stand_in.solvers:
-        assert solver.options == PLAIN and len(solver.start) == 3
-        assert solver.runs[0] == 50 and solver.runs[-9::2] == [1000] * 5  # 1 s at 1 ms per step
-        made = stand_in.events.index(("make", solver))
-        kinds = [event[0] for event in stand_in.events[made - 1 : made + 3]]
-        assert kinds == ["free", "make", "free", "run"]
+    solvers = stand_in.solvers
+    assert len(solvers) == 2 * len(expected)
+    for plain, final in zip(solvers[::2], solvers[1::2], strict=True):
+        assert plain.options == PLAIN
+        assert final.options == {"join_probes": True, "material_table": True}  # D-048
+        assert (final.model, final.dtype) == (plain.model, plain.dtype)
+        for solver in (plain, final):
+            assert len(solver.start) == 3
+            # T33 after 200 steps, then the warm-up, then 1 s at 1 ms per step
+            assert solver.runs[:2] == [200, 50] and solver.runs[-9::2] == [1000] * 5
+            made = stand_in.events.index(("make", solver))
+            kinds = [event[0] for event in stand_in.events[made - 1 : made + 3]]
+            assert kinds == ["free", "make", "free", "run"]
+        # Both have their first steps behind them before either is timed, plain first.
+        runs = [event[1:] for event in stand_in.events if event[0] == "run"]
+        mine = [(solver, steps) for solver, steps in runs if solver in (plain, final)]
+        assert mine[:3] == [(plain, 200), (final, 200), (plain, 50)]
+        assert mine[-11] == (final, 50)
     for n, row in enumerate(rows):
-        assert (row["variant"], row["steps"], row["round"]) == ("plain", "1000", str(n % 5 + 1))
+        assert (row["steps"], row["round"]) == ("1000", str(n % 5 + 1))
         assert float(row["seconds"]) == pytest.approx(1)
+        assert int(row["materials"]) == (5 if row["variant"] == "final" else 0)
 
     memory = read(tmp_path / "memory.csv")
-    assert {(row["case"], row["precision"]) for row in memory} == set(expected)
+    assert [(row["case"], row["precision"], row["variant"]) for row in memory] == [
+        (*where, variant) for where in expected for variant in ("plain", "final")
+    ]
     for row in memory:
         assert (row["counted"], row["measured"], row["measured_of"]) == ("1000", "1000", "solver")
     tests = read(tmp_path / "correctness.csv")
-    assert [(row["test"], row["case"], row["precision"], row["result"]) for row in tests] == [
-        ("T35", "box-cpml-256", precision, "pass") for precision in ("float32", "float64")
+    t35 = [
+        (r["case"], r["precision"], r["variant"], r["result"]) for r in tests if r["test"] == "T35"
     ]
+    assert t35 == [
+        ("box-cpml-256", precision, variant, "pass")
+        for precision in ("float32", "float64")
+        for variant in ("plain", "final")
+    ]
+    t33 = [
+        (r["case"], r["precision"], r["variant"], r["result"]) for r in tests if r["test"] == "T33"
+    ]
+    assert t33 == [(*where, "final", "pass") for where in expected]
+
+
+@pytest.mark.parametrize(
+    ("fused", "error", "passes"),
+    [(True, 1.9e-5, True), (True, 2.1e-5, False), (False, 0, False)],
+)
+def test_final_solver_that_fails_t33_is_not_timed(
+    bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch, fused, error, passes
+):
+    """It has the kernel of the table, so it may round differently if operations are fused."""
+    monkeypatch.setattr(cuda_module, "fused_multiply_adds", fused)
+    stand_in.wrong, stand_in.error = {"join_probes=True material_table=True": "a"}, error
+    command = ["curves", "--device", "cuda", "--cases", "via80", "--precisions", "float32"]
+    assert bench_fdtd.main([*command, "--output", str(tmp_path)]) == (0 if passes else 1)
+    (row,) = [row for row in read(tmp_path / "correctness.csv") if row["test"] == "T33"]
+    limit = "2e-05" if fused else "identical"
+    result = "pass" if passes else "FAIL"
+    assert (row["variant"], row["limit"], row["result"]) == ("final", limit, result)
+    timed = [row["variant"] for row in read(tmp_path / "throughput.csv")]
+    assert timed == ["plain"] * 5 + (["final"] * 5 if passes else [])
 
 
 @pytest.mark.parametrize(("extra", "status"), [(20, 0), (21, 1), (-21, 1)])
@@ -377,7 +424,9 @@ def test_t35(bench_fdtd, stand_in, tmp_path, extra, status):
     stand_in.extra_bytes = extra
     command = ["curves", "--device", "cuda", "--cases", "box-cpml-256", "--output", str(tmp_path)]
     assert bench_fdtd.main(command) == status
-    assert {row["value"] for row in read(tmp_path / "correctness.csv")} == {str(extra / 1000)}
+    rows = [row for row in read(tmp_path / "correctness.csv") if row["test"] == "T35"]
+    assert {row["value"] for row in rows} == {str(extra / 1000)}
+    assert [row["variant"] for row in rows] == ["plain", "final"] * 2
 
 
 def test_fmad_stage_runs_its_two_cases(bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch):

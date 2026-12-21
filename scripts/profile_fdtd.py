@@ -6,8 +6,10 @@ Usage: uv run --no-sync python scripts/profile_fdtd.py STAGE --output DIRECTORY 
 
 STAGE is one of
     triad    do the counters of bytes agree with a kernel whose bytes are known?
-    limits   the plain kernels: how busy the parts of the GPU are and what the threads wait for
-    bytes    the plain kernels on three sizes: bytes read and written, and cache hit rates
+    limits   the plain and the final kernels (D-049): how busy the parts of the GPU are and what
+             the threads wait for
+    bytes    the plain and the final kernels on three sizes: bytes read and written, and cache hit
+             rates
     changes  bytes of each change of the CUDA solver. --changes chooses them by their names in
              CHANGES of bench_fdtd.py, all by default
     reuse    bytes of the plain kernels, with the caches kept from kernel to kernel
@@ -42,6 +44,7 @@ from pathlib import Path
 from bench_fdtd import (
     CHANGES,
     DOUBLE,
+    FINAL,
     NAMES,
     SINGLE,
     TRIAD_BYTES,
@@ -85,15 +88,21 @@ class Stage:
     cases: tuple
     metrics: tuple
     sections: tuple = ()
+    final: bool = False  # also the final kernels, next to the plain ones
     changes: bool = False  # also each change of bench_fdtd.py, next to the plain kernels
     keep_caches: bool = False  # from one kernel to the next
 
 
 STAGES = {
     "triad": Stage("triad_kernel", ("triad",), (READ, WRITTEN)),
-    "limits": Stage(UPDATES, ("box-cpml-256", "via20"), (DOUBLE_UNITS,), tuple(SECTIONS)),
+    "limits": Stage(
+        UPDATES, ("box-cpml-256", "via20"), (DOUBLE_UNITS,), tuple(SECTIONS), final=True
+    ),
     "bytes": Stage(
-        UPDATES, ("box-cpml-192", "box-cpml-256", "box-cpml-320"), (READ, WRITTEN, *HIT_RATES)
+        UPDATES,
+        ("box-cpml-192", "box-cpml-256", "box-cpml-320"),
+        (READ, WRITTEN, *HIT_RATES),
+        final=True,
     ),
     "changes": Stage(UPDATES_AND_PROBES, ("via20",), (READ, WRITTEN), changes=True),
     "reuse": Stage(UPDATES, ("box-cpml-192",), (READ, WRITTEN), keep_caches=True),
@@ -101,8 +110,8 @@ STAGES = {
 
 
 def variants(stage, case, precision, names=NAMES):
-    """The options of each profile: the plain kernels first, then each change on its cases."""
-    options = [{}]
+    """The options of each profile: the plain kernels first, then the final ones or each change."""
+    options = [{}, FINAL] if stage.final else [{}]
     for change in CHANGES if stage.changes else ():
         if change.name in names and case in change.cases and precision in change.precisions:
             options.append(change.options)
