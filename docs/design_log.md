@@ -3423,8 +3423,8 @@ session and applies the rule of D-036. The cases of the rule are `via80`, `via20
    also stays with no gain if it loses no more than 3 %. A change with a missing pair does not stay. If a change is
    dropped here, the gains of the others were measured next to it; session 3 measures the final code anyway.
    Without shared memory, the solver goes back to the default blocks of 32 x 4, because that is what the code would
-   run without it (V-015 found no other block shape better by more than 3 %). So its gain together includes the
-   change of block shape, unlike its ratio alone against 32 x 8 (D-044).
+   run without it (V-015 found no other block shape better by more than 3.2 %; corrected 2026-12-21, it
+   said 3 %). So its gain together includes the change of block shape, unlike its ratio alone against 32 x 8 (D-044).
 5. *T33.* Each solver is compared with the one of its pair after 200 steps, and held to the limit of both together:
    that of another kernel if either has the table, shared memory or one kernel, that of mixed precision if either has
    it. For the stage `changes` nothing changes, since the plain solvers there have no such option. If all changes
@@ -3719,9 +3719,11 @@ c9840e4, the commit of session 2, has all of them, and D-042 to D-046 describe t
   sessions 1 and 2 by this argument. No ratio is formed across sessions (D-036), and session 3 measures plain again
   next to the final kernels. A step now has one launch of the two kernels, so `launches()` becomes `launch()`, which
   is `None` for the C++ solver, and the columns `update_launches` and `planes` of the timed rows are gone.
-- **The block stays an option.** V-015 found no block better than 32 x 4 by more than 3 %, so the default stays
-  32 x 4. A block only chooses how the kernels are launched and has no code of its own. It keeps what V-015 showed
-  measurable: a block of 1 x 128 took 3.73 to 4.64 times as long.
+- **The block stays an option.** The best other block of V-015, 128 x 1, was 3.2 % faster than 32 x 4 on `via20` and
+  0.6 % slower on `box-cpml` 256³, both in single. D-036 asks at least 10 %, so the default stays 32 x 4. (Corrected
+  2026-12-21: this said that no block was better by more than 3 %.) A block only chooses how the kernels are
+  launched and has no code of its own. It keeps what V-015 showed measurable: a block of 1 x 128 took 3.73 to 4.64
+  times as long.
 - **The stage `combination` of `bench_fdtd.py` and the list of session 2 are removed.** They chose among changes
   that are gone, and their choice is made. The rows of session 2 stay in `results/phase5/colab_s2/` as they were
   written. The list of session 1 still runs on the code that is left, and stays until the list of session 3 takes
