@@ -3901,7 +3901,8 @@ committed before the results of session 3. The choices that D-036 left open:
 
 Run on the files of session 1, the summary repeats the numbers of V-015: a triad of 257.4 GB/s, 2062 Mpt/s and 0.83 of
 the limit on `box-cpml` 256³ in single, and the speeds of the Colab CPU. The tests use made-up rows: medians and
-ranges, the runs marked "again", the second attempt, the triad, the bytes and bounds of D-042 to D-046, the noise bands,
-which rows go into the figure, and missing folders. One test reads the committed files of session 1.
+ranges, the runs marked "again", the second attempt, the triad, the bytes and bounds of D-042 to D-046, the bytes of a
+variant whose label is not a list of options, the noise bands, which rows go into the figure, the table of memory, the
+table of GPU against CPU, and missing folders. One test reads the committed files of session 1.
 
 **Open:** the files of session 3 and of the laptop.
