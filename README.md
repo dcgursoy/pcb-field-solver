@@ -148,8 +148,8 @@ The details are in the [design log](docs/design_log.md), D-029 to D-035.
 One row per group of tests. "Worst result" is the one closest to its limit, with the limit in brackets. The area links to
 the detailed table. From T1 on, the limits were fixed before the runs. A few tests missed them at first and passed after
 a fix or with a larger model; the limits stayed, and the sections below say which tests these are. "Report" means that
-there is no limit, so nothing to pass. The rows of the CUDA solver are from its last session on a GPU; the tests passed in
-the two earlier ones too.
+there is no limit, so nothing to pass. The rows of the CUDA solver are from its last session on a GPU, except T30c, which
+ran only in the two earlier ones. Every test that ran in the earlier sessions passed there too; T32b was new in the last.
 
 | Area | Tests | What is tested | Reference | Worst result (limit) | Result |
 |---|---|---|---|---|---|
@@ -297,8 +297,8 @@ eps_r 10.2; PR, the board's 100 ohm pair on L3. Band 1 to 20 GHz.
 | T14 | SL; MS | same | eps_eff | 0.5 % | 3.80e-4; 9.51e-4 |
 | T14 | MS with a wider piece of trace | same | S; angle of S21 | 0.02; 2 degrees | 5.33e-3; 0.314 degrees |
 
-T6, T10 and T11 first missed their limits. T6 needed a longer record (B-015); for T10 and T11 the user
-chose larger boxes and longer source gaps. The limits did not change ([design log](docs/design_log.md),
+T6, T10 and T11 first missed their limits. T6 needed a longer record (B-015), T10 and T11 larger boxes and
+longer source gaps. The limits did not change ([design log](docs/design_log.md),
 B-015, B-016, B-017, D-025). openEMS solves the same
 discrete equations on the same mesh, so it confirms the implementation, not the convergence of the grid,
 which T9 measures.
