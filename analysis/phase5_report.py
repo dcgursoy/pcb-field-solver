@@ -66,6 +66,9 @@ CHANGES = (
 BLOCK_OPTIONS = ("block_z", "block_y")  # the block that a change ran on, no change by itself
 # The options that a label of bench_fdtd.py can have. A label with any other word is not read.
 KNOWN_OPTIONS = (*CHANGES, *BLOCK_OPTIONS, "slab", "PCBFIELD_FMAD")
+# The figure of changes shows the slabs of session 1 too: they hurt, and what did not help is a
+# result as well.
+FIGURE_CHANGES = (*CHANGES, "slab")
 CASE_COLORS = {"via80": BLUE, "via20": ORANGE, "box-cpml-256": AQUA}
 SOLVER_NAMES = {"cpu": "C++", "numpy": "NumPy"}
 
@@ -280,26 +283,28 @@ def gains(folder):
 
 
 def added_changes(gain):
-    """The changes of CHANGES that a row adds to what it was compared with, None if it adds
-    anything else or takes something away."""
+    """The changes of FIGURE_CHANGES that a row adds to what it was compared with, None if it adds
+    anything else or takes something away. A slab is named with its number, such as "slab=4"."""
     mine, theirs = options_of(gain["change"]), options_of(gain["against"])
     if any(mine.get(name) != value for name, value in theirs.items()):
         return None
     added = [name for name in mine if name not in theirs and name not in BLOCK_OPTIONS]
-    if not added or any(name not in CHANGES for name in added):
+    if not added or any(name not in FIGURE_CHANGES for name in added):
         return None
-    if any(mine[name] != "True" for name in added):
+    if any(mine[name] != "True" for name in added if name != "slab"):
         return None
-    return sorted(added, key=CHANGES.index)
+    added.sort(key=FIGURE_CHANGES.index)
+    return [f"slab={mine[name]}" if name == "slab" else name for name in added]
 
 
 def figure_gains(all_gains):
     """The rows of the figure of changes: each change on the cases of the rule, alone or together.
 
     A row is a group of changes and the folder and stage it was measured in, with its gains by case
-    and precision. Changes alone come first, in the order of CHANGES, then those together. The stage
-    is part of the row so that the same comparison in two stages, such as a change of session 3
-    against plain in both changes and combination, makes two rows instead of one hiding the other.
+    and precision. Changes alone come first, in the order of FIGURE_CHANGES and slabs by their
+    number, then those together. The stage is part of the row so that the same comparison in two
+    stages, such as a change of session 3 against plain in both changes and combination, makes two
+    rows instead of one hiding the other.
     """
     groups = {}
     for gain in all_gains:
@@ -312,7 +317,9 @@ def figure_gains(all_gains):
     def order(key):
         changes, folder, stage = key
         names = changes.split(" + ")
-        return len(names) > 1, CHANGES.index(names[0]), FOLDERS.index(folder), stage
+        first, _, number_of_slabs = names[0].partition("=")
+        place = FIGURE_CHANGES.index(first)
+        return len(names) > 1, place, int(number_of_slabs or 0), FOLDERS.index(folder), stage
 
     return {key: groups[key] for key in sorted(groups, key=order)}
 

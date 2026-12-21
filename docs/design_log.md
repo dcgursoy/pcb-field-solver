@@ -3887,11 +3887,13 @@ committed before the results of session 3. The choices that D-036 left open:
 - **The figure of changes** shows the six changes that session 2 chose from (D-047) on the three cases of the rule,
   alone and together, each against plain, and shared memory against plain on its own blocks of 32 x 8. Joined probes
   come from session 1, the others from session 2, and rows from session 3 that add these options to plain are taken
-  too. Blocks, slabs and the build without fused multiply-adds were settled in V-015; they are in the table of the
-  summary, not in the figure. A ratio is never formed across sessions.
+  too. The slabs of session 1, the fused updates of D-036, are in the figure as well: they hurt, and what did not
+  help is a result too. Blocks and the build without fused multiply-adds were settled in V-015; they are in
+  the table of the summary, not in the figure. A row of the figure is a group of changes, a folder and a stage, so
+  that one comparison measured in two stages makes two rows. A ratio is never formed across sessions.
 - **The GPU is compared with the CPU** of the same Colab machine, and with the laptop if its folder is there, at
-  equal precision and case, with the C++ solver's best thread count and NumPy as a row of its own. Plan item 2.3
-  names the laptop "with 8 threads", and `bench_fdtd.py` measures all threads as the number the GPU is compared
+  equal precision and case, with the C++ solver's best thread count and NumPy as a row of its own. Section 2.3 of
+  the plan names the laptop "with 8 threads", and `bench_fdtd.py` measures all threads as the number the GPU is compared
   with, but V-015 and its `findings.txt` already took the best thread count, and the report has to repeat them. It
   is also the choice that favors the CPU. On the Colab machine of session 1 the speeds of 1 and 2 threads lie within
   each other's ranges. The summary names the thread count of every row.

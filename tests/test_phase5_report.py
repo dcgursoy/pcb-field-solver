@@ -191,7 +191,8 @@ def test_what_goes_into_the_figure_of_changes(report):
         "shared_memory"
     ]
     assert added("pad_rows=True material_table=True") == ["material_table", "pad_rows"]
-    assert added("slab=4") is None
+    assert added("slab=4") == ["slab=4"]
+    assert added("slab=4 join_probes=True") == ["join_probes", "slab=4"]
     assert added("block_z=64 block_y=4") is None
     assert added("PCBFIELD_FMAD=OFF") is None
     assert added("material_table=True", "join_probes=True material_table=True") is None
@@ -215,12 +216,16 @@ def test_the_figure_has_changes_alone_first_and_only_the_cases_of_the_rule(repor
             gain("material_table=True", "via80", stage="combination"),
             gain("pad_rows=True", "rows-255"),
             gain("join_probes=True", "via20", "colab_s1"),
+            gain("slab=16", "via20", "colab_s1"),
+            gain("slab=2", "via20", "colab_s1"),
         ]
     )
     assert list(groups) == [
         ("join_probes", "colab_s1", "changes"),
         ("material_table", "colab_s2", "changes"),
         ("material_table", "colab_s2", "combination"),  # the same comparison, another stage
+        ("slab=2", "colab_s1", "changes"),
+        ("slab=16", "colab_s1", "changes"),
         ("join_probes + material_table", "colab_s2", "combination"),
     ]
 
