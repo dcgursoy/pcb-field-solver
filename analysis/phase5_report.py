@@ -717,7 +717,7 @@ def changes_figure(all_gains):
                     panel.plot(gain["bound"], y, "|", color="black", markersize=10, zorder=3)
         panel.axvline(1, color=GRAY, linewidth=1, zorder=1)
         panel.set_title(f"{word} precision")
-        panel.set_xlabel("gain: t(reference) / t(change), median and range of five pairs")
+        panel.set_xlabel("gain: t(reference) / t(change)\nmedian and range of five pairs")
     panels[0].set_yticks(range(len(groups)))
     labels = [f"{changes} ({folder}, {stage})" for changes, folder, stage in groups]
     panels[0].set_yticklabels(labels)
