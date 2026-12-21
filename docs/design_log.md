@@ -3794,7 +3794,10 @@ at 7844b40 and c9840e4. These choices were made before session 3.
   `via80` in double and then in single, as in session 1. T32b takes `via20` in double, with the limit 1e-8 and the
   published 32000 steps per run. `via20` in single is the report of D-036, a stage of its own, so that a run that
   goes on to its cap cannot leave T32b unfinished. A rehearsal leaves it out: with `--quick` the script runs one
-  small via whatever via is named, so it would repeat the rehearsal of T32.
+  small via whatever via is named, so it would repeat the rehearsal of T32. The rows of session 1 in `via.csv` are
+  of the plain kernels and those of session 3 will be of the final ones, so `via.csv` now has the columns
+  `materials`, the pairs of the material table (0 without it), and `probe_launches_per_step`, 1 with joined
+  probes, one per probe without them, 0 on the CPU.
 - **The profiles** of `limits` and `bytes` now profile the final kernels next to the plain ones; their names in
   `ncu/` end in `_final`. `changes` and `reuse` are not in session 3.
 - **T30b and the sanitizer** run the GPU tests of D-048: 53 short ones and 16 with 1000 steps (counted by the test

@@ -130,6 +130,13 @@ def stand_in(phase5_via, models, monkeypatch):
 
     class Solver:
         seconds = 1.5
+        last_steps = 4
+
+        def materials(self):
+            return 5 if self.device == "cuda" else 0
+
+        def probe_launches(self):
+            return 4 if self.device == "cuda" else 0  # joined, one per step
 
         def __init__(self, model, device, precision):
             self.model, self.device, self.precision = model, device, precision
@@ -197,6 +204,9 @@ def test_both_vias_are_run_as_published_and_written(phase5_via, stand_in, tmp_pa
     assert (rows[1]["at_ghz"], rows[1]["entry"]) == ("20", "S11")
     assert {(row["quiet"], row["run_seconds"]) for row in rows} == {("True", "3.0")}
     assert (rows[1]["steps_l1"], rows[1]["steps_l6"]) == ("32000", "32000")
+    # Which kernels ran: the defaults of the GPU solver, the table and joined probes (D-048).
+    kernels = {(row["materials"], row["probe_launches_per_step"]) for row in rows}
+    assert kernels == {("5", "1")}
 
     # The file of S has all digits, so the comparison can be repeated from it.
     s = read(tmp_path / "via20_cuda_float64_s.csv")
@@ -249,6 +259,8 @@ def test_the_seconds_are_those_of_all_chunks(phase5_via, monkeypatch):
     solver.run(2)
     assert solver.seconds == 10.0
     assert len(solver.probe("p")) == 5
+    # The C++ solver uses the arrays ca and cb and launches no kernel.
+    assert phase5_via.kernels(solver) == {"materials": 0, "probe_launches_per_step": "0"}
 
 
 def test_a_rehearsal_is_not_judged(phase5_via, stand_in, tmp_path):

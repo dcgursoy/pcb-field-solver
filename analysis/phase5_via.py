@@ -85,6 +85,7 @@ QUICK_FROM = 4e9  # Hz
 QUICK_STEPS = 3000
 
 HEADER = ["device", "fused_multiply_adds", "via", "precision", "points"]
+HEADER += ["materials", "probe_launches_per_step"]  # which kernels ran (D-048)
 HEADER += ["steps_l1", "steps_l6", "published_steps_l1", "published_steps_l6", "quiet"]
 HEADER += ["change", "at_ghz", "entry", "limit", "run_seconds", "model_to_s_seconds"]
 HEADER += ["test", "result"]
@@ -94,11 +95,23 @@ class TimedFdtd(CompiledFdtd):
     """A compiled solver that adds up the time of its runs, with fetching the probe records."""
 
     seconds = 0.0
+    last_steps = 0  # of the last run, for probe_launches
 
     def run(self, steps):
         start = time.perf_counter()
         super().run(steps)
         self.seconds += time.perf_counter() - start
+        self.last_steps = steps
+
+
+def kernels(solver):
+    """The columns that tell which kernels ran: the solver's defaults are those of session 3.
+
+    materials is 0 without the material table. Joined probes take one launch per step, the plain
+    kernels one per probe. The C++ solver launches nothing.
+    """
+    per_step = solver.probe_launches() / solver.last_steps
+    return {"materials": solver.materials(), "probe_launches_per_step": f"{per_step:g}"}
 
 
 def published(via):
@@ -197,6 +210,7 @@ def run_via(options, name, precision):
         "via": label,
         "precision": precision,
         "points": int(np.prod(two.runs[0].line_model.model.shape)),
+        **kernels(two.runs[0].solver),
         "steps_l1": steps[0],
         "steps_l6": steps[1],
         "published_steps_l1": published_steps[0],
