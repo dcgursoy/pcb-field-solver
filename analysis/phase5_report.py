@@ -436,7 +436,8 @@ def speedup_part(folders):
     lines = ["## GPU against CPU", ""]
     lines.append(
         "Equal precision, case and starting fields. The C++ solver is plain multithreaded C++,"
-        " one point at a time, not hand-vectorized; its best thread count is taken. NumPy is a"
+        " one point at a time, not hand-vectorized. Of the numbers of threads measured on a CPU,"
+        " the one at which it was fastest is taken, not all threads (D-036, D-050). NumPy is a"
         " row of its own."
     )
     lines.append("")

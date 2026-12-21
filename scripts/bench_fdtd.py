@@ -719,7 +719,7 @@ def flags(bench):
     where = {"case": "busy_model", "precision": "both"}
     if not bench.check("identical to NumPy", where, FLAGS, status, 0, status == 0):
         return
-    threads = os.cpu_count()  # the number with which the GPU is compared
+    threads = os.cpu_count()
 
     def measure(attempt):
         gains, all_steady = [], True
