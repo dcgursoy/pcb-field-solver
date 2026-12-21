@@ -41,7 +41,7 @@ from pathlib import Path
 from statistics import median
 
 from output import AQUA, BLUE, FIGURES, GRAY, ORANGE, RESULTS, plt
-from phase5_session1 import TRIAD_BYTES, read_rows, speed
+from phase5_session1 import DOUBLE_UNITS, TRIAD_BYTES, read_rows, speed
 
 PHASE5 = RESULTS / "phase5"
 FOLDERS = ("laptop", "colab_s1", "colab_s2", "colab_s3")
@@ -69,6 +69,8 @@ WRITTEN_BY = {
 }
 # The metrics of profile.csv for the bytes from and to the GPU's memory, as in profile_fdtd.py.
 READ, WRITTEN = "dram__bytes_read.sum", "dram__bytes_write.sum"
+# How busy the GPU's memory is. DOUBLE_UNITS is the same for the 64-bit units.
+MEMORY_BUSY = "gpu__dram_throughput.avg.pct_of_peak_sustained_elapsed"
 PRECISIONS = {"float32": "single", "float64": "double"}
 RULE_CASES = ("via80", "via20", "box-cpml-256")  # the cases of the rule of D-036
 # The changes that session 2 chose from (D-047), in the order of the figure.
@@ -665,6 +667,13 @@ def profiles(folder):
     return found
 
 
+def values_of(metrics, *names):
+    """The values of each metric for h and for E. None if one is missing: a stage only asks for some
+    of the metrics, and one that was stopped may have written half a profile."""
+    keys = [(kernel, name) for name in names for kernel in ("h", "E")]
+    return [metrics[key] for key in keys] if all(key in metrics for key in keys) else None
+
+
 def bytes_part(folders):
     lines = ["## Bytes from memory", ""]
     lines.append(
@@ -678,12 +687,11 @@ def bytes_part(folders):
     for name, folder in folders.items():
         for key, metrics in profiles(folder).items():
             stage, case, precision, variant, caches, points = key
-            if ("h", READ) not in metrics:
-                continue  # the stage limits counts no bytes
-            read, written = (
-                (metrics["h", metric] + metrics["E", metric]) / int(points)
-                for metric in (READ, WRITTEN)
-            )
+            values = values_of(metrics, READ, WRITTEN)
+            if values is None:
+                continue
+            read_h, read_e, written_h, written_e = (value / int(points) for value in values)
+            read, written = read_h + read_e, written_h + written_e
             counted = step_bytes(folder["memory.csv"], case, precision, variant, timed_rows(folder))
             rows.append(
                 [
@@ -701,6 +709,25 @@ def bytes_part(folders):
             )
     header = ["Folder", "Stage", "Case", "Precision", "Solver", "Caches", "Read B", "Written B"]
     return lines + table([*header, "Both B", "Counted B"], rows)
+
+
+def busy_part(folders):
+    lines = ["## What the kernels are busy with", ""]
+    lines.append(
+        "Percent of the time that the GPU's memory and its 64-bit units were busy in the kernels"
+        " for h and E, the two measures of D-036 for what limits them (stage limits of"
+        " profile.csv)."
+    )
+    lines.append("")
+    rows = []
+    for name, folder in folders.items():
+        for (_, case, precision, variant, _, _), metrics in profiles(folder).items():
+            values = values_of(metrics, MEMORY_BUSY, DOUBLE_UNITS)
+            if values is not None:
+                busy = [f"{value:.0f} %" for value in values]
+                rows.append([name, case, PRECISIONS[precision], variant, *busy])
+    header = ["Folder", "Case", "Precision", "Solver", "Memory, h", "Memory, E"]
+    return lines + table([*header, "64-bit units, h", "64-bit units, E"], rows)
 
 
 def speedup_part(folders):
@@ -876,6 +903,7 @@ def summary(folders, missing, figure_names):
         speedup_part(folders),
         memory_part(folders),
         bytes_part(folders),
+        busy_part(folders),
         changes_part(all_gains),
         choice_part(folders),
     ]

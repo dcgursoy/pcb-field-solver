@@ -430,6 +430,7 @@ def test_the_bytes_from_memory_are_those_of_both_kernels_per_point(report):
         profile("pad_rows=True", "update_h_kernel", report.READ, 1),
         profile("plain", "triad_kernel", report.READ, 1, stage="triad"),
         profile("plain", "update_h_kernel", "another metric", 1, stage="limits"),
+        profile("plain", "update_h_kernel", report.READ, 1, case="stopped"),  # half a profile
     ]
     counted = [memory("plain", 240, 240), memory("final", 240, 30)]
     timed = [{"case": "box", "precision": "float32", "variant": "final", "materials": "4"}]
@@ -453,11 +454,23 @@ def test_the_bytes_of_the_first_session_are_those_of_v015(report):
     assert line.split(" | ")[-2] == f"{both:.1f}"
 
 
+def test_how_busy_the_kernels_of_the_first_session_were(report):
+    folders, _ = report.read_phase5(ROOT / "results" / "phase5")
+    rows = [line for line in report.busy_part(folders) if line.startswith("| colab_s1")]
+    # As in findings.txt of session 1
+    assert len(rows) == 4
+    assert "| colab_s1 | via20 | double | plain | 88 % | 90 % | 60 % | 43 % |" in rows
+
+
 def test_profile_fdtd_still_names_the_metrics_and_kernels_as_the_report(report, monkeypatch):
     monkeypatch.syspath_prepend(ROOT / "scripts")
     import profile_fdtd
 
     assert (report.READ, report.WRITTEN) == (profile_fdtd.READ, profile_fdtd.WRITTEN)
+    assert (report.MEMORY_BUSY, report.DOUBLE_UNITS) == (
+        profile_fdtd.SECTIONS["SpeedOfLight"],
+        profile_fdtd.DOUBLE_UNITS,
+    )
     assert profile_fdtd.KERNELS == "h|e|e_table"
 
 
