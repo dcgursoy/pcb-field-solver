@@ -27,10 +27,11 @@ it adds to the fields. The bound from bytes of a change is the bytes of what it 
 over its own. A ratio and its bound are never formed across sessions.
 
 Which of these rules a variant follows is read from what its solver wrote about itself in
-throughput.csv and pairs.csv (the columns materials, mixed_precision and one_kernel, from session 2
-on), not from its label, and C' is taken from the variant's own row of memory.csv whenever there is
-one. Only the files of session 1, which have no such columns, are read by the label, and a label
-with a word that this script does not know, such as "final", then gets no bytes at all.
+throughput.csv and pairs.csv, not from its label: the column materials, from session 2 on, and in
+session 2 also mixed_precision and one_kernel, options that were removed after it (D-048). C' is
+taken from the variant's own row of memory.csv whenever there is one. Only the files of session 1,
+which have no such columns, are read by the label, and a label with a word that this script does
+not know, such as "final", then gets no bytes at all.
 """
 
 import argparse
@@ -64,7 +65,8 @@ CHANGES = (
     "one_kernel",
 )
 BLOCK_OPTIONS = ("block_z", "block_y")  # the block that a change ran on, no change by itself
-# The options that a label of bench_fdtd.py can have. A label with any other word is not read.
+# The options in the labels of sessions 1 and 2. A label with any other word is not read. Most of
+# these options are gone (D-048), so they are named here and not taken from bench_fdtd.py.
 KNOWN_OPTIONS = (*CHANGES, *BLOCK_OPTIONS, "slab", "PCBFIELD_FMAD")
 # The figure of changes shows the slabs of session 1 too: they hurt, and what did not help is a
 # result as well.
@@ -189,10 +191,13 @@ def memory_row(memory, case, precision, variant):
 
 def solver_columns(timed, case, precision, variant):
     """The row of throughput.csv or pairs.csv in which the solver of a variant says what it does
-    (variant_columns of bench_fdtd.py), None if there is none: session 1 wrote no such columns."""
+    (variant_columns of bench_fdtd.py), None if there is none: session 1 wrote no such columns.
+
+    Every session after it wrote materials, 0 without a table. NumPy leaves it empty.
+    """
     for row in timed:
         if (row["case"], row["precision"], row["variant"]) == (case, precision, variant):
-            if row.get("one_kernel"):
+            if row.get("materials"):
                 return row
     return None
 
@@ -213,8 +218,9 @@ def step_bytes(memory, case, precision, variant, timed=()):
     fields, coefficients, psi = (int(plain[name]) for name in ("fields", "coefficients", "psi"))
     says = solver_columns(timed, case, precision, variant)
     if says is not None:
-        one_kernel = says["one_kernel"] == "True"
-        own_coefficients = says["materials"] != "0" or says["mixed_precision"] == "True"
+        # Only session 2 has the last two columns: their options were removed after it (D-048).
+        one_kernel = says.get("one_kernel") == "True"
+        own_coefficients = says["materials"] != "0" or says.get("mixed_precision") == "True"
     else:
         options = options_of(variant)
         if any(name not in KNOWN_OPTIONS for name in options):
@@ -303,8 +309,8 @@ def figure_gains(all_gains):
     A row is a group of changes and the folder and stage it was measured in, with its gains by case
     and precision. Changes alone come first, in the order of FIGURE_CHANGES and slabs by their
     number, then those together. The stage is part of the row so that the same comparison in two
-    stages, such as a change of session 3 against plain in both changes and combination, makes two
-    rows instead of one hiding the other.
+    stages, such as a change against plain in both changes and combination, makes two rows instead
+    of one hiding the other.
     """
     groups = {}
     for gain in all_gains:

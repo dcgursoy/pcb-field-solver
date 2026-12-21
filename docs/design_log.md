@@ -3872,11 +3872,13 @@ committed before the results of session 3. The choices that D-036 left open:
   point, counted from `memory.csv` as in V-015: 3 F + C + 2 P, with fields F, coefficients C and psi P. A session
   without a triad gets no limit. The limit of a variant other than plain, such as the final code of session 3, is
   counted with the rules of the next point. Which rule a variant follows is read from what its solver wrote about
-  itself in `throughput.csv` and `pairs.csv` (the columns `materials`, `mixed_precision` and `one_kernel`, written
-  from session 2 on), not from its label, and its C from its own row of `memory.csv` whenever there is one. So a
-  curve labelled "final", or a "plain" that has become the material table, is counted with its own coefficients.
-  Only the files of session 1 have no such columns; there the label is read, and a label with a word the script does
-  not know gets no limit and no bound rather than the bytes of plain.
+  itself in `throughput.csv` and `pairs.csv`, not from its label, and its C from its own row of `memory.csv` whenever
+  there is one. The column `materials` is there from session 2 on. `mixed_precision` and `one_kernel` are only in the
+  files of session 2, since D-048 removed these options; without them the variant has neither. So the curve that
+  session 3 calls `final` (D-049) is counted with the coefficients of its table. Only the files of session 1 have no
+  such columns; there the label is read, and a label with a word the script does not know gets no limit and no bound
+  rather than the bytes of plain. The script names the options of sessions 1 and 2 itself, because `bench_fdtd.py` no
+  longer has most of them.
 - **The bound from bytes of a change** is the bytes of what it was compared with over its own. The material table and
   mixed precision bring their own C; one kernel for h and E moves 2 F + C + 2 P; shared memory, padded rows, joined
   probes, blocks and slabs move the same bytes by this count, so their bound is 1. Padding is never read (D-045), so it
@@ -3886,9 +3888,9 @@ committed before the results of session 3. The choices that D-036 left open:
   rule, to the last digit shown.
 - **The figure of changes** shows the six changes that session 2 chose from (D-047) on the three cases of the rule,
   alone and together, each against plain, and shared memory against plain on its own blocks of 32 x 8. Joined probes
-  come from session 1, the others from session 2, and rows from session 3 that add these options to plain are taken
-  too. The slabs of session 1, the fused updates of D-036, are in the figure as well: they hurt, and what did not
-  help is a result too. Blocks and the build without fused multiply-adds were settled in V-015; they are in
+  come from session 1 and the others from session 2. Session 3 compares no changes (D-049). The slabs
+  of session 1, the fused updates of D-036, are in the figure as well: they hurt, and what did not help is a result
+  too. Blocks and the build without fused multiply-adds were settled in V-015; they are in
   the table of the summary, not in the figure. A row of the figure is a group of changes, a folder and a stage, so
   that one comparison measured in two stages makes two rows. A ratio is never formed across sessions.
 - **The GPU is compared with the CPU** of the same Colab machine, and with the laptop if its folder is there, at
@@ -3902,7 +3904,8 @@ committed before the results of session 3. The choices that D-036 left open:
 Run on the files of session 1, the summary repeats the numbers of V-015: a triad of 257.4 GB/s, 2062 Mpt/s and 0.83 of
 the limit on `box-cpml` 256³ in single, and the speeds of the Colab CPU. The tests use made-up rows: medians and
 ranges, the runs marked "again", the second attempt, the triad, the bytes and bounds of D-042 to D-046, the bytes of a
-variant whose label is not a list of options, the noise bands, which rows go into the figure, the table of memory, the
-table of GPU against CPU, and missing folders. One test reads the committed files of session 1.
+variant whose label is not a list of options, the columns of session 3, the noise bands, which rows go into the
+figure, the table of memory, the table of GPU against CPU, and missing folders. One test reads the committed files of
+session 1, and one checks that `bench_fdtd.py` writes the columns that the bytes are counted from.
 
 **Open:** the files of session 3 and of the laptop.

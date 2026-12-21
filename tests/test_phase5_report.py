@@ -167,6 +167,29 @@ def test_the_bytes_come_from_what_the_solver_says_not_from_its_label(report):
     assert bytes_of("default", [says("default")]) == 96
 
 
+def test_the_bytes_of_the_final_solver_with_the_columns_of_session_3(report):
+    """bench_fdtd.py lost the columns of the options that D-048 removed, and kept materials."""
+    rows = [memory("plain", 240, 240), memory("final", 240, 30)]
+    where = {"case": "box", "precision": "float32", "block": "32x4", "probe_launches": "0"}
+    timed = [
+        where | {"variant": "plain", "materials": "0"},
+        where | {"variant": "final", "materials": "4"},
+    ]
+    assert report.step_bytes(rows, "box", "float32", "plain", timed) == 96
+    assert report.step_bytes(rows, "box", "float32", "final", timed) == 75
+    # Without its own row of memory.csv the bytes of its table are not known.
+    assert report.step_bytes(rows[:1], "box", "float32", "final", timed) is None
+
+
+def test_bench_fdtd_still_writes_the_columns_that_the_report_reads(report, monkeypatch):
+    monkeypatch.syspath_prepend(ROOT / "scripts")
+    import bench_fdtd
+
+    assert "materials" in bench_fdtd.COLUMNS["throughput.csv"]
+    assert "materials" in bench_fdtd.COLUMNS["pairs.csv"]
+    assert {"fields", "coefficients", "psi"} <= set(bench_fdtd.COLUMNS["memory.csv"])
+
+
 def test_noise_bands_are_left_out_and_the_first_session_compared_with_plain(report):
     rows = [
         verdict("plain again", (0.99, 1.0, 1.01), verdict="noise band"),
