@@ -10,10 +10,12 @@ import pytest
 import yaml
 
 from pcbfield.cross_section import CrossSection, Layer, Rect, microstrip
-from pcbfield.impedance import solve_line, solve_pair
+from pcbfield.impedance import C0, solve_line, solve_pair
+from pcbfield.laplace import EPS0
 from pcbfield.stackup import (
     Copper,
     design_width,
+    dielectric_loss,
     line_impedance,
     line_section,
     load_stackup,
@@ -68,6 +70,63 @@ def test_the_example_loads_in_metres():
     pair = stackup.line("diff100_L3")
     assert (pair.spacing, pair.target_z_differential) == (0.200 * MM, 100)
     assert stackup.line("se50_L1").target_z0 == 50
+
+
+def test_a_copper_weight_is_the_same_as_its_thickness(data):
+    """1 oz is 0.035 mm. The example gives L1 in oz: every number must stay that of 0.070 mm."""
+    by_weight = parse_stackup(data)
+    assert layer(data, "L1").pop("copper_oz") == 2
+    layer(data, "L1")["copper"] = 0.070
+    assert parse_stackup(data) == by_weight
+    layer(data, "L2").pop("copper")
+    layer(data, "L2")["copper_oz"] = 1
+    assert parse_stackup(data) == by_weight
+    layer(data, "L2")["copper"] = 0.035
+    with pytest.raises(ValueError, match="layer L2 has both copper and copper_oz"):
+        parse_stackup(data)
+
+
+def test_dielectric_loss_from_df(data):
+    """The low-loss formula pi f sqrt(eps_r) df / c, and the loss that a conductivity gives.
+
+    The solver takes losses as a conductivity. At one frequency, sigma = omega eps0 eps_r df is the
+    same material, with gamma^2 = j omega mu0 (sigma + j omega eps0 eps_r).
+    """
+    assert dielectric_loss(parse_stackup(data), "diff100_L3", 10e9) == 0  # the example has no df
+    f, eps_r, df = 10e9, 4.2, 0.02
+    data["materials"]["fr4"]["df"] = df
+    stackup = parse_stackup(data)
+    loss = dielectric_loss(stackup, "diff100_L3", f)
+    decibels = 20 * np.log10(np.e)
+    assert loss == pytest.approx(decibels * np.pi * f * eps_r**0.5 * df / C0, rel=1e-4)
+    omega, eps0, mu0 = 2 * np.pi * f, EPS0, 1 / (EPS0 * C0**2)
+    sigma = omega * eps0 * eps_r * df
+    gamma = np.sqrt(1j * omega * mu0 * (sigma + 1j * omega * eps0 * eps_r))
+    assert loss == pytest.approx(decibels * gamma.real, rel=1e-9)
+    layer(data, "L1")["fill"] = "fr4"  # air is still above the trace
+    data["materials"]["core"] = {"eps_r": eps_r}
+    layer(data, "C2")["material"] = "core"  # not next to L3
+    dielectric_loss(parse_stackup(data), "diff100_L3", f)
+    with pytest.raises(ValueError, match="line se50_L1 is not a stripline in one material"):
+        dielectric_loss(parse_stackup(data), "se50_L1", f)
+    layer(data, "C1")["material"] = "core"
+    with pytest.raises(ValueError, match="line diff100_L3 is not a stripline in one material"):
+        dielectric_loss(parse_stackup(data), "diff100_L3", f)
+
+
+def test_df_does_not_change_the_cross_sections(data):
+    lossless = parse_stackup(data)
+    data["materials"]["fr4"]["df"] = 0.02
+    lossy = parse_stackup(data)
+    for name in ("se50_L1", "diff100_L3"):
+        assert line_section(lossy, name) == line_section(lossless, name)
+
+
+@pytest.mark.parametrize("df", [-0.02, 2, "low", True, float("nan")])
+def test_a_df_that_is_no_ratio_is_rejected(data, df):
+    data["materials"]["fr4"]["df"] = df
+    with pytest.raises(ValueError, match="df of fr4 must be"):
+        parse_stackup(data)
 
 
 def test_only_plain_data_is_read_from_yaml(tmp_path):
@@ -184,6 +243,7 @@ def test_a_signal_layer_at_the_edge_of_the_board_needs_a_plane_across_its_dielec
         (lambda d: d.update(units="in"), "units must be 'mm'"),
         (lambda d: layer(d, "L2").update(role="ground"), "must be 'signal' or 'plane'"),
         (lambda d: layer(d, "L2").update(fill="fr4"), "layer L2 has unknown keys"),
+        (lambda d: layer(d, "L1").update(copper_oz=0), "layer L1 must be a positive number"),
         (lambda d: layer(d, "L3").pop("fill"), "layer L3 lacks the keys"),
         (lambda d: d["materials"].update(air={"eps_r": 1.0}), "air is built in"),
         (lambda d: layer(d, "L4").update(name="L2"), "'L2' is not"),

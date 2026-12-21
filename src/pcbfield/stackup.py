@@ -3,7 +3,12 @@
 The file lists the layers from the top of the board to the bottom, in mm
 (examples/stackups/six_layer.yaml). Copper and dielectric layers alternate. A copper layer is a
 signal layer, which holds traces, or a plane, which is the ground of the lines next to it. Every
-thickness is measured between copper surfaces, so the thicknesses add up to the board's.
+thickness is measured between copper surfaces, so the thicknesses add up to the board's. The
+thickness of copper can also be given as its weight, copper_oz.
+
+A material has a permittivity eps_r (Dk) and, if it is given, a loss tangent df (Df). Only
+dielectric_loss uses df. Impedances, crosstalk and the 3D models of the board take every dielectric
+as lossless, whatever its df (design log, D-055).
 
 The loader converts mm to m once, here, and rejects a file that is wrong in any way it can tell
 (design log, D-021). A misspelt key, for example, would otherwise be ignored and its default used.
@@ -15,6 +20,7 @@ The width of a line comes from its target impedance and Phase 1's solver (design
 written into the file (set_widths, used by analysis/phase3_stackup.py; design log, D-022).
 """
 
+import cmath
 import math
 import re
 from dataclasses import dataclass
@@ -24,9 +30,10 @@ import yaml
 from scipy.optimize import brentq
 
 from pcbfield.cross_section import CrossSection, Layer, Rect, _traces
-from pcbfield.impedance import solve_line, solve_pair
+from pcbfield.impedance import C0, solve_line, solve_pair
 
 MM = 1e-3
+OUNCE = 0.035  # mm of copper for 1 oz per square foot, the usual rounded value
 AIR = "air"  # a material every file has, with eps_r 1
 # The sum of the layers may differ from total_thickness by this much, a rounding of the last digit.
 THICKNESS_TOLERANCE = 1e-3 * MM
@@ -42,6 +49,7 @@ WIDTH_STEP = 1e-3 * MM
 class Material:
     name: str
     eps_r: float
+    df: float = 0.0  # loss tangent; only dielectric_loss uses it
 
 
 @dataclass(frozen=True)
@@ -152,20 +160,11 @@ def line_section(stackup, line_name, *, width=None, spacing=None, margin=None, w
     if width is None:
         raise ValueError(f"line {line.name} has no width yet; give one")
     spacing = line.spacing if spacing is None else spacing
-    index = stackup.layer_index(line.layer)
-    signal = stackup.layers[index]
-    below = _neighbour(stackup.layers, index + 1)
-    above = _neighbour(stackup.layers, index - 1)
-
-    # Bottom up from the reference plane: its dielectric, the signal layer, and for a stripline
-    # the dielectric under the upper plane.
-    if below is not None and above is not None:
-        slabs = (below, signal, above)
-    else:
-        slabs = (below if below is not None else above, signal)
+    slabs = _slabs(stackup, line)
+    signal = slabs[1]
     layers, y = [], 0.0
     for slab in slabs:
-        eps_r = slab.fill.eps_r if slab is signal else slab.material.eps_r
+        eps_r = _slab_material(slab).eps_r
         if eps_r != 1.0:
             layers.append(Layer(y, y + slab.thickness, eps_r))
         y += slab.thickness
@@ -192,6 +191,24 @@ def line_impedance(stackup, line_name, width=None):
     if stackup.line(line_name).spacing is None:
         return solve_line(section).z0
     return solve_pair(section).z_differential
+
+
+def dielectric_loss(stackup, line_name, frequency):
+    """The attenuation of a line by its dielectric at `frequency` in Hz, in dB per m, from its df.
+
+    Only for a line whose whole field lies in one material, such as a stripline with one dielectric
+    around it. There the permittivity eps_r (1 - j df) gives gamma = j omega sqrt(eps_r (1 - j df))
+    / c, and the attenuation is its real part, whatever the shape of the traces. The field of a
+    microstrip is partly in air, so its loss would need the share in each material. The loss of the
+    copper is not included.
+    """
+    slabs = _slabs(stackup, stackup.line(line_name))
+    material = _slab_material(slabs[0])
+    if len(slabs) != 3 or any(_slab_material(slab) != material for slab in slabs):
+        raise ValueError(f"line {line_name} is not a stripline in one material")
+    root = cmath.sqrt(material.eps_r * (1 - 1j * material.df))
+    gamma = 2j * math.pi * frequency / C0 * root
+    return 20 * math.log10(math.e) * gamma.real
 
 
 def target_impedance(line):
@@ -240,6 +257,25 @@ def set_widths(text, widths):
     return "".join(lines)
 
 
+def _slabs(stackup, line):
+    """The layers that hold the field of a line, from its reference plane up.
+
+    The dielectric on the plane, the signal layer, and for a stripline the dielectric under the
+    upper plane. For a microstrip whose plane is above it, the order is turned around.
+    """
+    index = stackup.layer_index(line.layer)
+    signal = stackup.layers[index]
+    below = _neighbour(stackup.layers, index + 1)
+    above = _neighbour(stackup.layers, index - 1)
+    if below is not None and above is not None:
+        return (below, signal, above)
+    return (below if below is not None else above, signal)
+
+
+def _slab_material(slab):
+    return slab.fill if isinstance(slab, Copper) else slab.material
+
+
 def _neighbour(layers, index):
     """The dielectric at `index` next to a signal layer, or None past the top or the bottom."""
     return layers[index] if 0 <= index < len(layers) else None
@@ -277,6 +313,15 @@ def _positive(value, where):
     return float(value)
 
 
+def _loss_tangent(value, where):
+    """df, a ratio of 0 or more. From 1 on it is most likely a percentage, so it is rejected."""
+    if value == 0 and not isinstance(value, bool):
+        return 0.0
+    if _positive(value, where) >= 1:
+        raise ValueError(f"{where} must be a ratio below 1, such as 0.02, not {value!r}")
+    return float(value)
+
+
 def _materials(data):
     if not isinstance(data, dict):
         raise ValueError("materials must be a mapping of names to materials")
@@ -284,8 +329,9 @@ def _materials(data):
     for name, entry in data.items():
         if name == AIR:
             raise ValueError("air is built in and cannot be redefined")
-        _check_keys(entry, f"material {name}", ("eps_r",))
-        materials[name] = Material(name, _positive(entry["eps_r"], f"eps_r of {name}"))
+        _check_keys(entry, f"material {name}", ("eps_r",), ("df",))
+        eps_r = _positive(entry["eps_r"], f"eps_r of {name}")
+        materials[name] = Material(name, eps_r, _loss_tangent(entry.get("df", 0), f"df of {name}"))
     return materials
 
 
@@ -295,20 +341,30 @@ def _material(materials, name, where):
     return materials[name]
 
 
+def _copper_thickness(entry, where):
+    """The thickness in mm, from `copper` in mm or from `copper_oz`, the weight."""
+    if "copper" in entry and "copper_oz" in entry:
+        raise ValueError(f"{where} has both copper and copper_oz; give one")
+    if "copper_oz" in entry:
+        return _positive(entry["copper_oz"], where) * OUNCE
+    return _positive(entry["copper"], where)
+
+
 def _layer(entry, materials):
     name = entry.get("name") if isinstance(entry, dict) else None
     where = f"layer {name}"
-    if isinstance(entry, dict) and "copper" in entry:
+    if isinstance(entry, dict) and ("copper" in entry or "copper_oz" in entry):
         role = entry.get("role")
+        copper = ("copper", "copper_oz")  # one of the two, see _copper_thickness
         if role == "signal":
-            _check_keys(entry, where, ("name", "copper", "role", "fill"))
+            _check_keys(entry, where, ("name", "role", "fill"), copper)
             fill = _material(materials, entry["fill"], where)
         elif role == "plane":
-            _check_keys(entry, where, ("name", "copper", "role"))
+            _check_keys(entry, where, ("name", "role"), copper)
             fill = None
         else:
             raise ValueError(f"{where} has role {role!r}; it must be 'signal' or 'plane'")
-        return Copper(name, _positive(entry["copper"], where) * MM, role, fill)
+        return Copper(name, _copper_thickness(entry, where) * MM, role, fill)
     _check_keys(entry, where, ("name", "dielectric", "material"))
     material = _material(materials, entry["material"], where)
     return Dielectric(name, _positive(entry["dielectric"], where) * MM, material)
