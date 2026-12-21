@@ -1,0 +1,322 @@
+{
+  "session": 2,
+  "commit": "c9840e44e89ac46c24570288e79efb6a17690d79",
+  "device": "cuda",
+  "quick": false,
+  "started": 1797778099.708861,
+  "stages": {
+    "gpu": {
+      "group": "checks",
+      "state": "passed",
+      "started_minute": 0.0,
+      "limit_minutes": 1,
+      "command": [
+        "nvidia-smi",
+        "-q"
+      ],
+      "exit_status": 0,
+      "seconds": 0.2,
+      "skipped": []
+    },
+    "build": {
+      "group": "checks",
+      "state": "passed",
+      "started_minute": 0.0,
+      "limit_minutes": 10,
+      "command": [
+        "uv",
+        "sync",
+        "--locked"
+      ],
+      "exit_status": 0,
+      "seconds": 48.5,
+      "skipped": []
+    },
+    "smoke": {
+      "group": "checks",
+      "state": "passed",
+      "started_minute": 0.81,
+      "limit_minutes": 3,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "-m",
+        "pytest",
+        "-v",
+        "tests/test_cuda_smoke.py"
+      ],
+      "exit_status": 0,
+      "seconds": 2.1,
+      "skipped": [
+        "SKIPPED [1] tests/test_cuda_smoke.py:24: this machine has a GPU"
+      ]
+    },
+    "tests": {
+      "group": "checks",
+      "state": "passed",
+      "started_minute": 0.85,
+      "limit_minutes": 5,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "-m",
+        "pytest",
+        "-v",
+        "-m",
+        "cuda and not many_launches"
+      ],
+      "exit_status": 0,
+      "seconds": 13.2,
+      "skipped": []
+    },
+    "sanitizer-finds-mistake": {
+      "group": "checks",
+      "state": "passed",
+      "started_minute": 1.07,
+      "limit_minutes": 2,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "compute-sanitizer",
+        "--error-exitcode",
+        "86",
+        "--destroy-on-device-error",
+        "kernel",
+        "python",
+        "-c",
+        "\nfrom pcbfield import _cuda\ntry:\n    _cuda.write_past_the_end()\nexcept RuntimeError as error:\n    print(error)\n"
+      ],
+      "exit_status": 86,
+      "seconds": 0.8,
+      "skipped": []
+    },
+    "sanitizer": {
+      "group": "checks",
+      "state": "passed",
+      "started_minute": 1.08,
+      "limit_minutes": 5,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "compute-sanitizer",
+        "--error-exitcode",
+        "86",
+        "python",
+        "-m",
+        "pytest",
+        "-v",
+        "-m",
+        "cuda and not many_launches"
+      ],
+      "exit_status": 0,
+      "seconds": 224.7,
+      "skipped": []
+    },
+    "build-unfused": {
+      "group": "checks",
+      "state": "passed",
+      "started_minute": 4.83,
+      "limit_minutes": 10,
+      "command": [
+        "uv",
+        "sync",
+        "--locked"
+      ],
+      "exit_status": 0,
+      "seconds": 43.2,
+      "skipped": []
+    },
+    "smoke-unfused": {
+      "group": "checks",
+      "state": "passed",
+      "started_minute": 5.55,
+      "limit_minutes": 3,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "-m",
+        "pytest",
+        "-v",
+        "tests/test_cuda_smoke.py"
+      ],
+      "exit_status": 0,
+      "seconds": 1.7,
+      "skipped": [
+        "SKIPPED [1] tests/test_cuda_smoke.py:24: this machine has a GPU"
+      ]
+    },
+    "T31": {
+      "group": "checks",
+      "state": "passed",
+      "started_minute": 5.57,
+      "limit_minutes": 6,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "analysis/phase5_identical.py",
+        "cuda",
+        "/content/pcb-field-solver/phase5_output/colab_s2"
+      ],
+      "exit_status": 0,
+      "seconds": 26.1,
+      "skipped": []
+    },
+    "T30b-full": {
+      "group": "checks",
+      "state": "passed",
+      "started_minute": 6.01,
+      "limit_minutes": 6,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "-m",
+        "pytest",
+        "-v",
+        "-m",
+        "cuda and many_launches"
+      ],
+      "exit_status": 0,
+      "seconds": 75.4,
+      "skipped": []
+    },
+    "steady-start": {
+      "group": "speeds",
+      "state": "passed",
+      "started_minute": 7.27,
+      "limit_minutes": 4,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "scripts/bench_fdtd.py",
+        "steady",
+        "--device",
+        "cuda",
+        "--output",
+        "/content/pcb-field-solver/phase5_output/colab_s2",
+        "--session",
+        "colab_s2"
+      ],
+      "exit_status": 0,
+      "seconds": 63.9,
+      "skipped": []
+    },
+    "changes": {
+      "group": "speeds",
+      "state": "passed",
+      "started_minute": 8.33,
+      "limit_minutes": 15,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "scripts/bench_fdtd.py",
+        "changes",
+        "--device",
+        "cuda",
+        "--output",
+        "/content/pcb-field-solver/phase5_output/colab_s2",
+        "--session",
+        "colab_s2",
+        "--changes",
+        "material_table",
+        "mixed_precision",
+        "shared_memory",
+        "pad_rows",
+        "one_kernel"
+      ],
+      "exit_status": 0,
+      "seconds": 651.4,
+      "skipped": []
+    },
+    "combination": {
+      "group": "speeds",
+      "state": "passed",
+      "started_minute": 19.19,
+      "limit_minutes": 15,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "scripts/bench_fdtd.py",
+        "combination",
+        "--device",
+        "cuda",
+        "--output",
+        "/content/pcb-field-solver/phase5_output/colab_s2",
+        "--session",
+        "colab_s2"
+      ],
+      "exit_status": 0,
+      "seconds": 563.7,
+      "skipped": []
+    },
+    "steady-end": {
+      "group": "speeds",
+      "state": "passed",
+      "started_minute": 28.59,
+      "limit_minutes": 4,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "scripts/bench_fdtd.py",
+        "steady",
+        "--device",
+        "cuda",
+        "--output",
+        "/content/pcb-field-solver/phase5_output/colab_s2",
+        "--session",
+        "colab_s2"
+      ],
+      "exit_status": 0,
+      "seconds": 61.1,
+      "skipped": []
+    },
+    "ncu-changes": {
+      "group": "profile",
+      "state": "passed",
+      "started_minute": 29.61,
+      "limit_minutes": 8,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "scripts/profile_fdtd.py",
+        "changes",
+        "--device",
+        "cuda",
+        "--output",
+        "/content/pcb-field-solver/phase5_output/colab_s2",
+        "--session",
+        "colab_s2",
+        "--changes",
+        "material_table",
+        "mixed_precision",
+        "shared_memory",
+        "pad_rows",
+        "one_kernel"
+      ],
+      "exit_status": 0,
+      "seconds": 136.9,
+      "skipped": []
+    }
+  }
+}

@@ -1,0 +1,111 @@
+commit,session,started,stage,machine,device,threads,attempt,fused_multiply_adds,x86_64_v3,case,points,precision,test,variant,value,limit,result
+c9840e44e89a,colab_s2,2026-12-20T14:55:38.854129+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T35,plain,0.01688666660760461,0.02,pass
+c9840e44e89a,colab_s2,2026-12-20T14:55:38.854129+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T34 2N over N,plain,2.0005861088016097,0.03,pass
+c9840e44e89a,colab_s2,2026-12-20T14:55:38.854129+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T35,plain,-2.1187706536084052e-05,0.02,pass
+c9840e44e89a,colab_s2,2026-12-20T14:55:38.854129+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T34 2N over N,plain,1.9996613282489768,0.03,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via80,731320,float32,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via80,731320,float32,T33,material_table=True,1.0955590141747962e-06,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via80,731320,float32,T33,pad_rows=True,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via80,731320,float32,T33,one_kernel=True,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via80,731320,float32,T33,block_z=32 block_y=8 again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via80,731320,float32,T33,block_z=32 block_y=8 shared_memory=True,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via80,731320,float64,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via80,731320,float64,T33,material_table=True,1.683527397112837e-15,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via80,731320,float64,T33,mixed_precision=True,3.1161720605854537e-06,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via80,731320,float64,T33,pad_rows=True,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via80,731320,float64,T33,one_kernel=True,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via80,731320,float64,T33,block_z=32 block_y=8 again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via80,731320,float64,T33,block_z=32 block_y=8 shared_memory=True,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float32,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float32,T33,material_table=True,5.973853376417537e-07,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float32,T33,pad_rows=True,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float32,T33,one_kernel=True,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float32,T33,block_z=32 block_y=8 again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float32,T33,block_z=32 block_y=8 shared_memory=True,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,material_table=True,1.3738645437652469e-15,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,mixed_precision=True,3.683911410194786e-07,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,pad_rows=True,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,one_kernel=True,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,block_z=32 block_y=8 again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,block_z=32 block_y=8 shared_memory=True,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T35,plain,0.01688666660760461,0.02,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T35,plain,0.014471258848441654,0.02,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T33,material_table=True,5.243653504294343e-06,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T33,one_kernel=True,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T33,block_z=32 block_y=8 again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T33,block_z=32 block_y=8 shared_memory=True,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T35,plain,0.001186516173045394,0.02,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T35,plain,-2.1187706536084052e-05,0.02,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T33,material_table=True,9.775525865403039e-15,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T33,mixed_precision=True,3.3237550482646324e-06,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T33,one_kernel=True,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T33,block_z=32 block_y=8 again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T33,block_z=32 block_y=8 shared_memory=True,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,rows-255,4177920,float32,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,rows-255,4177920,float32,T33,pad_rows=True,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,rows-257,4210688,float32,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T14:56:41.197346+00:00,changes,Tesla T4,cuda,,,True,,rows-257,4210688,float32,T33,pad_rows=True,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via80,731320,float32,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via80,731320,float32,T33,join_probes=True material_table=True pad_rows=True,1.0955590141747962e-06,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via80,731320,float32,T33,join_probes=True material_table=True pad_rows=True again,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via80,731320,float32,T33,material_table=True pad_rows=True,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via80,731320,float32,T33,join_probes=True pad_rows=True,1.0955587868011207e-06,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via80,731320,float32,T33,join_probes=True material_table=True,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via80,731320,float64,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via80,731320,float64,T33,join_probes=True material_table=True pad_rows=True,1.683527397112837e-15,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via80,731320,float64,T33,join_probes=True material_table=True pad_rows=True again,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via80,731320,float64,T33,material_table=True pad_rows=True,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via80,731320,float64,T33,join_probes=True pad_rows=True,1.6835273971128366e-15,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via80,731320,float64,T33,join_probes=True material_table=True,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via20,3031950,float32,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via20,3031950,float32,T33,join_probes=True material_table=True pad_rows=True,5.973853376417537e-07,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via20,3031950,float32,T33,join_probes=True material_table=True pad_rows=True again,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via20,3031950,float32,T33,material_table=True pad_rows=True,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via20,3031950,float32,T33,join_probes=True pad_rows=True,5.973853944851726e-07,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via20,3031950,float32,T33,join_probes=True material_table=True,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,join_probes=True material_table=True pad_rows=True,1.3738645437652469e-15,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,join_probes=True material_table=True pad_rows=True again,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,material_table=True pad_rows=True,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,join_probes=True pad_rows=True,1.3738645437652463e-15,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,join_probes=True material_table=True,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T35,plain,0.01688666660760461,0.02,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T35,plain,0.014471258848441654,0.02,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T33,join_probes=True material_table=True pad_rows=True,5.243653504294343e-06,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T33,join_probes=True material_table=True pad_rows=True again,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T33,material_table=True pad_rows=True,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T33,join_probes=True pad_rows=True,5.243653959041694e-06,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T33,join_probes=True material_table=True,0.0,2e-05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T35,plain,0.001186516173045394,0.02,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T35,plain,-2.1187706536084052e-05,0.02,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T33,plain again,0.0,identical,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T33,join_probes=True material_table=True pad_rows=True,9.775525865403039e-15,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T33,join_probes=True material_table=True pad_rows=True again,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T33,material_table=True pad_rows=True,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T33,join_probes=True pad_rows=True,9.775525865403039e-15,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T33,join_probes=True material_table=True,0.0,5e-14,pass
+c9840e44e89a,colab_s2,2026-12-20T15:16:56.512648+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T35,plain,0.01688666660760461,0.02,pass
+c9840e44e89a,colab_s2,2026-12-20T15:16:56.512648+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T34 2N over N,plain,2.0025077923284296,0.03,pass
+c9840e44e89a,colab_s2,2026-12-20T15:16:56.512648+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T34 end over start,plain,1.0287870644919457,0.05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:16:56.512648+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T35,plain,-2.1187706536084052e-05,0.02,pass
+c9840e44e89a,colab_s2,2026-12-20T15:16:56.512648+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T34 2N over N,plain,2.0188065548024423,0.03,pass
+c9840e44e89a,colab_s2,2026-12-20T15:16:56.512648+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T34 end over start,plain,1.0225853879409346,0.05,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float32,profile,plain,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float32,profile,material_table=True,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float32,profile,pad_rows=True,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float32,profile,one_kernel=True,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float32,profile,block_z=32 block_y=8,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float32,profile,block_z=32 block_y=8 shared_memory=True,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float32,profile,join_probes=True material_table=True pad_rows=True,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,profile,plain,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,profile,material_table=True,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,profile,mixed_precision=True,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,profile,pad_rows=True,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,profile,one_kernel=True,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,profile,block_z=32 block_y=8,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,profile,block_z=32 block_y=8 shared_memory=True,0,0,pass
+c9840e44e89a,colab_s2,2026-12-20T15:17:57.532936+00:00,changes,Tesla T4,cuda,,,True,,via20,3031950,float64,profile,join_probes=True material_table=True pad_rows=True,0,0,pass

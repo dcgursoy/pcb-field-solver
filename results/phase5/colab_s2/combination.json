@@ -1,0 +1,26 @@
+{
+  "float32": {
+    "changes": [
+      "join_probes",
+      "material_table",
+      "pad_rows"
+    ],
+    "options": {
+      "join_probes": true,
+      "material_table": true,
+      "pad_rows": true
+    }
+  },
+  "float64": {
+    "changes": [
+      "join_probes",
+      "material_table",
+      "pad_rows"
+    ],
+    "options": {
+      "join_probes": true,
+      "material_table": true,
+      "pad_rows": true
+    }
+  }
+}

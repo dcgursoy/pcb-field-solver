@@ -1,0 +1,8 @@
+T35 box-cpml-256 float32 plain: 0.01689, pass
+box-cpml-256 float32: median 2017 Mpt/s, 2000 to 2030, 121 steps
+T34 2N over N box-cpml-256 float32 plain: 2.003, pass
+T34 end over start box-cpml-256 float32 plain: 1.029, pass
+T35 box-cpml-256 float64 plain: -2.119e-05, pass
+box-cpml-256 float64: median 1053 Mpt/s, 1022 to 1075, 64 steps
+T34 2N over N box-cpml-256 float64 plain: 2.019, pass
+T34 end over start box-cpml-256 float64 plain: 1.023, pass

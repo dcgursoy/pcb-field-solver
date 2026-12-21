@@ -1,0 +1,84 @@
+float32: join_probes, material_table, pad_rows together
+float64: join_probes, material_table, pad_rows together
+T33 via80 float32 plain again: 0, pass
+via80 float32 plain again: plain takes 0.995 times as long, 0.994 to 1.000: noise band
+T33 via80 float32 join_probes=True material_table=True pad_rows=True: 1.096e-06, pass
+via80 float32 join_probes=True material_table=True pad_rows=True: plain takes 1.557 times as long, 1.551 to 1.563: helped
+T33 via80 float32 join_probes=True material_table=True pad_rows=True again: 0, pass
+via80 float32 join_probes=True material_table=True pad_rows=True again: join_probes=True material_table=True pad_rows=True takes 0.998 times as long, 0.988 to 1.003: noise band
+T33 via80 float32 material_table=True pad_rows=True: 0, pass
+via80 float32 material_table=True pad_rows=True: join_probes=True material_table=True pad_rows=True takes 0.767 times as long, 0.759 to 0.771: hurt
+T33 via80 float32 join_probes=True pad_rows=True: 1.096e-06, pass
+via80 float32 join_probes=True pad_rows=True: join_probes=True material_table=True pad_rows=True takes 0.883 times as long, 0.882 to 0.886: hurt
+T33 via80 float32 join_probes=True material_table=True: 0, pass
+via80 float32 join_probes=True material_table=True: join_probes=True material_table=True pad_rows=True takes 0.887 times as long, 0.883 to 0.890: hurt
+T33 via80 float64 plain again: 0, pass
+via80 float64 plain again: plain takes 1.001 times as long, 1.000 to 1.001: noise band
+T33 via80 float64 join_probes=True material_table=True pad_rows=True: 1.684e-15, pass
+via80 float64 join_probes=True material_table=True pad_rows=True: plain takes 1.311 times as long, 1.306 to 1.312: helped
+T33 via80 float64 join_probes=True material_table=True pad_rows=True again: 0, pass
+via80 float64 join_probes=True material_table=True pad_rows=True again: join_probes=True material_table=True pad_rows=True takes 1.001 times as long, 0.997 to 1.004: noise band
+T33 via80 float64 material_table=True pad_rows=True: 0, pass
+via80 float64 material_table=True pad_rows=True: join_probes=True material_table=True pad_rows=True takes 0.886 times as long, 0.880 to 0.893: hurt
+T33 via80 float64 join_probes=True pad_rows=True: 1.684e-15, pass
+via80 float64 join_probes=True pad_rows=True: join_probes=True material_table=True pad_rows=True takes 0.930 times as long, 0.928 to 0.932: hurt
+T33 via80 float64 join_probes=True material_table=True: 0, pass
+via80 float64 join_probes=True material_table=True: join_probes=True material_table=True pad_rows=True takes 0.966 times as long, 0.961 to 0.971: hurt
+T33 via20 float32 plain again: 0, pass
+via20 float32 plain again: plain takes 1.001 times as long, 0.996 to 1.005: noise band
+T33 via20 float32 join_probes=True material_table=True pad_rows=True: 5.974e-07, pass
+via20 float32 join_probes=True material_table=True pad_rows=True: plain takes 1.367 times as long, 1.361 to 1.371: helped
+T33 via20 float32 join_probes=True material_table=True pad_rows=True again: 0, pass
+via20 float32 join_probes=True material_table=True pad_rows=True again: join_probes=True material_table=True pad_rows=True takes 0.997 times as long, 0.996 to 0.999: noise band
+T33 via20 float32 material_table=True pad_rows=True: 0, pass
+via20 float32 material_table=True pad_rows=True: join_probes=True material_table=True pad_rows=True takes 0.921 times as long, 0.919 to 0.922: hurt
+T33 via20 float32 join_probes=True pad_rows=True: 5.974e-07, pass
+via20 float32 join_probes=True pad_rows=True: join_probes=True material_table=True pad_rows=True takes 0.874 times as long, 0.874 to 0.876: hurt
+T33 via20 float32 join_probes=True material_table=True: 0, pass
+via20 float32 join_probes=True material_table=True: join_probes=True material_table=True pad_rows=True takes 0.873 times as long, 0.871 to 0.875: hurt
+T33 via20 float64 plain again: 0, pass
+via20 float64 plain again: plain takes 1.003 times as long, 1.002 to 1.003: noise band
+T33 via20 float64 join_probes=True material_table=True pad_rows=True: 1.374e-15, pass
+via20 float64 join_probes=True material_table=True pad_rows=True: plain takes 1.182 times as long, 1.181 to 1.182: helped
+T33 via20 float64 join_probes=True material_table=True pad_rows=True again: 0, pass
+via20 float64 join_probes=True material_table=True pad_rows=True again: join_probes=True material_table=True pad_rows=True takes 1.001 times as long, 0.998 to 1.002: noise band
+T33 via20 float64 material_table=True pad_rows=True: 0, pass
+via20 float64 material_table=True pad_rows=True: join_probes=True material_table=True pad_rows=True takes 0.963 times as long, 0.957 to 0.970: hurt
+T33 via20 float64 join_probes=True pad_rows=True: 1.374e-15, pass
+via20 float64 join_probes=True pad_rows=True: join_probes=True material_table=True pad_rows=True takes 0.923 times as long, 0.919 to 0.929: hurt
+T33 via20 float64 join_probes=True material_table=True: 0, pass
+via20 float64 join_probes=True material_table=True: join_probes=True material_table=True pad_rows=True takes 0.953 times as long, 0.948 to 0.958: hurt
+T35 box-cpml-256 float32 plain: 0.01689, pass
+T35 box-cpml-256 float32 plain: 0.01447, pass
+T33 box-cpml-256 float32 plain again: 0, pass
+box-cpml-256 float32 plain again: plain takes 1.000 times as long, 0.996 to 1.003: noise band
+T33 box-cpml-256 float32 join_probes=True material_table=True pad_rows=True: 5.244e-06, pass
+box-cpml-256 float32 join_probes=True material_table=True pad_rows=True: plain takes 1.167 times as long, 1.154 to 1.180: helped
+T33 box-cpml-256 float32 join_probes=True material_table=True pad_rows=True again: 0, pass
+box-cpml-256 float32 join_probes=True material_table=True pad_rows=True again: join_probes=True material_table=True pad_rows=True takes 0.998 times as long, 0.995 to 1.000: noise band
+T33 box-cpml-256 float32 material_table=True pad_rows=True: 0, pass
+box-cpml-256 float32 material_table=True pad_rows=True: join_probes=True material_table=True pad_rows=True takes 0.998 times as long, 0.996 to 0.999: no measurable effect
+T33 box-cpml-256 float32 join_probes=True pad_rows=True: 5.244e-06, pass
+box-cpml-256 float32 join_probes=True pad_rows=True: join_probes=True material_table=True pad_rows=True takes 0.836 times as long, 0.833 to 0.836: hurt
+T33 box-cpml-256 float32 join_probes=True material_table=True: 0, pass
+box-cpml-256 float32 join_probes=True material_table=True: join_probes=True material_table=True pad_rows=True takes 0.998 times as long, 0.996 to 1.002: no measurable effect
+T35 box-cpml-256 float64 plain: 0.001187, pass
+T35 box-cpml-256 float64 plain: -2.119e-05, pass
+T33 box-cpml-256 float64 plain again: 0, pass
+box-cpml-256 float64 plain again: plain takes 1.001 times as long, 0.994 to 1.007: noise band
+T33 box-cpml-256 float64 join_probes=True material_table=True pad_rows=True: 9.776e-15, pass
+box-cpml-256 float64 join_probes=True material_table=True pad_rows=True: plain takes 1.063 times as long, 1.057 to 1.071: helped
+T33 box-cpml-256 float64 join_probes=True material_table=True pad_rows=True again: 0, pass
+box-cpml-256 float64 join_probes=True material_table=True pad_rows=True again: join_probes=True material_table=True pad_rows=True takes 1.000 times as long, 0.996 to 1.001: noise band
+T33 box-cpml-256 float64 material_table=True pad_rows=True: 0, pass
+box-cpml-256 float64 material_table=True pad_rows=True: join_probes=True material_table=True pad_rows=True takes 0.999 times as long, 0.995 to 1.001: no measurable effect
+T33 box-cpml-256 float64 join_probes=True pad_rows=True: 9.776e-15, pass
+box-cpml-256 float64 join_probes=True pad_rows=True: join_probes=True material_table=True pad_rows=True takes 0.937 times as long, 0.931 to 0.942: hurt
+T33 box-cpml-256 float64 join_probes=True material_table=True: 0, pass
+box-cpml-256 float64 join_probes=True material_table=True: join_probes=True material_table=True pad_rows=True takes 0.999 times as long, 0.997 to 1.002: no measurable effect
+join_probes: kept yes, gains 1.304 together
+material_table: kept yes, gains 1.197 together
+mixed_precision: kept no, not combined; float64: cannot be combined with material_table, which gained more alone
+shared_memory: kept no, did not help alone on any case of the rule
+pad_rows: kept no, gains less than 15 % together
+one_kernel: kept no, loses more than 3 % alone: 0.630 on box-cpml-256 float64

@@ -1,0 +1,86 @@
+T33 via80 float32 plain again: 0, pass
+via80 float32 plain again: plain takes 0.994 times as long, 0.993 to 0.999: noise band
+T33 via80 float32 material_table=True: 1.096e-06, pass
+via80 float32 material_table=True: plain takes 1.111 times as long, 1.109 to 1.111: helped
+T33 via80 float32 pad_rows=True: 0, pass
+via80 float32 pad_rows=True: plain takes 1.059 times as long, 1.056 to 1.061: helped
+T33 via80 float32 one_kernel=True: 0, pass
+via80 float32 one_kernel=True: plain takes 0.912 times as long, 0.907 to 0.916: hurt
+T33 via80 float32 block_z=32 block_y=8 again: 0, pass
+via80 float32 block_z=32 block_y=8 again: block_z=32 block_y=8 takes 0.994 times as long, 0.992 to 0.998: noise band
+T33 via80 float32 block_z=32 block_y=8 shared_memory=True: 0, pass
+via80 float32 block_z=32 block_y=8 shared_memory=True: block_z=32 block_y=8 takes 1.010 times as long, 1.008 to 1.012: no measurable effect
+T33 via80 float64 plain again: 0, pass
+via80 float64 plain again: plain takes 1.001 times as long, 0.999 to 1.004: noise band
+T33 via80 float64 material_table=True: 1.684e-15, pass
+via80 float64 material_table=True: plain takes 1.111 times as long, 1.102 to 1.113: helped
+T33 via80 float64 mixed_precision=True: 3.116e-06, pass
+via80 float64 mixed_precision=True: plain takes 1.053 times as long, 1.049 to 1.055: helped
+T33 via80 float64 pad_rows=True: 0, pass
+via80 float64 pad_rows=True: plain takes 1.029 times as long, 1.025 to 1.030: no measurable effect
+T33 via80 float64 one_kernel=True: 0, pass
+via80 float64 one_kernel=True: plain takes 0.713 times as long, 0.710 to 0.715: hurt
+T33 via80 float64 block_z=32 block_y=8 again: 0, pass
+via80 float64 block_z=32 block_y=8 again: block_z=32 block_y=8 takes 1.001 times as long, 1.001 to 1.002: noise band
+T33 via80 float64 block_z=32 block_y=8 shared_memory=True: 0, pass
+via80 float64 block_z=32 block_y=8 shared_memory=True: block_z=32 block_y=8 takes 1.001 times as long, 1.000 to 1.002: no measurable effect
+T33 via20 float32 plain again: 0, pass
+via20 float32 plain again: plain takes 1.001 times as long, 1.000 to 1.001: noise band
+T33 via20 float32 material_table=True: 5.974e-07, pass
+via20 float32 material_table=True: plain takes 1.110 times as long, 1.104 to 1.114: helped
+T33 via20 float32 pad_rows=True: 0, pass
+via20 float32 pad_rows=True: plain takes 1.105 times as long, 1.104 to 1.106: helped
+T33 via20 float32 one_kernel=True: 0, pass
+via20 float32 one_kernel=True: plain takes 0.831 times as long, 0.830 to 0.832: hurt
+T33 via20 float32 block_z=32 block_y=8 again: 0, pass
+via20 float32 block_z=32 block_y=8 again: block_z=32 block_y=8 takes 1.001 times as long, 1.000 to 1.003: noise band
+T33 via20 float32 block_z=32 block_y=8 shared_memory=True: 0, pass
+via20 float32 block_z=32 block_y=8 shared_memory=True: block_z=32 block_y=8 takes 1.014 times as long, 1.013 to 1.017: no measurable effect
+T33 via20 float64 plain again: 0, pass
+via20 float64 plain again: plain takes 1.002 times as long, 1.001 to 1.003: noise band
+T33 via20 float64 material_table=True: 1.374e-15, pass
+via20 float64 material_table=True: plain takes 1.104 times as long, 1.101 to 1.104: helped
+T33 via20 float64 mixed_precision=True: 3.684e-07, pass
+via20 float64 mixed_precision=True: plain takes 1.022 times as long, 1.018 to 1.023: no measurable effect
+T33 via20 float64 pad_rows=True: 0, pass
+via20 float64 pad_rows=True: plain takes 1.039 times as long, 1.038 to 1.042: helped
+T33 via20 float64 one_kernel=True: 0, pass
+via20 float64 one_kernel=True: plain takes 0.645 times as long, 0.644 to 0.646: hurt
+T33 via20 float64 block_z=32 block_y=8 again: 0, pass
+via20 float64 block_z=32 block_y=8 again: block_z=32 block_y=8 takes 1.005 times as long, 1.003 to 1.007: noise band
+T33 via20 float64 block_z=32 block_y=8 shared_memory=True: 0, pass
+via20 float64 block_z=32 block_y=8 shared_memory=True: block_z=32 block_y=8 takes 1.004 times as long, 1.002 to 1.007: no measurable effect
+T35 box-cpml-256 float32 plain: 0.01689, pass
+T35 box-cpml-256 float32 plain: 0.01447, pass
+T33 box-cpml-256 float32 plain again: 0, pass
+box-cpml-256 float32 plain again: plain takes 1.002 times as long, 1.002 to 1.003: noise band
+T33 box-cpml-256 float32 material_table=True: 5.244e-06, pass
+box-cpml-256 float32 material_table=True: plain takes 1.163 times as long, 1.149 to 1.177: helped
+T33 box-cpml-256 float32 one_kernel=True: 0, pass
+box-cpml-256 float32 one_kernel=True: plain takes 0.736 times as long, 0.735 to 0.742: hurt
+T33 box-cpml-256 float32 block_z=32 block_y=8 again: 0, pass
+box-cpml-256 float32 block_z=32 block_y=8 again: block_z=32 block_y=8 takes 1.003 times as long, 1.003 to 1.004: noise band
+T33 box-cpml-256 float32 block_z=32 block_y=8 shared_memory=True: 0, pass
+box-cpml-256 float32 block_z=32 block_y=8 shared_memory=True: block_z=32 block_y=8 takes 1.017 times as long, 1.017 to 1.017: no measurable effect
+T35 box-cpml-256 float64 plain: 0.001187, pass
+T35 box-cpml-256 float64 plain: -2.119e-05, pass
+T33 box-cpml-256 float64 plain again: 0, pass
+box-cpml-256 float64 plain again: plain takes 1.000 times as long, 0.995 to 1.005: noise band
+T33 box-cpml-256 float64 material_table=True: 9.776e-15, pass
+box-cpml-256 float64 material_table=True: plain takes 1.058 times as long, 1.052 to 1.067: helped
+T33 box-cpml-256 float64 mixed_precision=True: 3.324e-06, pass
+box-cpml-256 float64 mixed_precision=True: plain takes 0.989 times as long, 0.978 to 0.994: no measurable effect
+T33 box-cpml-256 float64 one_kernel=True: 0, pass
+box-cpml-256 float64 one_kernel=True: plain takes 0.630 times as long, 0.629 to 0.633: hurt
+T33 box-cpml-256 float64 block_z=32 block_y=8 again: 0, pass
+box-cpml-256 float64 block_z=32 block_y=8 again: block_z=32 block_y=8 takes 1.002 times as long, 1.002 to 1.003: noise band
+T33 box-cpml-256 float64 block_z=32 block_y=8 shared_memory=True: 0, pass
+box-cpml-256 float64 block_z=32 block_y=8 shared_memory=True: block_z=32 block_y=8 takes 0.999 times as long, 0.996 to 1.003: no measurable effect
+T33 rows-255 float32 plain again: 0, pass
+rows-255 float32 plain again: plain takes 1.002 times as long, 1.001 to 1.009: noise band
+T33 rows-255 float32 pad_rows=True: 0, pass
+rows-255 float32 pad_rows=True: plain takes 1.163 times as long, 1.160 to 1.166: helped
+T33 rows-257 float32 plain again: 0, pass
+rows-257 float32 plain again: plain takes 1.000 times as long, 1.000 to 1.000: noise band
+T33 rows-257 float32 pad_rows=True: 0, pass
+rows-257 float32 pad_rows=True: plain takes 1.122 times as long, 1.120 to 1.122: helped

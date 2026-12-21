@@ -3499,3 +3499,171 @@ Times of a rehearsal cannot decide, so every change that was measured enters, an
   together at exactly 0.97 cannot be tested: the gain is 1 / median, which is never exactly 0.97 in floating point.
 
 **Open:** all of session 2 on a GPU.
+
+### V-016: the second session on Colab (2026-12-20)
+
+Session 2 of D-047 ran on a Tesla T4 (compute capability 7.5, driver 580.82.07, CUDA 13.0, ECC on) at commit
+c9840e4, from 14:48 UTC for 31.9 minutes. All 15 stages passed; none reached its time limit. The files are in
+`results/phase5/colab_s2/`, without the 15 reports of Nsight Compute (`*.ncu-rep`, 9.9 MB): their tables are in
+`ncu/*.txt` and `ncu/*.json`. Every number below comes from `analysis/phase5_session2.py`, which reads these files and
+those of session 1, runs nothing and writes `findings.txt`. A ratio is t(plain) / t(variant), the median of five
+paired runs, as in D-036.
+
+**Time.** The plan of D-047, at the rates of session 1, was 33.2 minutes; the session took 31.9. Four stages took
+longer than planned by more than 10 s, all within their limits: the build 48.5 s (planned 36.2), the build without
+fused multiply-adds 43.2 s (30.0), the sanitizer 224.7 s (189.6, limit 300) and `ncu-changes` 136.9 s (114.0). The
+stage `changes` took 651.4 s (669.8 planned) and `combination` 563.7 s. The combination was planned for the largest
+set that the solvers accept, 42 pairs; with three changes per precision it had 36, which at 16.3 s per pair would
+have taken 588.1 s. As no stage reached its limit, the question of D-041, whether a stage stopped at its limit also
+stops its processes, is still untested.
+
+**The checks.**
+
+| Test | Result | Limit |
+|---|---|---|
+| the GPU tests | 107 passed | |
+| T30b long | 44 passed | |
+| compute-sanitizer | 107 passed, 0 errors; the planted write past the end was found | |
+| T31 | identical to NumPy in all 200 cases | identical |
+| T33 | 41 passed in `changes`, 36 in `combination` | |
+| T34, 2N over N steps, start; end | 2.001 and 2.000; 2.003 and 2.019 | 2 within 3 % |
+| T34, end over start | 1.029 (single), 1.023 (double) | 1 within 5 % |
+| T35 | 12 passed, the largest 1.69 % (single, 256³) | 2 % |
+
+`correctness.csv` has 110 rows and all pass; the 15 rows `profile` say that `ncu` saw the kernels, grids and blocks
+that each solver was meant to launch. The script computes the ratios again from the 770 timed runs of `pairs.csv`, and
+the median, range, noise band and verdict of all 77 rows of `verdicts.csv` follow from them. The work of each stage
+was what D-047 planned: 41 pairs in `changes`, 15 profiles, 107 short and 44 long GPU tests, 200 variants of T31.
+In T33 the kernels with shared memory and the one kernel for h and E gave results identical to plain after 200 steps,
+in both precisions, although their limits allowed 2e-5 and 5e-14. The material table differed by at most 5.24e-6 in
+single and 9.78e-15 in double, mixed precision by 3.32e-6. Plain on `box-cpml` 256³ ran at
+2075 and 1077 Mpt/s at the start (single, double) and at 2017 and 1053 at the end. Before the 810 timed runs the SM
+clock read 630 to 1560 MHz (median 1245), and `nvidia-smi` reported the throttle reason 0x4 before every one of them.
+Such a clock is why speeds are compared only in pairs, against the noise band of each case (D-036).
+
+**Each change alone** (the median of five ratios; ranges and noise bands are in `findings.txt`):
+
+| Change | `via80` single; double | `via20` single; double | `box-cpml` 256³ single; double | Verdicts |
+|---|---|---|---|---|
+| material table | 1.111; 1.111 | 1.110; 1.104 | 1.163; 1.058 | helped in all six |
+| mixed precision | ; 1.053 | ; 1.022 | ; 0.989 | helped on `via80`, else no measurable effect |
+| shared memory, against 32 x 8 | 1.010; 1.001 | 1.014; 1.004 | 1.017; 0.999 | no measurable effect in all six |
+| padded rows | 1.059; 1.029 | 1.105; 1.039 | not measured (D-045) | helped in three of four |
+| one kernel for h and E | 0.912; 0.713 | 0.831; 0.645 | 0.736; 0.630 | hurt in all six |
+
+Padded rows also gained 1.163 on `rows-255` and 1.122 on `rows-257`. In single, all five ratios of shared memory
+were above the noise band on all three cases, but no median reached 1.03, so the verdict is "no measurable effect".
+
+**Which changes were combined.** The script repeated the rule of D-047 on `verdicts.csv` and gets the same as
+`combination.json`: joined probes (from V-015), the material table and padded rows, in both precisions. Shared
+memory did not help alone on any case, one kernel lost more than 3 % alone (0.630 on `box-cpml` 256³ in double),
+and mixed precision clashes with the table, which gained more alone in double. Padded rows entered without a ratio
+alone on `box-cpml` 256³; see the problems below.
+
+**The combination**, all three together against plain: `via80` 1.557 and 1.311, `via20` 1.367 and 1.182, `box-cpml`
+256³ 1.167 and 1.063 (single and double), all "helped". The gain of each change is the time of all without it over
+the time of all, with the range of its five ratios:
+
+| Change | `via80` single; double | `via20` single; double | `box-cpml` 256³ single; double | Needs | Stays |
+|---|---|---|---|---|---|
+| joined probes | 1.304 (1.297 to 1.318); 1.128 | 1.086; 1.039 | 1.002*; 1.001* | 1.15 | yes, 1.304 |
+| material table | 1.132; 1.075 | 1.144; 1.084 | 1.197 (1.196 to 1.201); 1.067 | 1.15 | yes, 1.197 |
+| padded rows | 1.127; 1.035 | 1.145 (1.143 to 1.148); 1.049 | 1.002*; 1.001* | 1.15 | no |
+
+\* no measurable effect, so this gain does not count. All others have the verdict "hurt", that is, the solver without
+the change was measurably slower. No gain is below 0.97. Padded rows reach 1.145 at most, below the 15 % that a change
+of 68 lines needs (D-047). The script's own check of `choice.csv` agrees with it in every row: the lines and the gain
+needed, the precisions in which a change was combined, the smallest and largest gain, and whether a change stays.
+
+**What stays, in both precisions: joined probes and the material table.** Mixed precision, shared memory, padded rows
+and one kernel are removed, with the slabs (V-015).
+
+**Bytes on `via20`.** `ncu` emptied the caches before each kernel, so its bytes are higher than those of the timed
+runs (V-015). They are compared between variants of the same profile, and with the bytes counted from the arrays
+(3 F + C + 2 P, see the script):
+
+| Variant | Single: measured, against plain | Counted, bound | Double: measured, against plain | Counted, bound |
+|---|---|---|---|---|
+| plain | 137.6 B | 105.3 B | 275.9 B | 210.6 B |
+| material table | 109.2 B, -20.7 % | 84.3 B, 1.249 | 211.6 B, -23.3 % | 165.6 B, 1.272 |
+| mixed precision | | | 253.8 B, -8.0 % | 186.6 B, 1.129 |
+| shared memory, against 32 x 8 | 139.8 B, -0.4 % | 105.3 B, 1.000 | 277.2 B, -0.5 % | 210.6 B, 1.000 |
+| padded rows | 134.3 B, -2.4 % | 105.3 B, 1.000 | 269.8 B, -2.2 % | 210.6 B, 1.000 |
+| one kernel | 151.9 B, +10.4 % | 81.3 B, 1.295 | 334.2 B, +21.1 % | 162.6 B, 1.295 |
+| the combination | 107.9 B, -21.6 % | 84.3 B, 1.249 | 212.0 B, -23.1 % | 165.6 B, 1.272 |
+
+**The predictions.**
+
+| Prediction | Measured | |
+|---|---|---|
+| 4.5, D-042: the table gains at least 10 % on `via20` in one precision | 1.110 and 1.104 | holds |
+| 4.5: and its bytes fall by at least 15 % | 20.7 % and 23.3 % | holds |
+| 4.6, D-044: shared memory does not help | no measurable effect in six of six | holds |
+| 4.6: the bytes from memory do not change (no limit was fixed) | -0.4 % and -0.5 % against plain on 32 x 8 | |
+| 4.7, D-043: mixed precision does not beat the table on `via20` | 1.022 against 1.104 | holds |
+| 4.8, D-046: in double a loss is expected | 0.713, 0.645, 0.630, all "hurt" | holds |
+| 4.8, D-046: in single it may gain | 0.912, 0.831, 0.736, all "hurt" | **refuted** |
+| D-045: padded rows read no more bytes than plain | -2.4 % and -2.2 % | holds |
+
+- The table gains less than its bound: 1.110 of 1.249 on `via20` in single and 1.104 of 1.272 in double. It saves
+  43.7 % of the memory of fields and coefficients on `via20` in single and 46.9 % in double, as D-042 counted.
+- D-046 counted 22.8 % fewer bytes for one kernel, but only while the plane before is still in the 4 MiB L2 cache,
+  which on `via20` it put at 3.8 MiB in single and 6.0 to 7.6 MiB in double. So the count was a bound, not a
+  prediction. On `via20` the kernel moved more bytes than plain in both precisions, +10.4 % and +21.1 %: the count
+  was not reached in either, also in single, where one plane is under 4 MiB.
+- Padded rows cost 4.9 % more device memory on `via20` (counted).
+
+**Is the decision on mixed precision plausible?** Alone in double the table beat it on every case of the rule: 1.111
+against 1.053 on `via80`, 1.104 against 1.022 on `via20`, 1.058 against 0.989 on `box-cpml` 256³. On `via20` the table
+also saves more bytes, measured (23.3 % against 8.0 %) and counted (a bound of 1.272 against 1.129). So any of these
+would have chosen the table. What the data cannot show is the gain of mixed precision together with joined probes and
+padded rows, since that combination was never timed.
+
+**Is the loss of one kernel plausible?** The five ratios on `box-cpml` 256³ in double lie from 0.629 to 0.633,
+far outside the noise band of 0.995 to 1.005, and on `via80`, `via20` and in single the kernel lost too. Its results
+were identical to plain in T33, and `ncu` saw only `update_h_and_e_kernel` on `via20`, with the grid (14, 22, 82)
+and the block (32, 4, 1) of plain. So the solver that was timed computed the right numbers with the kernel it was
+meant to use, with as many threads as plain. What the data show about the cause:
+
+- on `via20` the kernel read and wrote 10.4 % more bytes than plain in single and 21.1 % more in double, where
+  D-046 counted 22.8 % fewer with the neighbors in the cache. Measured over counted it is 1.87 and 2.06, against
+  1.31 for plain;
+- the excess is in the reads. In double the kernel read 264.0 B per point where 105.3 B are counted (2.51 times),
+  plain 209.7 B where 153.3 B are counted (1.37 times). It wrote 70.3 B and plain 66.2 B, with 57.3 B counted for both.
+  In single: 118.2 B read where 52.7 B are counted, plain 105.2 B where 76.7 B. D-046 said that its bound holds only
+  while the neighbors one plane away are still in the cache, and expected that to fail on `via20` in double. These
+  reads fit a kernel that finds them there less often than counted, but the two counters do not say which values
+  were read more than once;
+- the time fell further than the bytes rose: the ratio of times over the ratio of bytes is 0.917 in single and 0.781
+  in double. For the table it is 0.881 and 0.847, so time does not simply follow the bytes of this profile either;
+- session 2 collected only `dram__bytes_read` and `dram__bytes_write`, and only on `via20`. There are no counters of
+  registers, occupancy, stalls or the 64-bit units for this kernel, and no profile of `box-cpml` 256³. The registers
+  per thread in D-046 come from a trial with `ptxas`; how many threads were active per multiprocessor was not
+  measured. Whether the rest of the loss comes from the twice as many operations (D-046), from fewer active
+  threads, or from something else, these files cannot tell.
+
+**Problems found.** None in the data: every row of `verdicts.csv` follows from the timed runs, and `choice.csv` and
+`combination.json` follow from `verdicts.csv` by the rule of D-047 as `bench_fdtd.py` applies it. Two points of the
+documents:
+
+- D-047 says that a change has to be measured alone on all cases of the rule. `bench_fdtd.py`
+  (`why_not_combined`) asks this only for the cases of the rule on which the change is measured, and padded rows were
+  measured on `via80` and `via20` only, on purpose (D-045). So they entered the combination without a ratio alone on
+  `box-cpml` 256³, which the text of D-047 would not have allowed. The script reports the missing cases and follows
+  `bench_fdtd.py`, so that its choice can be compared. Padded rows do not stay either way. The gains of joined probes
+  and the table were measured next to padded rows, as D-047 allows for a change that is dropped; what joined probes
+  gain next to the table alone was not measured. Session 3 measures the final code. D-048 has to state which of the
+  two is the rule.
+- Plan item 19 names its log entry D-037, which exists. It takes the next free number, D-048.
+
+**For commit 19 (D-048), then session 3:**
+
+- Remove mixed precision, shared memory, padded rows, one kernel for h and E, and the slabs, from the solvers, the
+  bindings, Python, the scripts and the tests. D-048 names this commit as the last that contains them. What remains
+  next to the plain kernels is the kernel for E with the table, and the joined probes.
+- Make joined probes and the material table the defaults, in both precisions, and keep the plain kernels and the
+  per-probe launches selectable as the baseline. D-048 has to say what the default does with a model of more than 256
+  pairs, which the table refuses (D-042), and whether the options of the block shape stay.
+- The build without fused multiply-adds stays for T31 (V-015).
+- The full rehearsal on the CPU, CI green, then the list of session 3 (D-036, section 6): T30 to T35 on the cleaned
+  code, all curves again, plain and final, the via from model to S in both precisions, final `ncu`, the CPU of Colab.

@@ -1,0 +1,7 @@
+commit,session,started,stage,machine,device,threads,attempt,fused_multiply_adds,x86_64_v3,case,points,precision,change,lines,gain_needed,best_alone,combined_in,smallest_gain,largest_gain,kept,reason
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,,,,join_probes,95,1.15,,float32 float64,1.0006382279302453,1.3037181880347821,yes,gains 1.304 together
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,,,,material_table,117,1.15,1.1632112878263274,float32 float64,1.0668122869795016,1.1965196894156693,yes,gains 1.197 together
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,,,,mixed_precision,69,1.15,1.0534873056761285,,,,no,"not combined; float64: cannot be combined with material_table, which gained more alone"
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,,,,shared_memory,74,1.15,1.0167008268745117,,,,no,did not help alone on any case of the rule
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,,,,pad_rows,68,1.15,1.1046948958562388,float32 float64,1.000858776357167,1.1453214523739614,no,gains less than 15 % together
+c9840e44e89a,colab_s2,2026-12-20T15:07:32.741501+00:00,combination,Tesla T4,cuda,,,True,,,,,one_kernel,205,1.15,0.9119235873394426,,,,no,loses more than 3 % alone: 0.630 on box-cpml-256 float64

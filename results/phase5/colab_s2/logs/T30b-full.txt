@@ -1,0 +1,54 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0 -- /content/pcb-field-solver/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /content/pcb-field-solver
+configfile: pyproject.toml
+testpaths: tests
+collecting ... collected 1036 items / 992 deselected / 44 selected
+
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[cpml-float32-full] PASSED [  2%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[cpml-float64-full] PASSED [  4%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[pec-float32-full] PASSED [  6%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[pec-float64-full] PASSED [  9%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[pmc-float32-full] PASSED [ 11%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[pmc-float64-full] PASSED [ 13%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[mixed-float32-full] PASSED [ 15%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[mixed-float64-full] PASSED [ 18%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[cpml-float32-full] PASSED [ 20%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[cpml-float64-full] PASSED [ 22%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[pec-float32-full] PASSED [ 25%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[pec-float64-full] PASSED [ 27%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[pmc-float32-full] PASSED [ 29%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[pmc-float64-full] PASSED [ 31%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[mixed-float32-full] PASSED [ 34%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[mixed-float64-full] PASSED [ 36%]
+tests/test_fdtd_compiled.py::test_mixed_precision_on_the_gpu[cpml-full] PASSED [ 38%]
+tests/test_fdtd_compiled.py::test_mixed_precision_on_the_gpu[pec-full] PASSED [ 40%]
+tests/test_fdtd_compiled.py::test_mixed_precision_on_the_gpu[pmc-full] PASSED [ 43%]
+tests/test_fdtd_compiled.py::test_mixed_precision_on_the_gpu[mixed-full] PASSED [ 45%]
+tests/test_fdtd_compiled.py::test_shared_memory_on_the_gpu[cpml-float32-full] PASSED [ 47%]
+tests/test_fdtd_compiled.py::test_shared_memory_on_the_gpu[cpml-float64-full] PASSED [ 50%]
+tests/test_fdtd_compiled.py::test_shared_memory_on_the_gpu[pec-float32-full] PASSED [ 52%]
+tests/test_fdtd_compiled.py::test_shared_memory_on_the_gpu[pec-float64-full] PASSED [ 54%]
+tests/test_fdtd_compiled.py::test_shared_memory_on_the_gpu[pmc-float32-full] PASSED [ 56%]
+tests/test_fdtd_compiled.py::test_shared_memory_on_the_gpu[pmc-float64-full] PASSED [ 59%]
+tests/test_fdtd_compiled.py::test_shared_memory_on_the_gpu[mixed-float32-full] PASSED [ 61%]
+tests/test_fdtd_compiled.py::test_shared_memory_on_the_gpu[mixed-float64-full] PASSED [ 63%]
+tests/test_fdtd_compiled.py::test_one_kernel_on_the_gpu[cpml-float32-full] PASSED [ 65%]
+tests/test_fdtd_compiled.py::test_one_kernel_on_the_gpu[cpml-float64-full] PASSED [ 68%]
+tests/test_fdtd_compiled.py::test_one_kernel_on_the_gpu[pec-float32-full] PASSED [ 70%]
+tests/test_fdtd_compiled.py::test_one_kernel_on_the_gpu[pec-float64-full] PASSED [ 72%]
+tests/test_fdtd_compiled.py::test_one_kernel_on_the_gpu[pmc-float32-full] PASSED [ 75%]
+tests/test_fdtd_compiled.py::test_one_kernel_on_the_gpu[pmc-float64-full] PASSED [ 77%]
+tests/test_fdtd_compiled.py::test_one_kernel_on_the_gpu[mixed-float32-full] PASSED [ 79%]
+tests/test_fdtd_compiled.py::test_one_kernel_on_the_gpu[mixed-float64-full] PASSED [ 81%]
+tests/test_fdtd_compiled.py::test_largest_combinations_on_the_gpu[cpml-float32-full] PASSED [ 84%]
+tests/test_fdtd_compiled.py::test_largest_combinations_on_the_gpu[cpml-float64-full] PASSED [ 86%]
+tests/test_fdtd_compiled.py::test_largest_combinations_on_the_gpu[pec-float32-full] PASSED [ 88%]
+tests/test_fdtd_compiled.py::test_largest_combinations_on_the_gpu[pec-float64-full] PASSED [ 90%]
+tests/test_fdtd_compiled.py::test_largest_combinations_on_the_gpu[pmc-float32-full] PASSED [ 93%]
+tests/test_fdtd_compiled.py::test_largest_combinations_on_the_gpu[pmc-float64-full] PASSED [ 95%]
+tests/test_fdtd_compiled.py::test_largest_combinations_on_the_gpu[mixed-float32-full] PASSED [ 97%]
+tests/test_fdtd_compiled.py::test_largest_combinations_on_the_gpu[mixed-float64-full] PASSED [100%]
+
+================ 44 passed, 992 deselected in 74.88s (0:01:14) =================

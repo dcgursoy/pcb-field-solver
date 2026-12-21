@@ -1,0 +1,232 @@
+Session 2, commit c9840e4, Tesla T4
+  started 2026-12-20 14:48 UTC, driver 580.82.07, Cuda compilation tools, release 13.0, V13.0.88
+Stages: 15 of 15 passed
+
+Durations against the time plan of D-047 (rates of session 1)
+  gpu: passed, 0.2 s, planned 0.2 s, limit 60 s
+  build: passed, 48.5 s, planned 36.2 s, limit 600 s
+  smoke: passed, 2.1 s, planned 2.1 s, limit 180 s
+  tests: passed, 13.2 s, planned 18.9 s, limit 300 s
+  sanitizer-finds-mistake: passed, 0.8 s, planned 0.8 s, limit 120 s
+  sanitizer: passed, 224.7 s, planned 189.6 s, limit 300 s
+  build-unfused: passed, 43.2 s, planned 30.0 s, limit 600 s
+  smoke-unfused: passed, 1.7 s, planned 1.5 s, limit 180 s
+  T31: passed, 26.1 s, planned 38.5 s, limit 360 s
+  T30b-full: passed, 75.4 s, planned 88.0 s, limit 360 s
+  steady-start: passed, 63.9 s, planned 60.4 s, limit 240 s
+  changes: passed, 651.4 s, planned 669.8 s, limit 900 s
+  combination: passed, 563.7 s, planned 686.1 s, limit 900 s
+  steady-end: passed, 61.1 s, planned 57.7 s, limit 240 s
+  ncu-changes: passed, 136.9 s, planned 114.0 s, limit 480 s
+  all stages: 31.9 min, planned 33.2 min
+  work done: changes 41, ncu-changes 15, tests 107, T30b-full 44, T31 200; the same as planned in D-047: True
+  combination: planned for at most 42 pairs; 36 ran, which at 16.3 s per pair would take 588.1 s
+  the last stage ended in minute 31.9
+
+The checks
+  GPU tests: 107 passed
+  compute-sanitizer: 107 passed, 0 errors; the planted write past the end: 1 error, exit status 86
+  T30b long: 44 passed
+  T31: identical to NumPy in 200 of 200 cases
+  changes T33: 41 x pass
+  changes T35: 4 x pass
+  changes profile: 15 x pass
+  combination T33: 36 x pass
+  combination T35: 4 x pass
+  steady T34 2N over N: 4 x pass
+  steady T34 end over start: 2 x pass
+  steady T35: 4 x pass
+  correctness.csv: 110 of 110 rows pass
+  verdicts.csv against the 770 timed runs of pairs.csv: median, range, band and verdict follow from them in 77 of 77 rows
+  plain on box-cpml-256 at the start: float32 2075 Mpt/s, 2N over N 2.001; float64 1077 Mpt/s, 2N over N 2.000
+  plain on box-cpml-256 at the end: float32 2017 Mpt/s, 2N over N 2.003; float64 1053 Mpt/s, 2N over N 2.019
+  T34 end over start: float32 1.029, float64 1.023
+  T35: largest |measured / counted - 1| 0.0169 (float32 box-cpml-256), limit 0.02
+  T33, the largest difference of each variant after 200 steps, and its limit:
+    changes float32 block_z=32 block_y=8 again: 0, limit identical
+    changes float32 block_z=32 block_y=8 shared_memory=True: 0, limit 2e-05
+    changes float32 material_table=True: 5.24e-06, limit 2e-05
+    changes float32 one_kernel=True: 0, limit 2e-05
+    changes float32 pad_rows=True: 0, limit identical
+    changes float32 plain again: 0, limit identical
+    changes float64 block_z=32 block_y=8 again: 0, limit identical
+    changes float64 block_z=32 block_y=8 shared_memory=True: 0, limit 5e-14
+    changes float64 material_table=True: 9.78e-15, limit 5e-14
+    changes float64 mixed_precision=True: 3.32e-06, limit 2e-05
+    changes float64 one_kernel=True: 0, limit 5e-14
+    changes float64 pad_rows=True: 0, limit identical
+    changes float64 plain again: 0, limit identical
+    combination float32 join_probes=True material_table=True: 0, limit 2e-05
+    combination float32 join_probes=True material_table=True pad_rows=True: 5.24e-06, limit 2e-05
+    combination float32 join_probes=True material_table=True pad_rows=True again: 0, limit 2e-05
+    combination float32 join_probes=True pad_rows=True: 5.24e-06, limit 2e-05
+    combination float32 material_table=True pad_rows=True: 0, limit 2e-05
+    combination float32 plain again: 0, limit identical
+    combination float64 join_probes=True material_table=True: 0, limit 5e-14
+    combination float64 join_probes=True material_table=True pad_rows=True: 9.78e-15, limit 5e-14
+    combination float64 join_probes=True material_table=True pad_rows=True again: 0, limit 5e-14
+    combination float64 join_probes=True pad_rows=True: 9.78e-15, limit 5e-14
+    combination float64 material_table=True pad_rows=True: 0, limit 5e-14
+    combination float64 plain again: 0, limit identical
+  SM clock before the 810 timed runs: 630 to 1560 MHz, median 1245; throttle reasons 0x0000000000000004; ECC Enabled
+
+Each change alone (median of five ratios, their range, the noise band, verdict)
+  material_table, against plain:
+    via80 float32: 1.111 (1.109 to 1.111), band 0.993 to 0.999, helped
+    via80 float64: 1.111 (1.102 to 1.113), band 0.999 to 1.004, helped
+    via20 float32: 1.110 (1.104 to 1.114), band 1.000 to 1.001, helped
+    via20 float64: 1.104 (1.101 to 1.104), band 1.001 to 1.003, helped
+    box-cpml-256 float32: 1.163 (1.149 to 1.177), band 1.002 to 1.003, helped
+    box-cpml-256 float64: 1.058 (1.052 to 1.067), band 0.995 to 1.005, helped
+  mixed_precision, against plain:
+    via80 float64: 1.053 (1.049 to 1.055), band 0.999 to 1.004, helped
+    via20 float64: 1.022 (1.018 to 1.023), band 1.001 to 1.003, no measurable effect, all five above the band
+    box-cpml-256 float64: 0.989 (0.978 to 0.994), band 0.995 to 1.005, no measurable effect
+  shared_memory, against block_z=32 block_y=8:
+    via80 float32: 1.010 (1.008 to 1.012), band 0.992 to 0.998, no measurable effect, all five above the band
+    via80 float64: 1.001 (1.000 to 1.002), band 1.001 to 1.002, no measurable effect
+    via20 float32: 1.014 (1.013 to 1.017), band 1.000 to 1.003, no measurable effect, all five above the band
+    via20 float64: 1.004 (1.002 to 1.007), band 1.003 to 1.007, no measurable effect
+    box-cpml-256 float32: 1.017 (1.017 to 1.017), band 1.003 to 1.004, no measurable effect, all five above the band
+    box-cpml-256 float64: 0.999 (0.996 to 1.003), band 1.002 to 1.003, no measurable effect
+  pad_rows, against plain:
+    via80 float32: 1.059 (1.056 to 1.061), band 0.993 to 0.999, helped
+    via80 float64: 1.029 (1.025 to 1.030), band 0.999 to 1.004, no measurable effect, all five above the band
+    via20 float32: 1.105 (1.104 to 1.106), band 1.000 to 1.001, helped
+    via20 float64: 1.039 (1.038 to 1.042), band 1.001 to 1.003, helped
+    rows-255 float32: 1.163 (1.160 to 1.166), band 1.001 to 1.009, helped
+    rows-257 float32: 1.122 (1.120 to 1.122), band 1.000 to 1.000, helped
+  one_kernel, against plain:
+    via80 float32: 0.912 (0.907 to 0.916), band 0.993 to 0.999, hurt
+    via80 float64: 0.713 (0.710 to 0.715), band 0.999 to 1.004, hurt
+    via20 float32: 0.831 (0.830 to 0.832), band 1.000 to 1.001, hurt
+    via20 float64: 0.645 (0.644 to 0.646), band 1.001 to 1.003, hurt
+    box-cpml-256 float32: 0.736 (0.735 to 0.742), band 1.002 to 1.003, hurt
+    box-cpml-256 float64: 0.630 (0.629 to 0.633), band 0.995 to 1.005, hurt
+
+Which changes enter the combination (D-047, applied again here)
+  join_probes: enters (V-015)
+  material_table: enters
+  mixed_precision: enters
+  shared_memory: did not help alone on any case of the rule
+  pad_rows: enters; not measured alone on box-cpml-256 float32, box-cpml-256 float64
+  one_kernel: loses more than 3 % alone: 0.630 on box-cpml-256 float64
+  float32: join_probes, material_table, pad_rows; the same in combination.json: True
+  float64: join_probes, material_table, pad_rows; the same in combination.json: True
+  double, the table against mixed precision alone: via80 1.111 against 1.053, via20 1.104 against 1.022, box-cpml-256 1.058 against 0.989
+
+The combination
+  via80 float32: all together 1.557 (1.551 to 1.563), band 0.994 to 1.000, helped; band of all together 0.988 to 1.003
+  via20 float32: all together 1.367 (1.361 to 1.371), band 0.996 to 1.005, helped; band of all together 0.996 to 0.999
+  box-cpml-256 float32: all together 1.167 (1.154 to 1.180), band 0.996 to 1.003, helped; band of all together 0.995 to 1.000
+  via80 float64: all together 1.311 (1.306 to 1.312), band 1.000 to 1.001, helped; band of all together 0.997 to 1.004
+  via20 float64: all together 1.182 (1.181 to 1.182), band 1.002 to 1.003, helped; band of all together 0.998 to 1.002
+  box-cpml-256 float64: all together 1.063 (1.057 to 1.071), band 0.994 to 1.007, helped; band of all together 0.996 to 1.001
+  Gain of each change together (time without it over time with all, range, verdict):
+    join_probes via80 float32: 1.304 (1.297 to 1.318), hurt, counts
+    join_probes via20 float32: 1.086 (1.085 to 1.088), hurt, counts
+    join_probes box-cpml-256 float32: 1.002 (1.001 to 1.004), no measurable effect, does not count
+    join_probes via80 float64: 1.128 (1.120 to 1.136), hurt, counts
+    join_probes via20 float64: 1.039 (1.031 to 1.045), hurt, counts
+    join_probes box-cpml-256 float64: 1.001 (0.999 to 1.005), no measurable effect, does not count
+    material_table via80 float32: 1.132 (1.128 to 1.134), hurt, counts
+    material_table via20 float32: 1.144 (1.141 to 1.144), hurt, counts
+    material_table box-cpml-256 float32: 1.197 (1.196 to 1.201), hurt, counts
+    material_table via80 float64: 1.075 (1.073 to 1.077), hurt, counts
+    material_table via20 float64: 1.084 (1.076 to 1.088), hurt, counts
+    material_table box-cpml-256 float64: 1.067 (1.061 to 1.074), hurt, counts
+    pad_rows via80 float32: 1.127 (1.123 to 1.133), hurt, counts
+    pad_rows via20 float32: 1.145 (1.143 to 1.148), hurt, counts
+    pad_rows box-cpml-256 float32: 1.002 (0.998 to 1.004), no measurable effect, does not count
+    pad_rows via80 float64: 1.035 (1.030 to 1.040), hurt, counts
+    pad_rows via20 float64: 1.049 (1.044 to 1.055), hurt, counts
+    pad_rows box-cpml-256 float64: 1.001 (0.998 to 1.003), no measurable effect, does not count
+
+What stays (D-036, D-047: a counted gain of at least what it needs, no loss of 3 %)
+  join_probes: 95 lines, needs 1.15, together 1.001 to 1.304; stays: yes
+    choice.csv: yes, gains 1.304 together; agrees: True
+  material_table: 117 lines, needs 1.15, together 1.067 to 1.197; stays: yes
+    choice.csv: yes, gains 1.197 together; agrees: True
+  mixed_precision: 69 lines, needs 1.15; stays: no
+    choice.csv: no, not combined; float64: cannot be combined with material_table, which gained more alone; agrees: True
+  shared_memory: 74 lines, needs 1.15; stays: no
+    choice.csv: no, did not help alone on any case of the rule; agrees: True
+  pad_rows: 68 lines, needs 1.15, together 1.001 to 1.145; stays: no
+    choice.csv: no, gains less than 15 % together; agrees: True
+  one_kernel: 205 lines, needs 1.15; stays: no
+    choice.csv: no, loses more than 3 % alone: 0.630 on box-cpml-256 float64; agrees: True
+  kept in float32: join_probes, material_table
+  kept in float64: join_probes, material_table
+
+Bytes of one step on via20, by ncu with the caches emptied before each kernel
+  (per point: measured, against the reference; counted, and the bound plain / counted)
+  float32 plain: 137.6 B, +0.0% against plain; counted 105.3 B, bound 1.000; measured over counted 1.31
+    kernels: update_e_kernel, update_h_kernel
+  float32 material_table=True: 109.2 B, -20.7% against plain; counted 84.3 B, bound 1.249; measured over counted 1.29
+    kernels: update_e_table_kernel, update_h_kernel
+  float32 block_z=32 block_y=8: 140.3 B, +1.9% against plain; counted 105.3 B, bound 1.000; measured over counted 1.33
+    kernels: update_e_kernel, update_h_kernel
+  float32 block_z=32 block_y=8 shared_memory=True: 139.8 B, -0.4% against block_z=32 block_y=8; counted 105.3 B, bound 1.000; measured over counted 1.33
+    kernels: update_e_kernel, update_h_shared_kernel
+  float32 pad_rows=True: 134.3 B, -2.4% against plain; counted 105.3 B, bound 1.000; measured over counted 1.28
+    kernels: update_e_kernel, update_h_kernel
+  float32 one_kernel=True: 151.9 B, +10.4% against plain; counted 81.3 B, bound 1.295; measured over counted 1.87
+    kernels: update_h_and_e_kernel
+  float32 join_probes=True material_table=True pad_rows=True: 107.9 B, -21.6% against plain; counted 84.3 B, bound 1.249; measured over counted 1.28
+    kernels: update_e_table_kernel, update_h_kernel
+  float64 plain: 275.9 B, +0.0% against plain; counted 210.6 B, bound 1.000; measured over counted 1.31
+    kernels: update_e_kernel, update_h_kernel
+  float64 material_table=True: 211.6 B, -23.3% against plain; counted 165.6 B, bound 1.272; measured over counted 1.28
+    kernels: update_e_table_kernel, update_h_kernel
+  float64 mixed_precision=True: 253.8 B, -8.0% against plain; counted 186.6 B, bound 1.129; measured over counted 1.36
+    kernels: update_e_mixed_kernel, update_h_kernel
+  float64 block_z=32 block_y=8: 278.5 B, +1.0% against plain; counted 210.6 B, bound 1.000; measured over counted 1.32
+    kernels: update_e_kernel, update_h_kernel
+  float64 block_z=32 block_y=8 shared_memory=True: 277.2 B, -0.5% against block_z=32 block_y=8; counted 210.6 B, bound 1.000; measured over counted 1.32
+    kernels: update_e_kernel, update_h_shared_kernel
+  float64 pad_rows=True: 269.8 B, -2.2% against plain; counted 210.6 B, bound 1.000; measured over counted 1.28
+    kernels: update_e_kernel, update_h_kernel
+  float64 one_kernel=True: 334.2 B, +21.1% against plain; counted 162.6 B, bound 1.295; measured over counted 2.06
+    kernels: update_h_and_e_kernel
+  float64 join_probes=True material_table=True pad_rows=True: 212.0 B, -23.1% against plain; counted 165.6 B, bound 1.272; measured over counted 1.28
+    kernels: update_e_table_kernel, update_h_kernel
+
+Time against bytes on via20: the ratio of times, and the ratio of times divided by
+  the ratio of measured bytes (1 if the time followed the bytes that ncu measured)
+  float32 material_table=True: time 1.110, bytes 1.260, time over bytes 0.881
+  float32 block_z=32 block_y=8 shared_memory=True: time 1.014, bytes 1.004, time over bytes 1.010
+  float32 pad_rows=True: time 1.105, bytes 1.025, time over bytes 1.078
+  float32 one_kernel=True: time 0.831, bytes 0.906, time over bytes 0.917
+  float32 join_probes=True material_table=True pad_rows=True: time 1.367, bytes 1.275, time over bytes 1.072
+  float64 material_table=True: time 1.104, bytes 1.304, time over bytes 0.847
+  float64 mixed_precision=True: time 1.022, bytes 1.087, time over bytes 0.940
+  float64 block_z=32 block_y=8 shared_memory=True: time 1.004, bytes 1.005, time over bytes 1.000
+  float64 pad_rows=True: time 1.039, bytes 1.023, time over bytes 1.016
+  float64 one_kernel=True: time 0.645, bytes 0.825, time over bytes 0.781
+  float64 join_probes=True material_table=True pad_rows=True: time 1.182, bytes 1.301, time over bytes 0.908
+
+Predictions (D-036, plan 4.5 to 4.8, D-042 to D-046)
+  4.5 table: via20 gains 1.110 and 1.104, at least 1.10 in one: holds; bytes fall 20.7% and 23.3%, at least 15%: holds
+    memory of fields and coefficients on via20, float32: 43.7% less
+    memory of fields and coefficients on via20, float64: 46.9% less
+  4.6 shared memory: helped on 0 of 6; no gain: holds; bytes -0.4% (single), -0.5% (double) against the same blocks
+  4.7 mixed precision: via20 1.022 against the table 1.104; does not beat the table: holds; bytes -8.0%, bound 1.129
+  4.8 one kernel, float32: 0.912, 0.831, 0.736 on via80, via20, box-cpml-256; bytes on via20 +10.4% where -22.8% were counted
+  4.8 one kernel, float64: 0.713, 0.645, 0.630 on via80, via20, box-cpml-256; bytes on via20 +21.1% where -22.8% were counted
+    in single it may gain (D-046): helped on 0 of 3: REFUTED
+    in double a loss is expected (D-046): hurt on 3 of 3: holds
+    the count assumes the plane before is still in the L2 cache (D-046), so it is a bound; fewer bytes than plain on via20 in: neither precision
+  padded rows: via80 float32 1.059, via80 float64 1.029, via20 float32 1.105, via20 float64 1.039, rows-255 float32 1.163, rows-257 float32 1.122; bytes on via20 -2.4% (single), -2.2% (double)
+    no more bytes from memory than plain (D-045): holds
+    device memory of the solver on via20, float32: +4.9% (counted)
+    device memory of the solver on via20, float64: +4.9% (counted)
+
+One kernel on box-cpml-256 in double, the largest loss
+  0.630 (0.629 to 0.633), band 0.995 to 1.005
+  T33 of one kernel against plain, all cases: largest 0
+  On via20, bytes read and written per point (measured by ncu; counted):
+    float32 plain: read 105.2 B, counted 76.7; written 32.4 B, counted 28.7; launches (grid, block) (14, 22, 82) x (32, 4, 1)
+    float32 one_kernel=True: read 118.2 B, counted 52.7; written 33.8 B, counted 28.7; launches (grid, block) (14, 22, 82) x (32, 4, 1)
+    float64 plain: read 209.7 B, counted 153.3; written 66.2 B, counted 57.3; launches (grid, block) (14, 22, 82) x (32, 4, 1)
+    float64 one_kernel=True: read 264.0 B, counted 105.3; written 70.3 B, counted 57.3; launches (grid, block) (14, 22, 82) x (32, 4, 1)
+  profiled only on via20; ncu collected only dram__bytes_read.sum, dram__bytes_write.sum
