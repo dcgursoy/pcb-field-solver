@@ -6,15 +6,16 @@ The goal is to compute characteristic impedance, S-parameters, crosstalk and via
 PCB stackup, and to validate the results against analytical solutions and an independent solver.
 
 **Status: Phases 0 to 5 done. One Phase 4 test, T28, fails and was accepted as a documented failure.**
-The 2D solver computes the impedance of microstrips, striplines and edge-coupled pairs. The 3D solver is
-validated in NumPy, and its CUDA version agrees with NumPy on a Tesla T4. Lines from a YAML stackup get
-ports, frequency-dependent impedance and S-parameters, checked against exact references and against
-openEMS; all Phase 3 tests (T1 to T14) pass. Phase 4 adds crosstalk between two traces and a via with and
-without return vias. Of its tests (T15 to T29), T28 fails: the via still changes too much between the two
-finest grids of the test, also on a second, finer set of grids. The via's results are therefore given with an
-estimated uncertainty, and Phase 4 is closed with that failure on record. Phase 5 measured and tuned the CUDA solver
-on the T4: on grids of 0.26 to 33 million points it updates 1716 to 2363 million points per second in single precision
-and 959 to 1120 in double ([Performance](#performance)).
+
+- **2D solver:** the impedance of microstrips, striplines and edge-coupled pairs.
+- **3D solver:** validated in NumPy, and its CUDA version agrees with NumPy on a Tesla T4. Lines from a YAML stackup get
+  ports, frequency-dependent impedance and S-parameters, checked against exact references and against openEMS. All
+  Phase 3 tests (T1 to T14) pass.
+- **Crosstalk and vias:** two coupled traces, and a via with and without return vias. Of the tests (T15 to T29), T28
+  fails: the via still changes too much between the two finest grids of the test, also on a second, finer set of grids.
+  The via's results are therefore given with an estimated uncertainty, and Phase 4 is closed with that failure on record.
+- **Speed on the T4:** the boxes with absorbing layers and the vias of [Performance](#performance), with 0.26 to 33
+  million points, run at 1716 to 2363 million points per second in single precision and at 959 to 1120 in double.
 
 | Phase | Content | State |
 |---|---|---|
@@ -388,8 +389,9 @@ in [via_converge_return.md](results/phase4/via_converge_return.md),
 ## Performance
 
 Speeds are in **Mpt/s**, million grid points per second. One point means all six field components advanced by one time
-step. Each speed is the median of five timed runs; building the model is not included. The method, the predictions and
-the limits were written down before the first measurement (D-036).
+step. Each speed is the median of five timed runs. Building the model is not included, and the source of the vias has
+ended before the first timed run, so its two launches per step are not in the times (D-037). The method, the
+predictions and the limits were written down before the first measurement (D-036).
 
 *Plain* is the direct translation of the update equations to CUDA, the baseline. *Final* is what the solver now does
 by default: plain with the two changes that were kept (below).
@@ -398,8 +400,9 @@ by default: plain with the two changes that were kept (below).
 
 From the last of three sessions on Google Colab ([colab_s3](results/phase5/colab_s3/), commit d118d57). `box-cpml` is a
 cubic box with absorbing layers on all faces. `via80` and `via20` are the via with return vias on cells of 80 and
-20 µm, with the 60 probes of its ports. Gain is the time of plain over the time of final; the two were timed one after
-the other. Memory is what the final solver takes on the GPU, with plain in brackets.
+20 µm, with the 60 probes of its ports (rows of points where a field is recorded at every step). Gain is the time of
+plain over the time of final; the two were timed one after the other. Memory is what the final solver takes on the GPU,
+in bytes (B) per point, with plain in brackets.
 
 | Case | Million points | Single: plain | Final | Gain | Double: plain | Final | Gain | B per point, single | B per point, double |
 |---|---|---|---|---|---|---|---|---|---|
@@ -411,16 +414,19 @@ the other. Memory is what the final solver takes on the GPU, with plain in brack
 | `via80` | 0.73 | 1234 | **1716** | 1.391 | 796 | **991** | 1.245 | 51.6 (80.3) | 80.3 (129.0) |
 | `via20` | 3.03 | 1628 | **1935** | 1.188 | 941 | **1036** | 1.101 | 35.3 (56.7) | 65.0 (110.7) |
 
-Every run is within 2 % of its median. The gain is largest on the vias, which have probes, and very small on big boxes
-in double: at 320³ the runs of plain and final overlap, so 1.008 does not count as a gain. On each case the five runs of
-plain came before those of final, so a gain of a few percent may be partly drift of the machine (V-017). 320³ is the
-largest grid that ran. In double it takes 1.87 GB of the T4's 15.6 GB.
+Every run is within 2 % of its median. The gain is by far the largest on `via80`, where the 60 launches for the probes
+weigh most, and very small on big boxes in double: at 320³ the runs of plain and final overlap, so 1.008 does not count
+as a gain. For each case the five runs of plain came before those of final. Plain took 2.3 and 2.5 % longer at the end of
+all these runs than at the start, which makes a gain look smaller. The drift within one case was not measured, so gains
+of a few percent are uncertain (V-017). 320³ is the largest grid that ran; a larger one was not tried. In double it
+takes 1.87 GB of the T4's 15.6 GB.
 
 ![Speed against grid size](figures/phase5_speed.png)
 
 Speed on the `box-cpml` grids in the same session, median and range of five runs, on a logarithmic scale. The dotted
 and the dashed line are the limits set by the memory bandwidth for plain and final, explained below. The CPU is that of
-the Colab machine.
+the Colab machine. Its points are moved a little to the side so that their bars do not cover each other. The bars of the
+GPU are too short to see.
 
 ![Gain of each change](figures/phase5_changes.png)
 
@@ -446,6 +452,8 @@ a bigger CPU would narrow the gap. The ratios hold for this CPU and this code on
 
 - The ratios use the medians. This CPU was not steady: in every row one or two of the five C++ runs were much slower
   than the others.
+- The C++ solver runs the plain arrays, and the T4 the tuned final solver. With plain on both, the T4 over C++ is 109,
+  63, 124, 69, 78 and 51 in the order of the table.
 - C++ is given with the number of threads that was faster, two on the boxes and one on `via80`. The second thread
   gained 4 % at most. In single, NumPy was at least as fast as the C++ solver on this machine: 1.24 times on 64³ and
   1.01 on 128³.
@@ -507,14 +515,16 @@ the code (D-048).
 ### How the results stayed the same
 
 - **Identical to NumPy in a special build.** By default the GPU computes a * b + c with one rounding in place of two (a
-  fused multiply-add), which NumPy does not. Built without it, the plain and the final kernels give exactly the numbers
-  of NumPy after 1000 steps, in all 72 cases (T31). This build was up to 3.4 % slower in session 1, so it is used for
-  tests only.
+  fused multiply-add), which NumPy does not. Built without it, the GPU gives exactly the numbers of NumPy after 1000
+  steps, in all 72 cases of test T31: nine variants of the solver, plain and final among them, with four sets of
+  boundaries in two precisions. This build ran at up to 3.4 % lower speed in session 1, measured with the plain
+  kernels, so it is used for tests only.
 - **The normal build** differs from NumPy by at most 2.13e-5 in single and 3.69e-14 in double after 1000 steps
   ([Validation](#3d-solver-1)).
 - **The via, from the model to S,** against the published S of the C++ solver. In double the largest change is 6.845e-10
   on `via80` and 6.944e-10 on `via20` (limit 1e-8), with the same number of steps. In single it is 1.457e-4 on `via80`
-  (limit 3e-4) and 1.374e-4 on `via20` (reported, no limit). `via20` in double took 235.2 s, in one run.
+  (limit 3e-4) and 1.374e-4 on `via20` (reported, no limit). `via20` in double took 235.2 s from the model to S,
+  measured once.
 
 ### Where the numbers are, and how to repeat them
 
@@ -525,7 +535,8 @@ the code (D-048).
   [below](#building-and-testing) on a T4. The stages of session 3 took 36.7 minutes. Speeds differ from session to
   session, so no ratio on this page mixes two of them.
 - `uv run --no-sync python analysis/phase5_report.py` writes the summary and both figures from the files in
-  `results/phase5/`.
+  `results/phase5/`, that is, the numbers on this page. A new session is written to `phase5_output/colab_s3/`. For its
+  numbers, add `phase5_output --figures phase5_output` to the command.
 
 ## Building and testing
 
