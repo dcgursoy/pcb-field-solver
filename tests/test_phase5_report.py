@@ -277,7 +277,8 @@ def test_missing_folders_are_named_and_the_rest_is_reported(report, tmp_path):
     text = (tmp_path / "summary.md").read_text()
     for name in ("laptop", "colab_s2", "colab_s3"):
         assert f"- `{name}`: not there yet" in text
-    assert "- `colab_s1` has no `pairs.csv`, `profile.csv`, `correctness.csv`, `choice.csv`" in text
+    missing = "`pairs.csv`, `profile.csv`, `correctness.csv`, `status.json`"
+    assert f"- `colab_s1` has no {missing}." in text
     assert "- `colab_s1`, triad: 120.0 GB/s (120.0 to 120.0)." in text
     # 5 Mpt/s (range 5 to 10) at 96 B per point against 120 GB/s: a limit of 1250 Mpt/s
     assert (
@@ -289,6 +290,20 @@ def test_missing_folders_are_named_and_the_rest_is_reported(report, tmp_path):
     assert "No folder has a choice.csv." in text
     assert (figures / "phase5_speed.png").exists()
     assert (figures / "phase5_changes.png").exists()
+
+
+def test_only_files_that_a_session_was_meant_to_write_are_missing(report, tmp_path):
+    for name in ("colab_s1", "colab_s2"):  # the committed files are complete
+        assert report.read_folder(ROOT / "results" / "phase5" / name)["missing"] == []
+    for name in report.FOLDERS:
+        (tmp_path / name).mkdir()
+    folders, _ = report.read_phase5(tmp_path)
+    every = ["throughput.csv", "memory.csv", "correctness.csv", "machine.json"]
+    # The laptop has no profiler and no status.json. Session 3 compares no changes.
+    assert sorted(folders["laptop"]["missing"]) == sorted([*every, "verdicts.csv"])
+    assert set(folders["colab_s2"]["missing"]) > {"choice.csv", "pairs.csv"}
+    assert not {"choice.csv", "pairs.csv", "verdicts.csv"} & set(folders["colab_s3"]["missing"])
+    assert set(folders["colab_s3"]["missing"]) > {"profile.csv", "status.json"}
 
 
 def test_the_report_agrees_with_v015_on_the_first_session(report):

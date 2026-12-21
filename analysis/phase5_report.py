@@ -4,7 +4,8 @@ Usage: uv run --no-sync python analysis/phase5_report.py [PHASE5_DIRECTORY] [--f
 
 The script reads the files that scripts/phase5_session.sh and scripts/laptop_benchmark.sh wrote in
 the folders laptop, colab_s1, colab_s2 and colab_s3 of PHASE5_DIRECTORY (by default results/phase5)
-and runs nothing. A folder or file that is not there yet is named in the summary and left out.
+and runs nothing. A folder or file that is not there yet is named in the summary and left out. Each
+folder is only asked for the files that its session was meant to write (WRITTEN_BY).
 
 A speed is the median of the five timed runs of a curve, with the smallest and largest of them as
 its range (D-036). As in phase5_session1.py, a CPU's runs of the first case at the end, marked
@@ -53,6 +54,16 @@ FILES = (
     "verdicts.csv",
     "choice.csv",
 )
+# The files that each session was meant to write (D-041, D-047, D-049). Only these are reported as
+# missing: session 1 had no choice to make, and session 3 compares no changes.
+EVERYWHERE = {"throughput.csv", "memory.csv", "correctness.csv", "machine.json"}
+ON_COLAB = EVERYWHERE | {"profile.csv", "status.json"}
+WRITTEN_BY = {
+    "laptop": EVERYWHERE | {"verdicts.csv"},  # the verdicts of the trial of compiler flags
+    "colab_s1": ON_COLAB | {"pairs.csv", "verdicts.csv"},
+    "colab_s2": ON_COLAB | {"pairs.csv", "verdicts.csv", "choice.csv"},
+    "colab_s3": ON_COLAB,
+}
 PRECISIONS = {"float32": "single", "float64": "double"}
 RULE_CASES = ("via80", "via20", "box-cpml-256")  # the cases of the rule of D-036
 # The changes that session 2 chose from (D-047), in the order of the figure.
@@ -81,23 +92,22 @@ SOLVER_NAMES = {"cpu": "C++", "numpy": "NumPy"}
 def read_folder(directory):
     """The files of one folder as lists of rows, and its JSON files as dictionaries.
 
-    None if the folder is not there. A file that is missing gives no rows; the names of the
-    missing files are kept under "missing".
+    None if the folder is not there. A file that is not there gives no rows. If the session was
+    meant to write it, its name is kept under "missing".
     """
     if not directory.is_dir():
         return None
-    folder = {"name": directory.name, "missing": []}
+    folder = {"name": directory.name}
     for name in FILES:
-        if (directory / name).exists():
-            folder[name] = read_rows(directory, name)
-        else:
-            folder[name] = []
-            folder["missing"].append(name)
+        folder[name] = read_rows(directory, name) if (directory / name).exists() else []
     for name in ("machine.json", "status.json"):
         path = directory / name
         folder[name] = json.loads(path.read_text()) if path.exists() else None
-        if folder[name] is None:
-            folder["missing"].append(name)
+    folder["missing"] = [
+        name
+        for name in (*FILES, "machine.json", "status.json")
+        if name in WRITTEN_BY[directory.name] and not (directory / name).exists()
+    ]
     return folder
 
 
