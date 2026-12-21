@@ -79,8 +79,10 @@ def main(arguments):
             reference = run_from_noise(NumpyFdtd(model, dtype), model, options.steps)
             problem = CompiledProblem(model, dtype)
             for variant in variants:
-                arguments = plain | variant
-                solver = CompiledFdtd(model, options.device, dtype, problem=problem, **arguments)
+                solver_options = plain | variant
+                solver = CompiledFdtd(
+                    model, options.device, dtype, problem=problem, **solver_options
+                )
                 run_from_noise(solver, model, options.steps)
                 label = " ".join(f"{key}={value}" for key, value in variant.items()) or "plain"
                 case = [options.device, name, dtype, label, sum(options.steps)]
