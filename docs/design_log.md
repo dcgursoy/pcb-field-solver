@@ -2471,7 +2471,8 @@ these grids. Referred to a fixed impedance they do, but T28 would still miss its
 **Limits of the results:** the stackup is lossless. The planes have no edges, so there are no resonances between
 them. The via is square and its sizes are assumptions. The traces run straight up to the ends of the coupled
 section. There is no outside reference for the dispersion of the two modes of a microstrip pair. The runs used the
-C++ CPU solver; the CUDA solver has not run a Phase 4 case. Speed is Phase 5.
+C++ CPU solver; the CUDA solver has not run a Phase 4 case. Speed is Phase 5. (2026-12-21: in Phase 5 it ran the via with
+return vias, T32 and T32b, V-015 and V-017. It has not run the other cases of Phase 4.)
 
 Where this differs from the plan: the plan calls the lossless crosstalk of long lines optimistic. Loss weakens and
 slows the edges, and which way that moves the peaks was not computed, so the README says only that.
@@ -4445,7 +4446,7 @@ Most of it existed, because each phase put its results into the README when it e
 | Asked for | Where it is | From |
 |---|---|---|
 | method | README, "Method" | Phases 1 to 4 |
-| every validation test, its reference and its error | README, "Validation", one table per phase | Phases 1 to 4 |
+| every validation test, its reference and its error | README, "Validation": one table per phase from Phases 1 to 4, the CUDA tests of Phase 5, and an overview of all tests | Phases 1 to 5; the overview and the table of T30 to T35 are from **Phase 6** |
 | performance results | README, "Performance", and `results/phase5/summary.md` | Phase 5 |
 | figure: impedance against trace width | `phase1_impedance_vs_width.png` | Phase 1 |
 | figure: S-parameters | `phase3_board.png`; of the via, `phase4_via.png` | Phases 3 and 4 |
