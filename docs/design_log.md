@@ -20,7 +20,7 @@ run it. Considered:
 
 Open question: can Nsight Compute read the hardware counters on Colab? One public project reports that
 it could on 2026-12-02 ([gpu-kernels](https://github.com/aryansahrawat16/gpu-kernels)).
-`scripts/gpu_check.py` tests it for this project.
+`scripts/gpu_check.py` tests it for this project. (Answered 2026-12-09: it can, V-002.)
 
 ### D-002: the local toolchain copies Colab's versions (2026-12-09)
 
@@ -102,7 +102,9 @@ all because they need a GPU. `scripts/gpu_check.sh` fails on the same machine, a
     does the same work.
   - Bytes written to memory: 74,287,680 counted, against 67,108,864 written by the kernel. The counter is
     10.7 % higher. The cause has not been investigated; it has to be understood before Phase 5 uses this
-    counter for conclusions about memory bandwidth.
+    counter for conclusions about memory bandwidth. (2026-12-21: the cause is still not known. Phase 5 calibrated the
+    counter instead, on a kernel that moves a known number of bytes: it counts about 9 % too much, within the limit
+    of D-036; V-015, V-017.)
 
 Phase 0 is complete.
 
@@ -1315,7 +1317,9 @@ B-017, D-025). Bugs found in committed code: B-014 to B-018.
 
 Still open, by decision: lumped ports (D-028); the box at 5 h for MD, which changes eps_eff (B-017, a report
 row); and the speed of the runs, which Phase 5 measures. The Phase 3 runs used the C++ CPU solver; the CUDA
-solver computes the same update (D-010) but has not run a Phase 3 case.
+solver computes the same update (D-010) but has not run a Phase 3 case. (2026-12-21: lumped ports were closed without
+implementing them, D-028. Phase 5 measured the speed on boxes and on the via, V-015 to V-017, not on the lines of
+Phase 3, and the CUDA solver has still not run one of these. The report row of MD stays as it is.)
 
 ## Phase 4: crosstalk and vias
 
@@ -1963,7 +1967,8 @@ Where this differs from the plan:
   not a bound: it assumes that the changes add and that the errors shrink in this way.
   `analysis/phase4_via_uncertainty.py` computes it without a run. The limit of T28 stays and the test is still
   a FAIL. Open: a set of grids that refines y under the traces is a decision of the lead. The grid of 28.3 µm
-  would not test it, since it has the same 4 cells there as the grid of 40 µm.
+  would not test it, since it has the same 4 cells there as the grid of 40 µm. (Answered 2026-12-15 by D-035 and
+  V-014, next point.)
 - **The second set of grids misses the limit too** (2026-12-15; D-035, V-014). 80, 40 and 20 µm, whose last step
   refines every axis at the copper: d2 = 1.38e-2 with return vias and 1.02e-2 without, against 1e-2, both in S11
   at 20 GHz. So the cause above is not the whole of it: the grids up to 20 µm are too coarse for this limit
@@ -2461,6 +2466,7 @@ miss, with the same limits and before its runs (D-035). It refines every axis in
 too, by a factor of 1.38 with return vias and by 2 % without. The changes are largest at 20 GHz and stay below 7e-3
 up to 10 GHz. With return vias S11 and S22, which are referred to the Zc of the model's own line, do not settle on
 these grids. Referred to a fixed impedance they do, but T28 would still miss its limit, in S21 (B-020, V-014).
+(Decided 2026-12-16: T28 stays a documented failure, see the closing entry below.)
 
 **Limits of the results:** the stackup is lossless. The planes have no edges, so there are no resonances between
 them. The via is square and its sizes are assumptions. The traces run straight up to the ends of the coupled
@@ -2848,7 +2854,7 @@ doubled, the reader finds both launches and the metric of each of the five secti
 **Not checked yet.** `ncu` on the laptop accepts the options of all five stages and then stops because there is no
 driver (trial, not kept in the repo). What it does with them on a GPU shows on Colab: which launches it skips and
 counts, and whether it repeats the whole program. If the reader fails there, nothing is lost: the output of `ncu` and
-its report are saved for every profile.
+its report are saved for every profile. (Answered 2026-12-18: all five stages gave their tables on a T4, V-015.)
 
 ### D-040: how T32 is run, and what counts as a pass (2026-12-16)
 
@@ -2873,7 +2879,8 @@ of D-036. The choices below were open and were made before any run on a GPU.
 **Checked so far, with the C++ solver only** (trial, not kept in the repo): on `via80` the script took 14000 steps
 in each of the four runs. In double S differs from the published file by at most 6.8e-10, as when Phase 4 repeated
 this run (D-035). In single it differs by at most 7.3e-5, at 0.25 GHz, as in the trial of D-036. **Open:** T32 and
-T32b themselves, which need a GPU.
+T32b themselves, which need a GPU. (Closed 2026-12-21: T32 passed in session 1 with the plain solver, V-015, and in
+session 3 with the final one, V-017. T32b passed in session 3.)
 
 ### D-041: the first session on Colab and the run on the idle laptop (2026-12-16)
 
@@ -2927,6 +2934,7 @@ commands, both builds, the limits and the files, and says nothing about the kern
 7.34, with the kernels compiled for the CPU, on tiny grids, and with stand-ins for `uv`, `nvidia-smi`, `ncu` and the
 sanitizer (trial, not kept in the repo). All five groups ran and gave five zip files. The stand-in for `ncu` printed
 no table. Its five stages were recorded as failed, and the session went on. **Open:** everything on a real GPU.
+(Closed 2026-12-18: session 1 ran on a T4 and all 27 stages passed, V-015.)
 
 **The run on the idle laptop** (dropped on 2026-12-21, D-051) gives the CPU numbers that the T4 is compared with. It
 is started by hand, after a commit, in a WSL terminal in the directory of the repo:
@@ -3030,7 +3038,8 @@ not hand-vectorized, and two processors are a small CPU. The comparison with the
 
 **For session 2.** The stage `changes` took 719 s of its 900. The list of session 2 has more pairs, so commit 17
 shortens it or raises the limit. Whether stopping a stage at its limit also stops the processes it started is still
-untested, because no stage reached its limit.
+untested, because no stage reached its limit. (2026-12-21: none did in sessions 2 and 3 either, so it was never seen on
+Colab. A test on the CPU covers it, V-017.)
 
 **Kernels written before this session.** D-036 asks that no new kernel be written before the profile of the plain
 kernels has confirmed the prediction about what limits them. Three were written before this session on a local
@@ -3088,6 +3097,7 @@ These are the 44 % less in single that D-036 counted, and 47 % less in double. T
   repo).
 
 **Open:** whether it is faster, and T30a, T31 and T33 on a GPU. That is for the second session on Colab.
+(Closed 2026-12-20 by V-016: faster in all six cases, 1.058 to 1.163 times, with all three tests passed. It was kept, D-048.)
 
 ### D-043: mixed precision, an option of the CUDA and the C++ solver (2026-12-17)
 
@@ -3141,6 +3151,7 @@ tables of the axes:
   together with slabs and joined probes, and the address sanitizer found nothing.
 
 **Open:** whether it is faster, and T30c and T33 on a GPU. That is for the second session on Colab.
+(Closed 2026-12-20 by V-016: it helped on `via80` only, 1.053 times, with both tests passed. It was removed, D-048.)
 
 ### D-044: the kernel for h with shared memory, an option of the CUDA solver (2026-12-17)
 
@@ -3209,6 +3220,7 @@ the plain one under the name of the new one would pass. `profile_fdtd.py` would 
 the kernels that `ncu` saw with those that were asked for.
 
 **Open:** whether it is faster, and T30a, T31 and T33 on a GPU. That is for the second session on Colab.
+(Closed 2026-12-20 by V-016: no measurable effect in all six cases, with all three tests passed. It was removed, D-048.)
 
 ### D-045: rows padded to a multiple of 32 points, an option of the CUDA and the C++ solver (2026-12-18)
 
@@ -3270,6 +3282,8 @@ D-042, with the threads of a block in reversed order:
   column, and an account that `profile_fdtd.py` does not compare. 22 mutations in all.
 
 **Open:** whether it is faster, and T30b, T31 and T33 on a GPU. That is for the second session on Colab.
+(Closed 2026-12-20 by V-016: it helped in three of four cases, at most 1.105 times, with all three tests passed. In the
+combination it gained at most 1.145, below the 1.15 that its 68 lines needed, so it was removed, D-048.)
 
 ### D-046: h and E of a point in one kernel, out of place, an option of the CUDA and the C++ solver (2026-12-18)
 
@@ -3371,6 +3385,7 @@ never swaps the copies: it gives the same numbers, and the solver still says tha
 with shared memory (D-044), `profile_fdtd.py` would find it, since `ncu` has to see `update_h_and_e_kernel`.
 
 **Open:** whether it is faster, and T30a, T31 and T33 on a GPU. That is for the second session on Colab.
+(Closed 2026-12-20 by V-016: slower in all six cases, 0.630 to 0.912 times as fast, with all three tests passed. It was removed, D-048.)
 
 ### D-047: the list of session 2, its time limits, and how the script chooses the combination (2026-12-18)
 
