@@ -3863,7 +3863,12 @@ now, on the files of sessions 1 and 2, so that session 3 only has to be read. It
 committed before the results of session 3. The choices that D-036 left open:
 
 - **Folders that are not there are named, not an error.** The script looks for `laptop`, `colab_s1`, `colab_s2` and
-  `colab_s3`. A missing folder or file is listed at the top of the summary and left out of every table and figure.
+  `colab_s3`. A missing folder or file is listed at the top of the summary and left out of every table and figure. Each
+  folder is only asked for the files that its session was meant to write: session 1 had nothing to choose, session 2 ran
+  no via, session 3 compares no changes, and the laptop has no profiler.
+- **What failed has a section of its own, before all results:** every stage that did not pass or left a case out, every
+  row with `FAIL` in `correctness.csv` and `via.csv`, every variant of T31 that is not identical, and every row of
+  `cuda_vs_numpy.csv` above its limit. In the tables a failure is in bold.
 - **A speed is the median of the five runs of a curve, with the smallest and largest as its range.** Only the stage
   `curves` counts. A CPU's runs marked "again" are left out, as in `phase5_session1.py`. If a CPU had to measure its
   curves a second time because the machine was not steady (D-038), the second attempt counts, and both appear in
@@ -3900,13 +3905,27 @@ committed before the results of session 3. The choices that D-036 left open:
   report did so before the decision, because V-015 and its `findings.txt` already took the fastest number of threads
   and because it is the choice that favors the CPU. On the Colab machine of session 1 the speeds of 1 and 2 threads
   lie within each other's ranges. The summary names the thread count of every row.
+- **The final solver over the plain one** is the ratio of the median times of their curves in the same session, with
+  both ranges. `curve()` times five runs of plain and then five of the final one (D-049), so the runs are not paired
+  and there is no noise band. The table says so, and it gives no verdict such as "helped".
+- **The checks outside `correctness.csv` have tables too** (added 2026-12-21, after a check found that the report did
+  not read their files). T31 from `identical.csv`: how many variants and cases are identical. The largest difference from
+  NumPy in each precision from `cuda_vs_numpy.csv`, with its limit. The via from `via.csv`: steps against the published
+  ones, change of S, limit, result, and seconds from the model to S. The file of session 1 has no columns for the
+  kernels that ran; these cells stay empty.
+- **From the profiles** the summary takes, for the plain and the final solver, the bytes that the kernels for h and E
+  read and wrote per point, next to the counted ones, and how busy the memory and the 64-bit units were. The bytes of the
+  changes are in V-015 and V-016. The hit rates of the caches and the other counters stay in `profile.csv`.
 - **The figures go to `figures/`** like those of the other phases: `phase5_speed.png` and `phase5_changes.png`.
 
 Run on the files of session 1, the summary repeats the numbers of V-015: a triad of 257.4 GB/s, 2062 Mpt/s and 0.83 of
 the limit on `box-cpml` 256³ in single, and the speeds of the Colab CPU. The tests use made-up rows: medians and
 ranges, the runs marked "again", the second attempt, the triad, the bytes and bounds of D-042 to D-046, the bytes of a
 variant whose label is not a list of options, the columns of session 3, the noise bands, which rows go into the
-figure, the table of memory, the table of GPU against CPU, and missing folders. One test reads the committed files of
-session 1, and one checks that `bench_fdtd.py` writes the columns that the bytes are counted from.
+figure, the table of memory, the table of GPU against CPU, the final solver over plain, a via, a variant of T31 and a
+difference from NumPy that fail, the bytes of a profile, and missing folders and files. Tests on the committed files of
+sessions 1 and 2 compare the summary with V-015 and with the 96 and 200 cases of T31, and one reads the
+`cuda_vs_numpy.csv` of Phase 2. Others check that `bench_fdtd.py`, `phase5_via.py` and `profile_fdtd.py` still write the
+columns and metrics that the report reads.
 
 **Open:** the files of session 3 and of the laptop.
