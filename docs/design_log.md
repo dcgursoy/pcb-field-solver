@@ -2882,7 +2882,9 @@ GPU, so anything in this session can fail for the first time. These choices foll
 - **A failed stage does not stop the session.** Each stage is a process with a time limit and a log of its own. Only
   the stages of a build that failed are left out. `status.json` tells the state of each one.
 - **A stage that reaches its limit is "not finished",** never passed. It is stopped with all processes it started, so
-  that none of them disturbs the next measurement. Rows that it wrote before stay.
+  that none of them disturbs the next measurement. Rows that it wrote before stay. (2026-12-20: a stage that ends in
+  time is stopped with all its processes too, since a crash can leave one behind. `run_command` always did this;
+  since e7f7e99 a test checks it.)
 - **No stage starts later than 45 minutes after the first one.** The limits are at most 15 minutes, so the stages end
   within an hour. 35 to 45 minutes is the target. How long the stages take on a T4 is not known.
 - **The long version of T30b comes after the speeds and the profiles.** It has about 220,000 launches per test in
@@ -3508,6 +3510,18 @@ Times of a rehearsal cannot decide, so every change that was measured enters, an
   together at exactly 0.97 cannot be tested: the gain is 1 / median, which is never exactly 0.97 in floating point.
 
 **Open:** all of session 2 on a GPU.
+
+**Two reasons of item 5 corrected (2026-12-20).** Both commits came after c9840e4, the commit that session 2 ran,
+and fix the reason in `choice.csv` in cases that session 2 did not meet: none of its reasons names T33 or a case not
+measured together, so its results are not affected. Neither changes which changes stay. A test of the stage covers each.
+- 0ac5ac0: when all changes together pass T33 but the solver without one of them fails it, that variant is not timed,
+  and the change was dropped with the reason "not measured together on <case>". The decision was right (it does not
+  stay, and the stage exits 1), but the reason hid the failure. Now it is "the combination without it failed T33 on
+  <case> <precision>".
+- 8f0acc0: when plain does not repeat its own result on a case, nothing is compared with it and the combination is
+  not even made, but the case was still counted as one where all changes together failed T33, so `choice.csv` blamed
+  a solver that never ran. Now only a real failure of T33 counts, and the changes get "not measured together on
+  <case>". The FAIL of "plain again" in `correctness.csv` and the exit status 1 are as before.
 
 ### V-016: the second session on Colab (2026-12-20)
 
