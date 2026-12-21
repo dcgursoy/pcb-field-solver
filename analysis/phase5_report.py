@@ -54,11 +54,12 @@ FILES = (
     "verdicts.csv",
     "choice.csv",
     "via.csv",
+    "identical.csv",
 )
 # The files that each session was meant to write (D-041, D-047, D-049). Only these are reported as
 # missing: session 1 had no choice to make, session 2 ran no via, and session 3 compares no changes.
 EVERYWHERE = {"throughput.csv", "memory.csv", "correctness.csv", "machine.json"}
-ON_COLAB = EVERYWHERE | {"profile.csv", "status.json"}
+ON_COLAB = EVERYWHERE | {"profile.csv", "identical.csv", "status.json"}
 WRITTEN_BY = {
     "laptop": EVERYWHERE | {"verdicts.csv"},  # the verdicts of the trial of compiler flags
     "colab_s1": ON_COLAB | {"pairs.csv", "verdicts.csv", "via.csv"},
@@ -417,6 +418,10 @@ def failures(folder):
             found.append(f"{row['test']}, {where}: FAIL, {change}, {steps_of(row)}")
         elif row["quiet"] == "False":
             found.append(f"{where}: {steps_of(row)}")
+    for variant, results in identical_cases(folder).items():
+        if not all(results):
+            count = f"{results.count(False)} of {len(results)} cases"
+            found.append(f"T31, {variant}: FAIL, {count} are not identical to NumPy")
     return found
 
 
@@ -440,6 +445,36 @@ def correctness_part(folders):
             [name, test, mark(result), count] for (test, result), count in sorted(counts.items())
         ]
     return lines + table(["Folder", "Test", "Result", "Rows"], rows)
+
+
+def identical_cases(folder):
+    """For every variant of identical.csv, whether each of its cases gave the numbers of NumPy."""
+    variants = {}
+    for row in folder["identical.csv"]:
+        variants.setdefault(row["variant"], []).append(row["identical"] == "True")
+    return variants
+
+
+def identical_part(folders):
+    lines = ["## Identical to NumPy", ""]
+    lines.append(
+        "T31: in the build without fused multiply-adds every number has to be that of the NumPy"
+        " solver. A variant counts if it is identical in all its cases: four sets of boundaries in"
+        " two precisions."
+    )
+    lines.append("")
+    rows = []
+    for name, folder in folders.items():
+        variants = identical_cases(folder)
+        if variants:
+            cases = [result for results in variants.values() for result in results]
+            good = [all(results) for results in variants.values()]
+            result = mark("pass" if all(good) else "FAIL")
+            counts = [f"{sum(good)} of {len(good)}", f"{sum(cases)} of {len(cases)}"]
+            rows.append([name, *counts, result])
+    if not rows:
+        return [*lines, "No folder has an identical.csv."]
+    return lines + table(["Folder", "Variants identical", "Cases identical", "Result"], rows)
 
 
 def steps_of(row):
@@ -733,6 +768,7 @@ def summary(folders, missing, figure_names):
         sessions_part(folders, missing),
         failures_part(folders),
         correctness_part(folders),
+        identical_part(folders),
         via_part(folders),
         speed_part(folders),
         final_part(folders),

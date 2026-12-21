@@ -289,7 +289,7 @@ def test_failures_have_a_section_of_their_own(report):
         "cpu": {"state": "not started", "reason": "46 minutes after the first stage"},
         "gpu": {"state": "needs a GPU"},
     }
-    folder = {"status.json": {"stages": stages}, "via.csv": []}
+    folder = {"status.json": {"stages": stages}, "via.csv": [], "identical.csv": []}
     folder["correctness.csv"] = [check("T33", "pass"), check("T33", "FAIL")]
     text = "\n".join(report.failures_part({"colab_s3": folder}))
     assert text.splitlines()[2:] == [
@@ -299,7 +299,7 @@ def test_failures_have_a_section_of_their_own(report):
         "- `colab_s3`, T33, via80, single, final: FAIL, 0.1 against the limit 0.02.",
     ]
     assert "| colab_s3 | T33 | **FAIL** | 1 |" in report.correctness_part({"colab_s3": folder})
-    folder = {"status.json": None, "via.csv": [], "correctness.csv": [check("T33", "pass")]}
+    folder |= {"status.json": None, "correctness.csv": [check("T33", "pass")]}
     assert "No stage and no check failed" in report.failures_part({"laptop": folder})[2]
 
 
@@ -316,7 +316,7 @@ def test_the_vias_of_session_3_with_a_failure_and_a_report(report):
         via("via20", "float64", "2e-07", "FAIL"),
         via("via20", "float32", "0.0002", "report", ("64000", "32000"), "False", test="", limit=""),
     ]
-    folder = {"status.json": None, "correctness.csv": [], "via.csv": rows}
+    folder = {"status.json": None, "correctness.csv": [], "via.csv": rows, "identical.csv": []}
     lines = report.via_part({"colab_s3": folder, "colab_s2": {"via.csv": []}})
     assert lines[-2:] == [
         "| colab_s3 | via20 | double | 4 | 1 | 32000, 32000 | 32000, 32000 | yes | 2e-07"
@@ -350,6 +350,26 @@ def test_phase5_via_still_writes_the_columns_that_the_report_reads(report):
     assert set(via("via20", "float64", "", "")) <= set(phase5_via.HEADER)
 
 
+def test_the_variants_that_are_identical_to_numpy(report):
+    folders, _ = report.read_phase5(ROOT / "results" / "phase5")
+    lines = report.identical_part(folders | {"laptop": {"identical.csv": []}})
+    # 96 and 200 cases, as V-015 and V-016 say
+    assert lines[-2:] == [
+        "| colab_s1 | 12 of 12 | 96 of 96 | pass |",
+        "| colab_s2 | 25 of 25 | 200 of 200 | pass |",
+    ]
+
+
+def test_a_variant_that_is_not_identical_is_named(report):
+    rows = [{"variant": "plain", "identical": "True"} for _ in range(8)]
+    rows += [{"variant": "material_table=True", "identical": str(n > 1)} for n in range(8)]
+    folder = {"status.json": None, "correctness.csv": [], "via.csv": [], "identical.csv": rows}
+    lines = report.identical_part({"colab_s3": folder})
+    assert lines[-1] == "| colab_s3 | 1 of 2 | 14 of 16 | **FAIL** |"
+    failure = "T31, material_table=True: FAIL, 2 of 8 cases are not identical to NumPy"
+    assert report.failures(folder) == [failure]
+
+
 def test_missing_folders_are_named_and_the_rest_is_reported(report, tmp_path):
     session = tmp_path / "colab_s1"
     session.mkdir()
@@ -367,7 +387,8 @@ def test_missing_folders_are_named_and_the_rest_is_reported(report, tmp_path):
     text = (tmp_path / "summary.md").read_text()
     for name in ("laptop", "colab_s2", "colab_s3"):
         assert f"- `{name}`: not there yet" in text
-    missing = "`pairs.csv`, `profile.csv`, `correctness.csv`, `via.csv`, `status.json`"
+    missing = "`pairs.csv`, `profile.csv`, `correctness.csv`, `via.csv`, `identical.csv`"
+    missing += ", `status.json`"
     assert f"- `colab_s1` has no {missing}." in text
     assert "- `colab_s1`, triad: 120.0 GB/s (120.0 to 120.0)." in text
     # 5 Mpt/s (range 5 to 10) at 96 B per point against 120 GB/s: a limit of 1250 Mpt/s
