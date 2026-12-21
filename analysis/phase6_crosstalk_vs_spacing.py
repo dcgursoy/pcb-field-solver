@@ -29,8 +29,14 @@ passes through zero, and beyond, where what is left is the 0.012 % by which the 
 width rounded to 1 um, misses 50 ohm. The estimate does not hold for the microstrip: its FEXT comes
 from the different speeds of the two modes. It is far larger, and all of it is drawn.
 
-It writes figures/phase6_crosstalk_vs_spacing.png and results/phase6/crosstalk_vs_spacing.csv, and
-takes one to two minutes.
+Two tables stand next to the figure (design log, D-053):
+
+- crosstalk_equal_gaps.csv: both pairs at the same gaps in mm, from which one sees where the
+  stripline starts to have less NEXT;
+- crosstalk_finer_grid.csv: how much Z0, NEXT and FEXT change if every solve starts from a grid with
+  cells of half the size.
+
+It writes figures/phase6_crosstalk_vs_spacing.png and three CSV files in results/phase6.
 
 Usage: uv run --no-sync python analysis/phase6_crosstalk_vs_spacing.py
 """
@@ -42,8 +48,12 @@ from phase3_validation import read_csv
 from phase4_crosstalk import BAND, L1, MM, REFERENCE, SPACINGS, peak, phase1_modes
 
 from pcbfield.coupled_lines import crosstalk_steps
+from pcbfield.grid import make_grid
+from pcbfield.impedance import solve_pair
 
 GAPS = np.arange(2, 25) / 4  # s / w: 0.5 to 6 in steps of 0.25
+EQUAL_GAPS = (0.302, 0.6, 0.864, 0.88, 0.9, 1.0, 1.8)  # mm, both pairs at 100 mm
+FINER_GAPS = (0.5, 1, 1.5, 2, 3, 4, 5, 6)  # s / w, solved again on finer grids
 LENGTHS = (10, 100)  # mm
 LINES = ("l1", "l3")
 SOLVER_ERROR = 2.8e-5  # of Z0 of a stripline pair against Cohn's exact result (V-003)
@@ -58,6 +68,27 @@ HEADER = [
     "fext_resolution_percent",
     "next_published_percent",
     "fext_published_percent",
+]
+
+EQUAL_GAPS_HEADER = [
+    "pair",
+    "gap_mm",
+    "gap_over_width",
+    "length_mm",
+    "next_percent",
+    "fext_percent",
+]
+# Changes of Z0 are in % of Z0. NEXT and FEXT are in % of the step, as everywhere, and their changes
+# are given once in % of the step and once relative to the value itself.
+FINER_GRID_HEADER = [
+    "pair",
+    "gap_over_width",
+    "z_even_change_percent",
+    "z_odd_change_percent",
+    "next_change_percent_of_step",
+    "next_change_relative_percent",
+    "fext_change_percent_of_step",
+    "fext_change_relative_percent",
 ]
 
 
@@ -107,6 +138,44 @@ def write_results(static, published, widths):
         points = published.get((line, gap, length), ("", ""))
         rows.append([line.upper(), *numbers, resolution, *points])
     write_csv(RESULTS / "phase6" / "crosstalk_vs_spacing.csv", HEADER, rows)
+
+
+def write_equal_gaps(widths):
+    """NEXT and FEXT of both pairs at the same gaps in mm."""
+    rows = []
+    for gap in EQUAL_GAPS:
+        for line in LINES:
+            k = gap / widths[line]
+            next_, fext = static_peaks(phase1_modes((k,))[line, k], 100)
+            rows.append([line.upper(), *(f"{v:.6g}" for v in (gap, k, 100, next_, fext))])
+    write_csv(RESULTS / "phase6" / "crosstalk_equal_gaps.csv", EQUAL_GAPS_HEADER, rows)
+
+
+def solve_on_finer_grids(section):
+    """solve_pair from the usual grid with every cell halved, and its two refinements."""
+    return solve_pair(section, make_grid(section).refined())
+
+
+def write_finer_grid(modes):
+    """What changes, at 100 mm, if the modes come from finer grids: finer minus usual."""
+    finer_modes = phase1_modes(FINER_GAPS, solve_on_finer_grids)
+    rows = []
+    for line in LINES:
+        for gap in FINER_GAPS:
+            usual, finer = modes[line, gap], finer_modes[line, gap]
+            z0 = [100 * (b.z0 / a.z0 - 1) for a, b in zip(usual, finer, strict=True)]
+            (next_, fext), (finer_next, finer_fext) = (
+                static_peaks(pair, 100) for pair in (usual, finer)
+            )
+            changes = [
+                *z0,
+                finer_next - next_,
+                100 * (finer_next / next_ - 1),
+                finer_fext - fext,
+                100 * (finer_fext / fext - 1),
+            ]
+            rows.append([line.upper(), gap, *(f"{v:.2g}" for v in changes)])
+    write_csv(RESULTS / "phase6" / "crosstalk_finer_grid.csv", FINER_GRID_HEADER, rows)
 
 
 def report(static, published):
@@ -180,6 +249,8 @@ def main():
     write_results(static, published, widths)
     report(static, published)
     plot(static, published, widths)
+    write_equal_gaps(widths)
+    write_finer_grid(modes)
 
 
 if __name__ == "__main__":

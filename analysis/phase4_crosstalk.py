@@ -423,10 +423,10 @@ def published_modes():
     return modes
 
 
-def phase1_modes(spacings=SPACINGS):
+def phase1_modes(spacings=SPACINGS, solve=solve_pair):
     """Phase 1's static modes of every pair at s = k w, in the box 300 h away.
 
-    Returns {(line, k): (even, odd)}.
+    `solve` can put another grid into solve_pair. Returns {(line, k): (even, odd)}.
     """
     board = stackup.load_stackup(BOARD)
     l1_width = board.line(L1).width
@@ -438,7 +438,7 @@ def phase1_modes(spacings=SPACINGS):
             ("l1", stackup.line_section(board, L1, spacing=k * l1_width)),
             ("l3", stackup.line_section(l3_board, SE50_L3, width=l3_width, spacing=k * l3_width)),
         ):
-            pair = solve_pair(section)
+            pair = solve(section)
             modes[line, k] = tuple(Mode(z0=m.z0, eps_eff=m.eps_eff) for m in (pair.even, pair.odd))
     return modes
 
@@ -687,7 +687,9 @@ def plot(record):
         a.set_title(f"{LINE_NAMES[line]} pair, 10 mm, 50 ohm")
         a.set_xlabel("frequency in GHz")
         a.set_ylabel("|S31|, |S41| in dB")
-        a.legend(fontsize=7, ncol=2)
+        if line == "l3":
+            a.set_ylim(bottom=-235)  # room for the legend below the dips
+        a.legend(fontsize=7, ncol=2, loc="lower right")
 
     for a, kind in zip(axes[1], ("next", "fext"), strict=True):
         for k in SPACINGS:
