@@ -386,8 +386,8 @@ in [via_converge_return.md](results/phase4/via_converge_return.md),
 The first of the three sessions on Colab has run. Its results are in
 [results/phase5/colab_s1/](results/phase5/colab_s1/), summed up in
 [findings.txt](results/phase5/colab_s1/findings.txt) by `analysis/phase5_session1.py`, and V-015 in the
-[design log](docs/design_log.md) discusses them. As D-036 fixes, only the last session gives the numbers of this
-section, so they follow when Phase 5 is done.
+[design log](docs/design_log.md) discusses them. As D-036 fixes, only the last session gives the main table of this
+section, so it follows when Phase 5 is done.
 
 ## Building and testing
 
