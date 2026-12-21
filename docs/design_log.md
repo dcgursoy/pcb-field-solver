@@ -3725,6 +3725,10 @@ c9840e4, the commit of session 2, has all of them, and D-042 to D-046 describe t
   changes that are still options: joined probes, the three blocks and the material table, on `via80`, `via20` and
   `box-cpml-256`. `reuse` profiles the plain kernels alone. T31 takes plain, the six variants of blocks and joined
   probes in `fdtd_cases.LAUNCH_OPTIONS` and the two of the table, on the four sets of boundaries in both precisions.
+- **Why `changes`, `fmad` and `reuse` stay, though session 3 runs none of them (D-049).** They measure what
+  still exists: the options that are left, and the build without fused multiply-adds, which stays for T31. If
+  session 3 is lost, or a verdict has to be checked on another GPU, a spare session can measure it again with
+  the code that made it. They add no code to the solvers, and their tests run without a GPU.
 
 **The defaults.** V-016 keeps joined probes and the material table, in both precisions. So they are now the defaults
 of the CUDA solver, and `CompiledFdtd(model, "cuda")` gets both. The choices that the plan left open:
@@ -3810,9 +3814,10 @@ at 7844b40 and c9840e4. These choices were made before session 3.
 - A stage takes as long as in session 2, or as in session 1 if session 2 did not have it. Stages of tests take as
   long per test as in session 2: the short tests 7 s, the sanitizer 111 s, the long tests 27 s, and T31 9 s for its
   72 variants.
-- The curves take twice as long as in session 1, 556 s, for two solvers in place of one. That is more than they
-  should need, since the final solver takes no steps to find the length of a run and is faster. Their limit stays
-  15 minutes.
+- The curves take twice as long as in session 1, 556 s, for two solvers in place of one. The final solver takes
+  no steps to find the length of a run, but each one also builds its material table on the host, which session 1
+  did not do. That time was not measured, so the estimate may be short; the limit of the curves stays 15 minutes,
+  which leaves room for it.
 - A via takes as long per point update as `via80` in the same precision in session 1, and as long besides per
   point. `via80` is the smaller grid, so these are upper estimates. T32b, `via20` in double for the 64000 published
   steps: 324 s. `via20` in single up to its cap of twice the published steps: 381 s. Their limits are 8 and 9
@@ -3829,8 +3834,12 @@ Phase 4.
 
 **The notebook** stays pinned to the commit of session 2 until the commit of this list is on `main` (D-041). Then
 it gets `SESSION = 3` and the full hash of that commit. Its text and the comments of its cells already describe
-session 3 next to sessions 1 and 2. Its test reads the directory of the session from the
-notebook without asking the list, so it holds for a notebook that names an older session.
+session 3 next to sessions 1 and 2. Its test reads the directory of the session from the notebook without asking
+the list, so it holds for a notebook that names an older session.
 
 **The rehearsal** `phase5_session.sh 3 --device cpu --quick` runs on the laptop and in CI, in place of those of
-sessions 1 and 2.
+sessions 1 and 2. It does not go through all of the code of session 3: on the CPU the curves time plain only, so
+the final solver of `curve()`, its T33 one field at a time with both solvers alive, and its row in `memory.csv`
+are left out. The tests of `bench_fdtd.py` cover that path with stand-ins of the CUDA solver
+(`test_all_curves_of_the_gpu`, `test_final_solver_that_fails_t33_is_not_timed`). A C++ solver with the table as
+a stand-in for the final one in the rehearsal was not added: it would be a branch that only the rehearsal runs.
