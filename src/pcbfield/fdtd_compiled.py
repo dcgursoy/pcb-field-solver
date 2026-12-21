@@ -9,6 +9,9 @@ MAX_MATERIALS = 256  # as many as one byte can tell apart
 # The options in cuda/fdtd.h that the C++ solver has too: the one that changes the arrays. The
 # others are about launches and blocks.
 CPU_OPTIONS = {"material_table"}
+# The CUDA solver without the changes of Phase 5, the baseline of all its measurements. Its defaults
+# are the changes that were kept (design log, D-048).
+PLAIN = {"join_probes": False, "material_table": False}
 
 
 class CompiledProblem:
@@ -78,8 +81,10 @@ class CompiledFdtd:
         """device is "cuda" for the GPU or "cpu" for all cores of the CPU.
 
         problem is CompiledProblem(model, dtype) if it already exists.
-        options are those of CudaOptions in cuda/fdtd.h, for example join_probes=True. "cpu" has
-        only those in CPU_OPTIONS.
+        options are those of CudaOptions in cuda/fdtd.h, for example block_z=64. "cpu" has only
+        those in CPU_OPTIONS. By default "cuda" records all probes with one launch and takes ca and
+        cb from the material table, which raises an error for a model with more than MAX_MATERIALS
+        different pairs. **PLAIN turns both off. "cpu" uses the arrays ca and cb by default.
         """
         from pcbfield import _cuda
 
@@ -91,16 +96,18 @@ class CompiledFdtd:
         self.shape = model.shape
         self.probes = problem.probes
         self.records = {name: [] for name in self.probes}
-        if options.get("material_table", False):
-            problem.add_material_table()
         if device == "cuda":
-            cuda_options = _cuda.CudaOptions()
+            cuda_options = _cuda.CudaOptions()  # with the defaults of cuda/fdtd.h
             for name, value in options.items():
                 setattr(cuda_options, name, value)  # AttributeError if there is no such option
+            if cuda_options.material_table:
+                problem.add_material_table()
             self.solver = _cuda.make_cuda_fdtd(problem.arrays, cuda_options)
         elif device == "cpu":
             if unknown := options.keys() - CPU_OPTIONS:
                 raise TypeError(f"the CPU solver has no option {', '.join(sorted(unknown))}")
+            if options.get("material_table", False):
+                problem.add_material_table()
             self.solver = _cuda.make_cpu_fdtd(problem.arrays, **options)
         else:
             raise ValueError(f"unknown device {device!r}")

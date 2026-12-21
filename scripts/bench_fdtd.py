@@ -61,7 +61,7 @@ import numpy as np
 from gpu_check import describe_machine, run
 
 from pcbfield import fdtd_cases, via3d
-from pcbfield.fdtd_compiled import CPU_OPTIONS, CompiledFdtd, CompiledProblem
+from pcbfield.fdtd_compiled import CPU_OPTIONS, PLAIN, CompiledFdtd, CompiledProblem
 from pcbfield.fdtd_model import FdtdModel
 from pcbfield.fdtd_numpy import FIELDS, NumpyFdtd
 from pcbfield.stackup import load_stackup
@@ -292,6 +292,15 @@ def label(options):
     return " ".join(f"{name}={value}" for name, value in options.items()) or "plain"
 
 
+def solver_options(options, device):
+    """The options of CompiledFdtd for a variant, which is the plain solver with these options.
+
+    The defaults of the CUDA solver are the changes that Phase 5 kept (D-048), so every solver of
+    the GPU is asked for the plain version first. That of the CPU is the plain one by default.
+    """
+    return PLAIN | options if device == "cuda" else options
+
+
 # ---- what is recorded ----------------------------------------------------------------------------
 
 GPU_STATE = {  # column: what nvidia-smi calls it
@@ -463,7 +472,8 @@ class Bench:
         if self.device == "numpy":
             return NumpyFdtd(model, precision)
         free = self.module.free_device_bytes() if self.device == "cuda" else 0
-        solver = CompiledFdtd(model, self.device, precision, problem=problem, **options)
+        arguments = solver_options(options, self.device)
+        solver = CompiledFdtd(model, self.device, precision, problem=problem, **arguments)
         if self.device == "cuda":
             measured = free - self.module.free_device_bytes()
             self.write_memory(where, label(options), solver, measured, "solver")

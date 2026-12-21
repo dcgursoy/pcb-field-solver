@@ -21,6 +21,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from pcbfield import fdtd_compiled
 from pcbfield.fdtd_model import FdtdModel
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -96,7 +97,11 @@ class StandIn:
     def solver(stand_in, model, device, precision, **options):
         """Launches kernels in the order of CudaFdtd::run in cuda/fdtd_cuda.cu."""
         assert device == "cuda"
-        program = {"options": options, "precision": precision, "steps": 0, "start": set()}
+        # The defaults of the CUDA solver are not the plain version (D-048).
+        plain = fdtd_compiled.PLAIN
+        assert options.keys() >= plain.keys()
+        changed = {name: value for name, value in options.items() if plain.get(name) != value}
+        program = {"options": changed, "precision": precision, "steps": 0, "start": set()}
         stand_in.programs.append(program)
         used = stand_in.module.CudaOptions()
         for name, value in options.items():
@@ -411,22 +416,29 @@ def test_case_that_does_not_fit_is_a_failure(scripts, stand_in, tmp_path, monkey
 
 
 @pytest.mark.parametrize(
-    ("option", "stage", "precision"),
+    ("option", "default", "precision"),
     [
-        ("block", "changes", SINGLE),
-        ("join_probes", "changes", SINGLE),
-        ("material_table", "changes", DOUBLE),
+        ("block", "", SINGLE),
+        ("join_probes", "join_probes=True", SINGLE),
+        ("material_table", "material_table=True", DOUBLE),
     ],
 )
 def test_solver_that_ignores_an_option_is_refused(
-    scripts, stand_in, tmp_path, option, stage, precision
+    scripts, stand_in, tmp_path, option, default, precision
 ):
-    """The other profiles are still made and kept."""
+    """It keeps the default, so every profile that asks for something else fails (D-048).
+
+    The defaults are blocks of 32 x 4, joined probes and the table. The other profiles are still
+    made and kept.
+    """
     stand_in.ignored_options = option
-    command = [stage, "--output", str(tmp_path), "--precisions", precision]
+    command = ["changes", "--output", str(tmp_path), "--precisions", precision]
     assert scripts.profile_fdtd.main(command) == 1
     for row in read(tmp_path / "correctness.csv"):
-        wrong = option in row["variant"]
+        if option == "block":
+            wrong = "block" in row["variant"]
+        else:
+            wrong = default not in row["variant"]
         assert row["result"] == ("FAIL" if wrong else "pass"), row["variant"]
 
 

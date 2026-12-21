@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from pcbfield import fdtd_cases
-from pcbfield.fdtd_compiled import CompiledFdtd
+from pcbfield.fdtd_compiled import PLAIN, CompiledFdtd
 from pcbfield.fdtd_numpy import FIELDS
 
 ANALYSIS = Path(__file__).resolve().parent.parent / "analysis"
@@ -48,6 +48,7 @@ def test_all_cases_of_t31_are_run_and_compared(phase5_identical, cuda_module, mo
     class Recorder(CompiledFdtd):
         def __init__(self, model, device, dtype, problem, **options):
             super().__init__(model, "cpu", dtype, problem)
+            assert options.keys() >= PLAIN.keys()  # the defaults are not the plain version
             self.device = device
             self.case = (model.boundaries, dtype, str(options))
             self.runs, self.fields_read, self.probes_read = [], set(), set()

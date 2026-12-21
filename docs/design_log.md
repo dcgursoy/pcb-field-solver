@@ -3725,3 +3725,27 @@ entry. Session 2 ran all of them at c9840e4, and D-042 to D-046 describe them.
   changes that are still options: joined probes, the three blocks and the material table, on `via80`, `via20` and
   `box-cpml-256`. `reuse` profiles the plain kernels alone. T31 takes plain, the six variants of blocks and joined
   probes in `fdtd_cases.LAUNCH_OPTIONS` and the two of the table, on the four sets of boundaries in both precisions.
+
+**The defaults.** V-016 keeps joined probes and the material table, in both precisions. So they are now the defaults
+of the CUDA solver, and `CompiledFdtd(model, "cuda")` gets both. The choices that the plan left open:
+
+- **The plain version stays, as `fdtd_compiled.PLAIN`,** `join_probes=False, material_table=False`. It is the
+  baseline of all measurements of Phase 5. `bench_fdtd.py`, `profile_fdtd.py` and `phase5_identical.py` still
+  describe a variant by the options in which it differs from plain, and pass `PLAIN` with them to every solver
+  of the GPU, so that no row depends on a default. The stand-ins of their tests refuse a solver of the GPU that
+  is not asked for the plain version first.
+- **The C++ solver keeps the arrays ca and cb by default.** Phase 5 timed the table on the GPU only, and the C++
+  solver is the baseline on the CPU, which session 1 measured with the arrays. It gives the same numbers with the
+  table as without it (D-042), and CI checks that.
+- **A model with more than 256 different pairs (ca, cb)** gets the error of D-042 from the default solver of the
+  GPU, which says to use `material_table=False`. It is not switched to the arrays without a word: the kernel
+  that ran has to be known from the options, as in every row of the benchmarks. Python raises the error before
+  the GPU is asked for anything, so a test without a GPU checks it. The cases of this repository have 4 to 11
+  pairs (D-042).
+- **What calls the GPU solver with its defaults now gets the final kernels:** `phase5_via.py` (T32 and T32b), which
+  session 3 runs from the model to S on purpose, and `phase2_cuda_vs_numpy.py`. The limits of T30a, which the
+  second script applies, hold for the table too (V-016: 107 GPU tests passed).
+- **The GPU tests** run the default solver against NumPy (T30a, short), the plain version against NumPy and the
+  launches against plain (T30b), the table alone and with joined probes against NumPy, and the default solver
+  once more for what it launched. Without a GPU, a test checks the defaults of `CudaOptions` and of the C++
+  solver, and the error above.

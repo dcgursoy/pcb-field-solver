@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from pcbfield import via3d
+from pcbfield.fdtd_compiled import PLAIN
 from pcbfield.fdtd_model import FdtdModel
 from pcbfield.stackup import load_stackup
 
@@ -90,8 +91,11 @@ class StandIn:
                 assert (
                     device == stand_in.device and problem.model is model and problem.dtype == dtype
                 )
+                # The defaults of the CUDA solver are not the plain version (D-048).
+                assert device == "cpu" or options.keys() >= PLAIN.keys()
                 self.model, self.dtype, self.options = model, dtype, options
-                self.label = " ".join(f"{k}={v}" for k, v in options.items()) or "plain"
+                changed = {k: v for k, v in options.items() if PLAIN.get(k) != v}
+                self.label = " ".join(f"{k}={v}" for k, v in changed.items()) or "plain"
                 self.probes = problem.probes
                 self.start, self.runs = {}, []
                 cuda_options = stand_in.module.CudaOptions()
@@ -348,7 +352,7 @@ def test_all_curves_of_the_gpu(bench_fdtd, stand_in, tmp_path, capsys):
     assert {(row["case"], row["precision"]) for row in rows} == set(expected)
     assert [event[1] for event in stand_in.events if event[0] == "build"] == list(bench_fdtd.CASES)
     for solver in stand_in.solvers:
-        assert solver.options == {} and len(solver.start) == 3
+        assert solver.options == PLAIN and len(solver.start) == 3
         assert solver.runs[0] == 50 and solver.runs[-9::2] == [1000] * 5  # 1 s at 1 ms per step
         made = stand_in.events.index(("make", solver))
         kinds = [event[0] for event in stand_in.events[made - 1 : made + 3]]
@@ -877,7 +881,7 @@ def test_steady_stage(bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch):
     # What ran: the box with 256 points per edge, from noise, with the warm-up.
     assert [event[1] for event in stand_in.events if event[0] == "build"] == ["box-cpml-256"]
     for solver, steps in zip(stand_in.solvers, (1000, 333), strict=True):  # 1 s each
-        assert solver.options == {} and solver.start.keys() == {"Ex", "Ey", "Ez"}
+        assert solver.options == PLAIN and solver.start.keys() == {"Ex", "Ey", "Ez"}
         assert solver.runs[0] == 50
         assert solver.runs[-20:] == [steps // 10, steps, 2 * steps // 10, 2 * steps] * 5
 

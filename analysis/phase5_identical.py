@@ -24,7 +24,7 @@ import numpy as np
 from output import write_csv
 
 from pcbfield import fdtd_cases
-from pcbfield.fdtd_compiled import CompiledFdtd, CompiledProblem
+from pcbfield.fdtd_compiled import PLAIN, CompiledFdtd, CompiledProblem
 from pcbfield.fdtd_numpy import FIELDS, NumpyFdtd
 
 # T31 asks for 1000 steps in two runs. The second run must continue where the first one stopped.
@@ -65,11 +65,13 @@ def main(arguments):
     if options.device == "cuda" and _cuda.fused_multiply_adds:
         sys.exit("T31 needs a build without fused multiply-adds: PCBFIELD_FMAD=OFF")
 
-    # The empty options are the plain version. The C++ solver has no launches to vary, only the
-    # arrays.
+    # The empty options are the plain version, the others change it. The defaults of the CUDA solver
+    # are the last of TABLE_OPTIONS, so the plain version has to be asked for. The C++ solver has no
+    # launches to vary, only the arrays, and uses the plain ones by default.
     variants = [{}, *fdtd_cases.LAUNCH_OPTIONS, *fdtd_cases.TABLE_OPTIONS]
+    plain = PLAIN
     if options.device == "cpu":
-        variants = [{}, {"material_table": True}]
+        variants, plain = [{}, {"material_table": True}], {}
     rows = []
     for name, boundaries in fdtd_cases.BOUNDARIES.items():
         model = fdtd_cases.busy_model_with_more_probes(boundaries)
@@ -77,7 +79,8 @@ def main(arguments):
             reference = run_from_noise(NumpyFdtd(model, dtype), model, options.steps)
             problem = CompiledProblem(model, dtype)
             for variant in variants:
-                solver = CompiledFdtd(model, options.device, dtype, problem=problem, **variant)
+                arguments = plain | variant
+                solver = CompiledFdtd(model, options.device, dtype, problem=problem, **arguments)
                 run_from_noise(solver, model, options.steps)
                 label = " ".join(f"{key}={value}" for key, value in variant.items()) or "plain"
                 case = [options.device, name, dtype, label, sum(options.steps)]

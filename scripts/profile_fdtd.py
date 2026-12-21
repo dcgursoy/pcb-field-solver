@@ -50,6 +50,7 @@ from bench_fdtd import (
     gpu_state,
     label,
     prepare_output,
+    solver_options,
 )
 from gpu_check import read_launches, run
 
@@ -114,7 +115,7 @@ def variants(stage, case, precision, names=NAMES):
 def launches_of_a_step(module, shape, points_of_probes, options):
     """(kernel, grid, block) of each launch that updates the fields or records probes."""
     cuda_options = module.CudaOptions()
-    for name, value in options.items():
+    for name, value in solver_options(options, "cuda").items():
         setattr(cuda_options, name, value)
     kernel_for_e = "update_e_table_kernel" if options.get("material_table") else "update_e_kernel"
     launch = module.make_launch(shape, cuda_options)
@@ -208,7 +209,8 @@ def profile(bench, stage, case, where, options, asked):
 
     command = [sys.executable, str(ROOT / "scripts" / "profile_target.py"), case]
     command += ["--account", str(account), "--device", bench.device]
-    command += ["--precision", where["precision"], "--options", json.dumps(options)]
+    arguments = solver_options(options, bench.device)
+    command += ["--precision", where["precision"], "--options", json.dumps(arguments)]
     command += ["--quick"] * bench.options.quick
     wanted = [launch for launch in asked if re.search(stage.kernels, launch[0])]
     if bench.device == "cuda":

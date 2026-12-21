@@ -72,7 +72,8 @@ struct DeviceBytes {
     std::size_t records = 0;       // values at the probes during the last run
 };
 
-// Variants of the GPU solver. The defaults are the plain version, which the others are measured
+// Variants of the GPU solver. The defaults are the two changes that the measurements of Phase 5 kept
+// (D-048). With join_probes and material_table false it is the plain version, which they were measured
 // against. The block and join_probes only choose how the kernels are launched. They do not change the
 // results, not even in the last bit.
 struct CudaOptions {
@@ -80,11 +81,11 @@ struct CudaOptions {
     int block_z = 32;
     int block_y = 4;
     // Record all probes with one launch per time step instead of one launch per probe.
-    bool join_probes = false;
+    bool join_probes = true;
     // Take ca and cb from the material table in place of six arrays. The kernel for E then reads 3 in
     // place of 24 bytes per point in single. It is another kernel, in which nvcc fuses other
     // multiplications and additions, so the last bits may differ.
-    bool material_table = false;
+    bool material_table = true;
 };
 
 // The launch of the kernel for h and then of the one for E, in every time step.
@@ -121,7 +122,8 @@ public:
 // The solver copies what it needs, so one problem can be used for several solvers. Real is float or
 // double. Both throw std::invalid_argument if the material table is asked for and the problem has none.
 // The CUDA version also throws it if the block has an impossible size, and std::runtime_error if a CUDA
-// call fails.
+// call fails. The CPU solver keeps the arrays ca and cb unless it is asked for the table: Phase 5
+// measured the speed of the table on the GPU only.
 template <typename Real>
 std::unique_ptr<Fdtd<Real>> make_cpu_fdtd(const Problem<Real>& problem, bool material_table);
 template <typename Real>

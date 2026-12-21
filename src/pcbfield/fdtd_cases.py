@@ -20,7 +20,9 @@ BOUNDARIES = {
     "mixed": (("cpml", "pmc"), ("pec", "cpml"), ("pmc", "pec")),
 }
 
-# Options of the CUDA solver that do not change the results (T30b, T31): they only move launches.
+# Variants of the CUDA solver, each the plain version (fdtd_compiled.PLAIN) with these options.
+#
+# Options that do not change the results (T30b, T31): they only move launches.
 # The grid of busy_model has 20 points along z and 18 along y, so most of these blocks are cut
 # off at the end of the grid.
 LAUNCH_OPTIONS = [
