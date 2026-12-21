@@ -9,9 +9,10 @@ its session was meant to write (WRITTEN_BY). A folder laptop from scripts/laptop
 read too, but not asked for: that run was dropped (D-051).
 
 A speed is the median of the five timed runs of a curve, with the smallest and largest of them as
-its range (D-036). As in phase5_session1.py, a CPU's runs of the first case at the end, marked
-"again", only check that the machine was steady and are left out. If a CPU's curves had to be
-measured a second time because the machine was not steady, the second attempt counts.
+its range (D-036). The figure of speeds draws only the last session that has curves. As in
+phase5_session1.py, a CPU's runs of the first case at the end, marked "again", only check that the
+machine was steady and are left out. If a CPU's curves had to be measured a second time because the
+machine was not steady, the second attempt counts.
 
 The bandwidth limit of a GPU curve is the triad's bandwidth of the same session over the bytes of
 one step per point, counted from the columns of memory.csv: fields F, coefficients C and psi P, of
@@ -92,6 +93,7 @@ KNOWN_OPTIONS = (*CHANGES, *BLOCK_OPTIONS, "slab", "PCBFIELD_FMAD")
 FIGURE_CHANGES = (*CHANGES, "slab")
 CASE_COLORS = {"via80": BLUE, "via20": ORANGE, "box-cpml-256": AQUA}
 SOLVER_NAMES = {"cpu": "C++", "numpy": "NumPy"}
+DEVICES = ("cuda", "cpu", "numpy")  # the order of the curves in the figure of speeds
 
 
 # ---- reading the files ---------------------------------------------------------------------------
@@ -187,6 +189,12 @@ def triad_bandwidth(throughput):
     """Median, smallest and largest bandwidth of the triad in B/s, None if it did not run."""
     values = [speed(row) * 1e6 * TRIAD_BYTES for row in throughput if row["stage"] == "triad"]
     return spread(values) if values else None
+
+
+def cpu_name(machine):
+    """The CPU of a machine.json, such as "Intel Xeon CPU @ 2.00GHz, 2 vCPUs"."""
+    cpu = machine.get("cpu", "?").replace("(R)", "")
+    return f"{cpu}, {machine.get('processors', '?')} vCPUs"
 
 
 def points_of(case):
@@ -745,8 +753,7 @@ def speedup_part(folders):
         machine = folder.get("machine.json")
         timed = {curve[1] for curve, _, _ in curve_speeds(folder["throughput.csv"])}
         if machine and timed >= {"cuda", "cpu"}:
-            cpu = f"{machine.get('cpu', '?')}, {machine.get('processors', '?')} vCPUs"
-            lines.append(f"- The CPU of `{name}`: {cpu}.")
+            lines.append(f"- The CPU of `{name}`: {cpu_name(machine)}.")
     lines.append("")
     laptop = curve_speeds(folders["laptop"]["throughput.csv"]) if "laptop" in folders else {}
     rows = []
@@ -889,7 +896,22 @@ def choice_part(folders):
     return lines + table([*header, "Reason"], rows)
 
 
-def summary(folders, missing, figure_names):
+def speed_caption(folders):
+    name = last_with_boxes(folders)
+    if name is None:
+        return "No folder has curves of the boxes."
+    return (
+        f"Boxes with absorbing layers in `{name}`, the last session that timed them."
+        f" {machines(folders[name])}"
+        " A point is the median of five runs, its bar goes from the slowest to the fastest of them."
+        " On the GPU the bars are too short to see. The points of the CPU are moved a little to the"
+        " side so that their bars do not cover each other. The limits are those of the table of"
+        " speeds."
+    )
+
+
+def summary(folders, missing, captions):
+    """The lines of summary.md. captions are the texts below the figures, by file name."""
     all_gains = [gain for folder in folders.values() for gain in gains(folder)]
     lines = ["# Phase 5: summary of the results", ""]
     lines.append(
@@ -897,8 +919,9 @@ def summary(folders, missing, figure_names):
         " edited by hand. Ratios are formed within one session only."
     )
     lines.append("")
-    for name in figure_names:
-        lines.append(f"![{name}](../../figures/{name})")
+    for name, caption in captions.items():
+        lines += [f"![{name}](../../figures/{name})", "", caption, ""]
+    lines.pop()
     parts = [
         sessions_part(folders, missing),
         failures_part(folders),
@@ -923,79 +946,115 @@ def summary(folders, missing, figure_names):
 # ---- the figures ---------------------------------------------------------------------------------
 
 
+def last_with_boxes(folders):
+    """The name of the last folder with curves of the boxes, None if there is none.
+
+    Only this one is drawn: the curves of two sessions on the same kind of GPU lie on each other,
+    and D-036 takes the main results from the last session only.
+    """
+    found = None
+    for name, folder in folders.items():
+        if any(points_of(case) for _, case, _ in curve_speeds(folder["throughput.csv"])):
+            found = name
+    return found
+
+
+def machines(folder):
+    """The GPU and the CPU of a folder in one line, for the legend and the summary."""
+    machine = folder["machine.json"] or {}
+    gpu = (machine.get("gpu") or {}).get("name", "none")
+    return f"GPU: {gpu}. CPU: {cpu_name(machine)}."
+
+
+def look(curve):
+    """Label, color, marker and its filling. The markers alone tell the curves apart in gray."""
+    _, device, variant, threads, _ = curve
+    if device == "cuda":
+        # Where both solvers are equally fast, the small diamond of final lies in plain's circle.
+        plain = variant == "plain"
+        return f"GPU, {variant} solver", *((BLUE, "o", "white") if plain else (AQUA, "D", AQUA))
+    color = ORANGE if device == "cpu" else GRAY
+    marker = "v" if device == "numpy" else "s" if threads == "1" else "^"
+    return f"CPU, {solver_name(curve)}", color, marker, color
+
+
 def speed_figure(folders):
-    """Mpt/s against grid points of the boxes, one panel per precision, with the GPU's limit."""
-    figure, panels = plt.subplots(1, 2, figsize=(13, 5), sharey=True)
+    """Mpt/s against grid points of the boxes in the last session, one panel per precision."""
+    figure, panels = plt.subplots(1, 2, figsize=(9, 6), sharey=True)
+    name = last_with_boxes(folders)
+    if name is None:
+        return figure
+    folder = folders[name]
+    speeds = {
+        key: v for key, v in curve_speeds(folder["throughput.csv"]).items() if points_of(key[1])
+    }
+    bandwidth = triad_bandwidth(folder["throughput.csv"])
+    curves = sorted(
+        {curve for curve, _, _ in speeds},
+        key=lambda c: (DEVICES.index(c[1]), c[2] != "plain", c[3], c[4]),
+    )
+    on_cpu = [curve for curve in curves if curve[1] != "cuda"]
+    on_gpu, limits, others = {}, {}, {}  # the handles of the legend by label
     for panel, (precision, word) in zip(panels, PRECISIONS.items(), strict=True):
-        shown = set()
-        for name, folder in folders.items():
-            speeds = curve_speeds(folder["throughput.csv"])
-            bandwidth = triad_bandwidth(folder["throughput.csv"])
-            memory, timed = folder["memory.csv"], timed_rows(folder)
-            curves = sorted({curve for curve, _, p in speeds if p == precision})
-            for curve in curves:
-                found = sorted(
-                    (points_of(case), case, value)
-                    for (other, case, p), value in speeds.items()
-                    if other == curve and p == precision and points_of(case)
+        for curve in curves:
+            found = sorted(
+                (points_of(case), case, value)
+                for (other, case, p), value in speeds.items()
+                if (other, p) == (curve, precision)
+            )
+            if not found:
+                continue
+            label, color, marker, filling = look(curve)
+            # The curves of the CPU are close to each other, so each is moved a little sideways.
+            place = on_cpu.index(curve) - (len(on_cpu) - 1) / 2 if curve in on_cpu else 0
+            middle = [value[0] for _, _, value in found]
+            below = [value[0] - value[1] for _, _, value in found]
+            above = [value[2] - value[0] for _, _, value in found]
+            handles = others if curve in on_cpu else on_gpu
+            handles[label] = panel.errorbar(
+                [points * 1.16**place for points, _, _ in found],
+                middle,
+                yerr=[below, above],
+                color=color,
+                marker=marker,
+                markerfacecolor=filling,
+                markersize=9 if filling == "white" else 5.5,
+                linewidth=1.5,
+                capsize=3,
+            )
+            if curve in on_cpu or bandwidth is None:
+                continue
+            bytes_per_point = [
+                (
+                    points,
+                    step_bytes(folder["memory.csv"], case, precision, curve[2], timed_rows(folder)),
                 )
-                if not found:
-                    continue
-                x = [points for points, _, _ in found]
-                shown.update(x)
-                middle = [value[0] for _, _, value in found]
-                below = [value[0] - value[1] for _, _, value in found]
-                above = [value[2] - value[0] for _, _, value in found]
-                color, marker, line = look(curve, name)
-                panel.errorbar(
-                    x,
-                    middle,
-                    yerr=[below, above],
-                    color=color,
-                    marker=marker,
-                    linestyle=line,
-                    capsize=3,
-                    label=f"{solver_name(curve)} ({name})",
-                )
-                if curve[1] != "cuda" or bandwidth is None:
-                    continue
-                limits = [
-                    (points, bandwidth[0] / per_point / 1e6)
-                    for points, case, _ in found
-                    if (per_point := step_bytes(memory, case, precision, curve[2], timed))
-                ]
-                if limits:
-                    panel.plot(
-                        *zip(*limits, strict=True),
-                        color=color,
-                        linestyle=(0, (1, 2)),
-                        linewidth=1.5,
-                        label=f"limit of {curve[2]}: triad / counted bytes ({name})",
-                    )
+                for points, case, _ in found
+            ]
+            limit = [(points, bandwidth[0] / b / 1e6) for points, b in bytes_per_point if b]
+            if limit:
+                line = ":" if curve[2] == "plain" else "--"
+                label = f"GPU, limit of memory bandwidth, {curve[2]}"
+                [limits[label]] = panel.plot(*zip(*limit, strict=True), color=color, linestyle=line)
         panel.set_xscale("log")
         panel.set_yscale("log")
         # Ticks at the boxes that ran, named by the points along an edge.
-        edges = [round(points ** (1 / 3)) for points in sorted(shown)]
-        panel.set_xticks(sorted(shown), [f"{edge}³" for edge in edges], minor=False)
+        sizes = sorted({points_of(case) for _, case, p in speeds if p == precision})
+        panel.set_xticks(sizes, [f"{round(points ** (1 / 3))}³" for points in sizes])
         panel.set_xticks([], minor=True)
-        panel.set_xlabel("grid points of the box-cpml cases")
+        panel.set_xlabel("grid points")
         panel.set_title(f"{word} precision")
-        if panel.has_data():
-            panel.legend(fontsize=7)
-    panels[0].set_ylabel("million grid points per second (median, range of five runs)")
+    panels[0].yaxis.set_major_formatter("{x:g}")
+    panels[0].set_ylabel("million grid points per second\n(median and range of five runs)")
+    handles = on_gpu | limits | others
+    figure.legend(
+        handles.values(),
+        handles.keys(),
+        loc="outside lower center",
+        ncols=2,
+        title=machines(folder),
+    )
     return figure
-
-
-def look(curve, folder):
-    """Color by solver, marker by thread count, line by folder."""
-    device, variant, threads = curve[1], curve[2], curve[3]
-    if device == "cuda":
-        color = BLUE if variant == "plain" else AQUA
-    else:
-        color = ORANGE if device == "cpu" else GRAY
-    marker = "s" if threads == "1" else "o"
-    line = {"laptop": ":", "colab_s3": "--"}.get(folder, "-")
-    return color, marker, line
 
 
 def changes_figure(all_gains):
@@ -1057,18 +1116,21 @@ def main(arguments):
     parser.add_argument("--figures", type=Path, default=FIGURES)
     options = parser.parse_args(arguments)
     folders, missing = read_phase5(options.directory)
+    all_gains = [gain for folder in folders.values() for gain in gains(folder)]
     figures = {
         "phase5_speed.png": speed_figure(folders),
-        "phase5_changes.png": changes_figure(
-            [gain for folder in folders.values() for gain in gains(folder)]
-        ),
+        "phase5_changes.png": changes_figure(all_gains),
     }
     options.figures.mkdir(parents=True, exist_ok=True)
     for name, figure in figures.items():
         figure.savefig(options.figures / name)
         plt.close(figure)
         print(f"wrote {options.figures / name}")
-    lines = summary(folders, missing, figures)
+    captions = {
+        "phase5_speed.png": speed_caption(folders),
+        "phase5_changes.png": "The gain of each change, from the table Changes.",
+    }
+    lines = summary(folders, missing, captions)
     (options.directory / "summary.md").write_text("\n".join(lines) + "\n")
     print(f"wrote {options.directory / 'summary.md'}")
 

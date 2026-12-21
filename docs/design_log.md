@@ -3892,6 +3892,11 @@ committed before the results of session 3. The choices that D-036 left open:
   such columns; there the label is read, and a label with a word the script does not know gets no limit and no bound
   rather than the bytes of plain. The script names the options of sessions 1 and 2 itself, because `bench_fdtd.py` no
   longer has most of them.
+- **The figure of speeds draws only the last session that has curves of the boxes** (added 2026-12-21, after session 3).
+  Before, it drew all sessions. The curves of sessions 1 and 3 lay on each other, with 13 entries in the legend, and
+  D-036 takes the main results from the last session only. The legend names the machines in place of the folders and
+  serves both panels. Every curve has a marker of its own, so it can be read without color. The points of the CPU are
+  moved a little sideways, because their ranges would cover each other. All speeds of session 1 stay in the summary.
 - **The bound from bytes of a change** is the bytes of what it was compared with over its own. The material table and
   mixed precision bring their own C; one kernel for h and E moves 2 F + C + 2 P; shared memory, padded rows, joined
   probes, blocks and slabs move the same bytes by this count, so their bound is 1. Padding is never read (D-045), so it

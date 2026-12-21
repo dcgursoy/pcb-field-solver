@@ -1,4 +1,4 @@
-"""Tests of analysis/phase5_report.py on made-up rows, and on the files of the first session."""
+"""Tests of analysis/phase5_report.py on made-up rows, and on the files of the three sessions."""
 
 import csv
 import importlib.util
@@ -526,9 +526,9 @@ def test_only_files_that_a_session_was_meant_to_write_are_missing(report, tmp_pa
 
 def test_the_report_agrees_with_v015_on_the_first_session(report):
     folders, _ = report.read_phase5(ROOT / "results" / "phase5")
-    text = "\n".join(report.summary(folders, [], []))
+    text = "\n".join(report.summary(folders, [], {}))
     assert "- `colab_s1`, triad: 257.4 GB/s" in text  # as in findings.txt
-    assert "- The CPU of `colab_s1`: Intel(R) Xeon(R) CPU @ 2.00GHz, 2 vCPUs." in text
+    assert "- The CPU of `colab_s1`: Intel Xeon CPU @ 2.00GHz, 2 vCPUs." in text
     # The speed and the share of the limit in V-015, on the row of box-cpml-256 in single
     row = "| colab_s1 | Tesla T4, plain | box-cpml-256 | single |"
     row += " 2062 | 2062 to 2065 | 2487 | 0.83 |"
@@ -569,3 +569,30 @@ def test_the_gpu_is_compared_with_the_best_thread_count_here_and_on_the_laptop(r
         ["laptop", "C++, 8 threads", "box-cpml-64", "single", "1000", "40.0", "25"],
     ]
     assert not any(line.startswith("| laptop |") for line in lines)  # the laptop has no GPU
+
+
+def test_the_figure_of_speeds_shows_the_last_session_with_curves(report):
+    boxes = {"throughput.csv": [run(1)]}
+    others = {"throughput.csv": [run(1, case="via80"), run(1, stage="triad")]}
+    folders = {"colab_s1": boxes, "colab_s2": boxes, "colab_s3": others}
+    assert report.last_with_boxes(folders) == "colab_s2"
+    assert report.last_with_boxes({"colab_s3": others}) is None
+
+
+def test_the_figure_of_speeds_on_the_committed_files(report):
+    folders, _ = report.read_phase5(ROOT / "results" / "phase5")
+    assert report.last_with_boxes(folders) == "colab_s3"
+    figure = report.speed_figure(folders)
+    [legend] = figure.legends
+    assert legend.get_title().get_text() == "GPU: Tesla T4. CPU: Intel Xeon CPU @ 2.00GHz, 2 vCPUs."
+    solvers = ["GPU, plain solver", "GPU, final solver"]
+    limits = [f"GPU, limit of memory bandwidth, {name}" for name in ("plain", "final")]
+    others = ["CPU, C++, 1 thread", "CPU, C++, 2 threads", "CPU, NumPy"]
+    assert [text.get_text() for text in legend.get_texts()] == solvers + limits + others
+    figure.canvas.draw()
+    for panel in figure.axes:
+        assert len(panel.containers) == len(solvers + others)  # curves with their ranges
+        markers = {curve.lines[0].get_marker() for curve in panel.containers}
+        assert len(markers) == len(panel.containers)  # told apart without color
+        assert not legend.get_window_extent().overlaps(panel.get_tightbbox())
+    report.plt.close(figure)
