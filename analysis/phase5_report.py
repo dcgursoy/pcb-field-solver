@@ -351,6 +351,11 @@ def ratio(value):
     return "" if value is None else f"{value:.3f}"
 
 
+def mark(result):
+    """The result of a check, with a failure in bold so that nobody overlooks it."""
+    return f"**{result}**" if result == "FAIL" else result
+
+
 def table(header, rows):
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     lines += ["| " + " | ".join(str(cell) for cell in row) + " |" for row in rows]
@@ -382,6 +387,32 @@ def sessions_part(folders, missing):
     return lines
 
 
+def failures(folder):
+    """A line for everything in a folder that failed, or that did not run though it should have."""
+    found = []
+    for name, stage in (folder["status.json"] or {"stages": {}})["stages"].items():
+        if stage["state"] not in ("passed", "needs a GPU"):
+            reason = stage.get("reason")
+            found.append(f"stage {name}: {stage['state']}" + (f", {reason}" if reason else ""))
+        # pytest writes "SKIPPED [1] file: reason", the benchmark "SKIPPED case: reason".
+        skipped = [line for line in stage.get("skipped", ()) if not line.startswith("SKIPPED [")]
+        found += [f"stage {name}: {line}" for line in skipped]
+    for row in folder["correctness.csv"]:
+        if row["result"] == "FAIL":
+            precision = PRECISIONS.get(row["precision"], row["precision"])
+            where = f"{row['test']}, {row['case']}, {precision}, {row['variant']}"
+            found.append(f"{where}: FAIL, {row['value']} against the limit {row['limit']}")
+    return found
+
+
+def failures_part(folders):
+    lines = ["## Failures", ""]
+    found = [
+        f"- `{name}`, {line}." for name, folder in folders.items() for line in failures(folder)
+    ]
+    return lines + (found or ["No stage and no check failed in the files that are there."])
+
+
 def correctness_part(folders):
     lines = ["## Checks", "", "Every row of correctness.csv, counted by test and result.", ""]
     rows = []
@@ -390,7 +421,9 @@ def correctness_part(folders):
         for row in folder["correctness.csv"]:
             key = (row["test"], row["result"])
             counts[key] = counts.get(key, 0) + 1
-        rows += [[name, test, result, count] for (test, result), count in sorted(counts.items())]
+        rows += [
+            [name, test, mark(result), count] for (test, result), count in sorted(counts.items())
+        ]
     return lines + table(["Folder", "Test", "Result", "Rows"], rows)
 
 
@@ -604,6 +637,7 @@ def summary(folders, missing, figure_names):
         lines.append(f"![{name}](../../figures/{name})")
     parts = [
         sessions_part(folders, missing),
+        failures_part(folders),
         correctness_part(folders),
         speed_part(folders),
         speedup_part(folders),

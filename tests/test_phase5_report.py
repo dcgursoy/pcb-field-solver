@@ -260,6 +260,33 @@ def write(path, rows):
         writer.writerows(rows)
 
 
+def check(test, result, value="0.1", limit="0.02"):
+    row = {"test": test, "case": "via80", "precision": "float32", "variant": "final"}
+    return row | {"value": value, "limit": limit, "result": result}
+
+
+def test_failures_have_a_section_of_their_own(report):
+    pytest_skips = "SKIPPED [1] tests/test_cuda_smoke.py:24: this machine has a GPU"
+    stages = {
+        "smoke": {"state": "passed", "skipped": [pytest_skips]},
+        "curves": {"state": "not finished", "skipped": ["SKIPPED box-cpml-320: no memory"]},
+        "cpu": {"state": "not started", "reason": "46 minutes after the first stage"},
+        "gpu": {"state": "needs a GPU"},
+    }
+    folder = {"status.json": {"stages": stages}}
+    folder["correctness.csv"] = [check("T33", "pass"), check("T33", "FAIL")]
+    text = "\n".join(report.failures_part({"colab_s3": folder}))
+    assert text.splitlines()[2:] == [
+        "- `colab_s3`, stage curves: not finished.",
+        "- `colab_s3`, stage curves: SKIPPED box-cpml-320: no memory.",
+        "- `colab_s3`, stage cpu: not started, 46 minutes after the first stage.",
+        "- `colab_s3`, T33, via80, single, final: FAIL, 0.1 against the limit 0.02.",
+    ]
+    assert "| colab_s3 | T33 | **FAIL** | 1 |" in report.correctness_part({"colab_s3": folder})
+    folder = {"status.json": None, "correctness.csv": [check("T33", "pass")]}
+    assert "No stage and no check failed" in report.failures_part({"laptop": folder})[2]
+
+
 def test_missing_folders_are_named_and_the_rest_is_reported(report, tmp_path):
     session = tmp_path / "colab_s1"
     session.mkdir()
