@@ -5,6 +5,7 @@ numbers of the entry are pinned one by one. The functions that count bytes and r
 of analysis/phase5_report.py, which has its own tests.
 """
 
+import csv
 import importlib.util
 import re
 from collections import Counter
@@ -105,7 +106,10 @@ def test_the_checks(session):
     timed = [row for row in session["throughput.csv"] if row["device"] == "cuda"]
     clocks = [int(row["sm_mhz_before"]) for row in timed]
     assert (len(timed), min(clocks), median(clocks), max(clocks)) == (315, 645, 1110, 1515)
-    assert {int(row["throttle_reasons_before"], 16) for row in timed} == {4}
+    # 4 is nvmlClocksThrottleReasonSwPowerCap in NVIDIA's nvml.h.
+    for when in ("before", "after"):
+        assert {int(row[f"throttle_reasons_{when}"], 16) for row in timed} == {4}
+        assert {row[f"memory_mhz_{when}"] for row in timed} == {"5000"}
 
 
 @pytest.mark.parametrize(
@@ -182,6 +186,12 @@ def test_the_share_of_the_bandwidth_limit(report, session, speeds, counted):
     ]:
         values = [value for key, value in share.items() if (key[0], key[2]) == (variant, precision)]
         assert (f"{min(values):.2f}", f"{max(values):.2f}") == (low, high)
+    boxes = [f"box-cpml-{n}" for n in (64, 128, 192, 256, 320)]  # of the README
+    for precision, low, high in ((SINGLE, "0.78", "0.84"), (DOUBLE, "0.82", "0.89")):
+        values = [share["plain", case, precision] for case in boxes]
+        assert (f"{min(values):.2f}", f"{max(values):.2f}") == (low, high)
+    vias = [f"{share['final', case, SINGLE]:.2f}" for case in ("via80", "via20")]
+    assert vias == ["0.61", "0.63"]
     plain = [f"{share['plain', case, SINGLE]:.2f}" for case in ("box-cpml-256", "via20")]
     assert plain == ["0.79", "0.66"]
 
@@ -280,6 +290,85 @@ def test_the_share_of_the_cycles_is_steady_and_that_of_the_active_ones_is_not(re
                 of_active.append(f"{metrics['h', OF_ACTIVE]:.0f}")
     assert set(of_all) == {"46", "47"}
     assert (of_active[:2], sorted(of_active[2:])) == (["62", "60"], ["46", "46", "54", "73"])
+
+
+def profiled(session, case, precision, variant):
+    """The metrics of the kernels for h and E in one profile of the stage limits, from ncu."""
+    path = SESSION.parent / session / "ncu" / f"limits_{case}_{precision}_{variant}.txt"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    header = next(i for i, line in enumerate(lines) if line.startswith('"ID"'))
+    found = {"h": {}, "E": {}}
+    for row in csv.DictReader(lines[header:]):
+        for kernel, function in (("h", "update_h_kernel"), ("E", "update_e_")):
+            if function in row["Kernel Name"]:
+                found[kernel][row["Metric Name"]] = row["Metric Value"].replace(",", "")
+    return found
+
+
+def test_the_profile_against_the_timed_runs(report, session):
+    """Why the final solver gains less than its bytes, in V-017."""
+    runs = {}
+    for (curve, case, p), rows in report.curve_runs(session["throughput.csv"]).items():
+        if curve[1] == "cuda":
+            runs[case, p, curve[2]] = rows
+    longer, clocks, h_kernels = {}, [], []
+    for case, timed_case in (("box-cpml-256", "box-cpml-256"), ("via20", "via20-no-probes")):
+        for precision, word in NAMES.items():
+            profile, timed = [], []
+            for variant in ("plain", "final"):
+                kernels = profiled("colab_s3", case, precision, variant)
+                nanoseconds = [float(k["gpu__time_duration.sum"]) for k in kernels.values()]
+                profile.append(sum(nanoseconds) / 1e6)
+                rows = runs[timed_case, precision, variant]
+                timed.append(median(1e3 * float(r["seconds"]) / int(r["steps"]) for r in rows))
+                longer[variant, case, word] = f"{timed[-1] / profile[-1] - 1:.0%}"
+                mhz = {
+                    kernel: float(metrics["gpc__cycles_elapsed.avg.per_second"]) / 1e6
+                    for kernel, metrics in kernels.items()
+                }
+                clocks.append(mhz["E"])
+                if (case, precision) == ("box-cpml-256", DOUBLE):
+                    h_kernels.append((f"{nanoseconds[0] / 1e6:.2f}", round(mhz["h"])))
+            cells = [name(timed_case), word]
+            for plain, final in (profile, timed):
+                cells += [f"{plain:.2f}", f"{final:.2f}", f"{plain / final:.3f}"]
+            in_log(*cells)
+    assert sorted(value for key, value in longer.items() if key[0] == "plain") == [
+        "1%",
+        "3%",
+        "3%",
+        "3%",
+    ]
+    final = [longer["final", c, w] for w in NAMES.values() for c in ("via20", "box-cpml-256")]
+    assert final == ["9%", "12%", "23%", "21%"]
+    assert (round(min(clocks)), round(max(clocks))) == (1491, 1590)
+    assert h_kernels == [("5.84", 1313), ("5.85", 929)]
+    measured = measured_bytes(report, session)
+    both = [measured["box-cpml-256", DOUBLE, v] for v in ("plain", "final")]
+    assert f"{both[0] / both[1]:.3f}" == "1.255"
+
+    rows = [row for v in ("plain", "final") for row in runs["box-cpml-256", DOUBLE, v]]
+    read = [int(row[f"sm_mhz_{when}"]) for row in rows for when in ("before", "after")]
+    drawn = [float(row[f"power_w_{when}"]) for row in rows for when in ("before", "after")]
+    assert (min(read), max(read), f"{max(drawn):.1f}") == (870, 1185, "67.6")
+    gpu_log = (SESSION / "logs" / "gpu.txt").read_text(encoding="utf-8")
+    assert re.search(r"Current Power Limit +: 70\.00 W", gpu_log)
+
+
+def test_the_cycles_of_the_64_bit_units(report):
+    """They depend on the arithmetic of a kernel and not on the clock, so sessions 1 and 3 agree."""
+
+    def cycles(session, variant, kernel):
+        metrics = profiled(session, "box-cpml-256", DOUBLE, variant)[kernel]
+        return float(metrics[OF_ACTIVE]) / 100 * float(metrics["sm__cycles_active.avg"])
+
+    profiles = [("colab_s1", "plain"), ("colab_s3", "plain"), ("colab_s3", "final")]
+    assert [f"{cycles(*p, 'h') / 1e6:.2f}" for p in profiles] == ["4.28", "4.28", "4.28"]
+    assert [f"{cycles(*p, 'E') / 1e6:.2f}" for p in profiles] == ["6.55", "6.55", "7.02"]
+    final = profiled("colab_s3", "box-cpml-256", DOUBLE, "final")["E"]
+    seconds = float(final["gpu__time_duration.sum"]) / 1e9
+    assert f"{1e3 * seconds:.2f}" == "6.73"
+    assert round(cycles("colab_s3", "final", "E") / seconds / 1e6) == 1043  # MHz
 
 
 def test_the_table_of_the_cpu(session, speeds):

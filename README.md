@@ -454,20 +454,26 @@ a bigger CPU would narrow the gap. The ratios hold for this CPU and this code on
 
 ### What limits the speed
 
-In single it is the memory bandwidth. In double the memory is still the busiest part, but the 64-bit units come closer
-to it in the final solver and may hold it back too. In single, a step of the plain solver moves 96 B per point, plus the
-values of the absorbing layers, for only 39 arithmetic operations (counted, D-036). Session 3 measured:
+In single it is mainly the memory: it is the busiest unit in every profile. On the vias the final solver reaches only
+0.61 and 0.63 of the bandwidth limit, so something else costs time there too. In double the memory is still the busiest
+unit in the profile, but the 64-bit units come closer to it in the final solver and may limit the speed too. In single,
+a step of the plain solver moves 96 bytes per point, plus the values of the absorbing layers, for only 39 arithmetic
+operations (counted with a fused multiply-add as one, D-036). Session 3 measured:
 
 - **Bandwidth.** A simple kernel, a = b + s c on long arrays, reaches 260.4 GB/s. This over the counted bytes of a step
   is an upper limit for the speed. On the cases of the first table the final solver reaches 0.61 to 0.78 of it in
-  single and 0.64 to 0.76 in double.
+  single and 0.64 to 0.76 in double. On the boxes plain reaches more, 0.78 to 0.84 and 0.82 to 0.89: the final solver
+  moves fewer bytes, but it also uses less of the bandwidth.
 - **Profile** (Nsight Compute), final solver, kernels for H and E. On `box-cpml` 256³ the memory is busy 84 to 89 % of
   the time. On `via20` it is 64 and 81 % in single, 84 and 86 % in double. In double the 64-bit units are busy 46 and
   47 % of the time in the kernel for H, and 66 and 71 % in the one for E, where plain had 43 %.
 
-No speed on this page comes from the profiler. One result is not explained: on `box-cpml` 256³ in double, the final
-solver moves 20 % fewer bytes than plain in the profile but takes only 3 % less time. The 64-bit units may be the
-reason, which is not proved (V-017).
+No speed on this page comes from the profiler, and these shares hold for the profile only. On `box-cpml` 256³ in double
+the final solver moves 20 % fewer bytes than plain. In the profile the time of its two kernels fell nearly as much, by
+a factor of 1.24, but the timed runs gained only 1.033. The likely reason is the power limit of the card, 70 W: before
+and after every timed run `nvidia-smi` gave it as the reason for a lowered clock. The memory keeps its own clock, so
+when the processors run slower, the arithmetic takes a larger part of the time. That is not proved, because the clock
+under load was not recorded (V-017).
 
 ### What helped and what did not
 

@@ -3574,7 +3574,8 @@ In T33 the kernels with shared memory and the one kernel for h and E gave result
 in both precisions, although their limits allowed 2e-5 and 5e-14. The material table differed by at most 5.24e-6 in
 single and 9.78e-15 in double, mixed precision by 3.32e-6. Plain on `box-cpml` 256³ ran at
 2075 and 1077 Mpt/s at the start (single, double) and at 2017 and 1053 at the end. Before the 810 timed runs the SM
-clock read 630 to 1560 MHz (median 1245), and `nvidia-smi` reported the throttle reason 0x4 before every one of them.
+clock read 630 to 1560 MHz (median 1245), and `nvidia-smi` reported the throttle reason 0x4, the software power cap,
+before every one of them.
 Such a clock is why speeds are compared only in pairs, against the noise band of each case (D-036).
 
 **Each change alone** (the median of five ratios; ranges and noise bands are in `findings.txt`):
@@ -4058,7 +4059,10 @@ of the plain kernels in V-015, and half of the limit. Why was not looked into.
   kernels, and 1.218 and 1.291 times with the final ones. Without padding this loss stays.
 
 Before the 315 timed runs of the GPU the SM clock read 645 to 1515 MHz (median 1110), and `nvidia-smi` reported the
-throttle reason 0x4 before every one, as in session 2.
+throttle reason 0x4 before and after every one, as in session 2 before each. 0x4 is NVIDIA's code for the software
+power cap: the driver lowers the clock of the processors to keep the card within its power limit, here 70 W
+(`logs/gpu.txt`). The clock of the memory read 5000 MHz every time. All these are readings between the runs, not under
+load (D-037).
 
 **Memory** per point of the arrays on the GPU, counted and measured with `cudaMemGetInfo`:
 
@@ -4116,12 +4120,37 @@ How much of the time the memory and the 64-bit units were busy (`ncu`, stage `li
   64-bit units go from 43 to 66 and 71 % there. On the boxes of 192³ and more, and on `box-pec` 128³, final runs
   2.13 to 2.21 times as fast in single as in double, above the 1.96 of the counted bytes. D-036 took a ratio well
   above that of the bytes as the sign that the 64-bit units limit double. This points to them as a part of the limit,
-  and as a reason for the small gain. It is not proved: `ncu` measured 19 to 22 % fewer bytes on `box-cpml` 192³ to
-  320³ in double, and nothing here shows directly why the time did not follow.
+  and as a reason for the small gain.
 - **The share of the 64-bit units is of all cycles here,** in the report and in the README. V-015 gives it of the cycles
   in which a multiprocessor was active. That number is not steady: for the kernel for h, which is the same in plain and
   final, it was 46, 46, 54 and 73 % in the four profiles in double of this session. Of all cycles it was 46 to 47 % in
   all of them, and in the two of session 1. The conclusion of V-015 for the plain kernels stays: less than the memory.
+
+*Why the final solver gains less than its bytes.* In the profile it does not. These are milliseconds per step, in the
+profile the kernels for h and E of one step. They explain the timed runs and are not speeds: `ncu` empties the caches
+and runs single launches. The profile of `via20` stands next to the timed runs without probes, since the kernels that
+record probes are not in it.
+
+| Case | Precision | Profile, plain | Final | Plain over final | Timed, plain | Final | Plain over final |
+|---|---|---|---|---|---|---|---|
+| `box-cpml` 256³ | single | 8.16 | 6.36 | 1.283 | 8.40 | 7.10 | 1.184 |
+| `box-cpml` 256³ | double | 15.62 | 12.58 | 1.242 | 15.72 | 15.22 | 1.033 |
+| `via20-no-probes` | single | 1.71 | 1.46 | 1.175 | 1.76 | 1.58 | 1.109 |
+| `via20-no-probes` | double | 2.97 | 2.33 | 1.275 | 3.07 | 2.85 | 1.074 |
+
+- **What the table shows.** The timed runs of plain take 1 to 3 % longer than its profile, those of final 9 and 12 %
+  longer in single and 21 and 23 % in double. In the profile of `box-cpml` 256³ in double the time falls by nearly the
+  same factor as the bytes, 1.242 and 1.255.
+- **The likely cause is the power cap.** The profiled kernels for E ran at 1491 to 1590 MHz. Next to the timed runs of
+  `box-cpml` 256³ in double the clock read 870 to 1185 MHz, with up to 67.6 W drawn. A kernel that waits for the
+  memory loses little at a lower clock: the kernel for h took 5.84 and 5.85 ms in the two profiles of that case, at
+  1313 and 929 MHz. A kernel that waits less for the memory loses more.
+- **In double the 64-bit units fit this.** In the final kernel for E they are busy for 7.0 million cycles per launch on
+  that case (their share of the active cycles times these cycles). Below 1043 MHz that alone is longer than the
+  6.73 ms that the whole kernel took in the profile.
+- **It is not proved.** No profile was made at the clock of the timed runs, and their clock under load was not
+  recorded. The 64-bit units cannot be the whole reason either, because the final solver also loses in single, where
+  they do nothing. The busy shares above hold for the profile only.
 
 **The CPU of the same Colab machine** (D-051): an Intel Xeon at 2.00 GHz with 2 vCPUs. The final solver on the T4 ran
 `via80` at 1716 Mpt/s in single and 991 in double. Against this CPU, at equal precision and grid:
@@ -4197,9 +4226,11 @@ Its arrays take 40.6 % less memory on `box-cpml` 256³ in single and 43.5 % less
 | blocks of 64 x 4 and 128 x 1 | within 3.2 % of 32 x 4 | no | a block of 1 x 128, wrong on purpose, takes 3.73 to 4.64 times as long |
 | no fused multiply-adds | 0.966 in one case of four | for T31 only | |
 
-**What limits the solver.** In single it is the memory: plain reaches 0.79 of the bandwidth limit on `box-cpml` 256³. In
-double the memory is still the busiest unit, but with the table the 64-bit units come closer to it, and they may be why
-the table gains so little there. That is not proved (V-017).
+**What limits the solver.** In single it is mainly the memory: plain reaches 0.79 of the bandwidth limit on `box-cpml`
+256³. In double the memory is still the busiest unit in the profile, but with the table the 64-bit units come closer to
+it. In the profile the time of the final solver on that box fell nearly as much as its bytes, in the timed runs in
+double hardly at all. The likely reason is the power limit of the card, which lowers the clock in the timed runs, so that
+the arithmetic counts for more. That is not proved (V-017).
 
 **The tests,** with the limits of D-036. None was changed.
 
@@ -4235,7 +4266,8 @@ the table gains so little there. That is not proved (V-017).
 - No grid above 320³ was run. The material table takes at most 256 different pairs of coefficients (D-042).
 - Rows that are not a multiple of 32 points still cost speed, because padding was not kept.
 - Not known: why larger planes cost fewer bytes than counted, what else slows down the single kernel for h and E, and
-  how much the 64-bit units hold back the final solver in double.
+  how much of the final solver's gain is lost to the power limit and how much of that to the 64-bit units. The clock
+  under load was not recorded, and no profile was made at it.
 
 The **Open** lines of D-038 to D-046 ask for runs on a GPU or on the laptop. V-015, V-016 and V-017 answer the
 first, and D-051 drops the second. All tests T30 to T35 pass, so Phase 5 is complete.

@@ -773,7 +773,8 @@ def busy_part(folders):
         " for h and E, which shows what limits them (stage limits of profile.csv). Both are shares"
         " of all cycles. V-015 and findings.txt of session 1 give the 64-bit units as a share of"
         " the cycles in which a multiprocessor was active. That share can be higher and is not"
-        " steady (V-017)."
+        " steady (V-017). The profile runs single launches, and its kernels for E at a higher clock"
+        " than was read next to the timed runs, so these shares need not hold there (V-017)."
     )
     lines.append("")
     rows = []

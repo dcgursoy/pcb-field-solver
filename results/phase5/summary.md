@@ -461,7 +461,7 @@ Bytes per point of one step that the kernels for h and E read from the GPU's mem
 
 ## What the kernels are busy with
 
-Percent of the time that the GPU's memory and its 64-bit units were busy in the kernels for h and E, which shows what limits them (stage limits of profile.csv). Both are shares of all cycles. V-015 and findings.txt of session 1 give the 64-bit units as a share of the cycles in which a multiprocessor was active. That share can be higher and is not steady (V-017).
+Percent of the time that the GPU's memory and its 64-bit units were busy in the kernels for h and E, which shows what limits them (stage limits of profile.csv). Both are shares of all cycles. V-015 and findings.txt of session 1 give the 64-bit units as a share of the cycles in which a multiprocessor was active. That share can be higher and is not steady (V-017). The profile runs single launches, and its kernels for E at a higher clock than was read next to the timed runs, so these shares need not hold there (V-017).
 
 | Folder | Case | Precision | Solver | Memory, h | Memory, E | 64-bit units, h | 64-bit units, E |
 |---|---|---|---|---|---|---|---|
