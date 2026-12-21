@@ -264,8 +264,10 @@ def test_the_report_agrees_with_v015_on_the_first_session(report):
     folders, _ = report.read_phase5(ROOT / "results" / "phase5")
     text = "\n".join(report.summary(folders, [], []))
     assert "- `colab_s1`, triad: 257.4 GB/s" in text  # as in findings.txt
-    assert "| colab_s1 | Tesla T4, plain | box-cpml-256 | single | 2062 |" in text
-    assert "| 0.83 |" in text  # the share of the limit in V-015
+    # The speed and the share of the limit in V-015, on the row of box-cpml-256 in single
+    row = "| colab_s1 | Tesla T4, plain | box-cpml-256 | single |"
+    row += " 2062 | 2062 to 2065 | 2487 | 0.83 |"
+    assert row in text
 
 
 def test_the_memory_of_a_curve_is_that_of_its_last_attempt_and_its_own_build(report):
