@@ -472,6 +472,39 @@ def test_session_2_measured_the_final_solver_above_t35(bench_fdtd):
     assert max(above["plain", "float32"]) < limit < min(above["final", "float32"])
 
 
+# What the host holds while the final solver of a curve is made in double: the model, the noise,
+# and the problem with its material table, which takes temporary copies of ca and cb.
+HOST_PEAK = """
+import sys
+
+sys.path.insert(0, "scripts")
+import bench_fdtd
+from pcbfield.fdtd_compiled import CompiledProblem
+
+before = bench_fdtd.kilobytes("/proc/self/status", "VmRSS")
+model = bench_fdtd.CASES["box-cpml-128"].build()
+noise = bench_fdtd.Noise(model)
+bench_fdtd.fdtd_cases.start_from_noise(noise, model)
+problem = CompiledProblem(model, "float64")
+problem.add_material_table()
+print(bench_fdtd.kilobytes("/proc/self/status", "VmHWM") - before)
+"""
+
+
+@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="needs Linux")
+def test_host_memory_of_the_final_solver_in_double(bench_fdtd):
+    """It stays below what fits_in_host_memory asks for, also with the table (D-049).
+
+    In a process of its own, whose peak belongs to this alone. Fixed costs make a small box look
+    worse per point than a large one.
+    """
+    done = subprocess.run(
+        [sys.executable, "-c", HOST_PEAK], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    per_point = int(done.stdout) / 128**3
+    assert per_point < bench_fdtd.HOST_BYTES_PER_POINT
+
+
 def test_fmad_stage_runs_its_two_cases(bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch):
     for build in (True, False):
         monkeypatch.setattr(cuda_module, "fused_multiply_adds", build)

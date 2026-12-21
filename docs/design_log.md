@@ -3784,9 +3784,10 @@ at 7844b40 and c9840e4. These choices were made before session 3.
   plain solver, and the measured and counted memory of the final solver are reported without a limit.
 - **No copy of all fields on the host.** Both solvers stay on the GPU until both are timed, and T33 reads one field
   of each at a time. Otherwise `box-cpml-320` in double would need about 1.6 GB more on the host than the 220 B per
-  point that `bench_fdtd.py` checks before a case (32.8 million points, six fields of 8 B, counted). Model, noise
-  and problem in double, with the table, peaked at 152 B per point on boxes of 128 and 160 points per edge (trial
-  on the laptop, not kept in the repo).
+  point that `bench_fdtd.py` checks before a case (32.8 million points, six fields of 8 B, counted). The table
+  does not break that check: `test_host_memory_of_the_final_solver_in_double` builds model, noise and problem in
+  double with the table on `box-cpml-128`, in a process of its own, and asks that its peak stays below the 220 B
+  per point.
 - **The stage `fmad` stays plain.** It compares two builds on the plain kernels, as in session 1, and is not part of
   session 3.
 - **The vias run with the defaults,** from the model to S, as a user would run them (`phase5_via.py`). T32 takes
