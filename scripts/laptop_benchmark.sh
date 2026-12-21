@@ -2,6 +2,7 @@
 # The CPU benchmark on the idle laptop (D-041): the trial of the compiler flags, then the curves of
 # the C++ solver and of NumPy. Start it in a WSL terminal, on AC power, with all other programs closed.
 # With the argument "sync" it only brings both builds up to date.
+# It was never run for the published results (D-051). It stays for anyone who wants the comparison.
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 export PCBFIELD_CUDA=ON
 normal="${UV_PROJECT_ENVIRONMENT:-$PWD/.venv}"

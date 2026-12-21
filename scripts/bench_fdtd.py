@@ -18,6 +18,7 @@ STAGE is one of
              environment of its own, and --flags-python is the python in it, /some/where/bin/python:
                  export PCBFIELD_CUDA=ON PCBFIELD_X86_64_V3=ON UV_PROJECT_ENVIRONMENT=/some/where
                  uv sync --locked
+             It was never run for the published results (D-051)
 
 DEVICE is cuda, cpu (the C++ solver) or numpy. On cpu and numpy every curve gets a process of its
 own: OpenMP reads OMP_NUM_THREADS only once, and the peak memory belongs to the whole process.
@@ -253,8 +254,8 @@ class Change:
     precisions: tuple = (SINGLE, DOUBLE)
 
 
-# Measured in sessions 1 and 2 (V-015, V-016). The changes that lost are no longer in the solver
-# (D-048).
+# Measured in sessions 1 and 2 (V-015, V-016). The changes that lost are no longer in the solver,
+# except the blocks, which only choose how a kernel is launched (D-048).
 CHANGES = (
     Change("join_probes", {"join_probes": True}, ("via80", "via20", "box-cpml-256")),
     *(
@@ -835,7 +836,6 @@ def what_runs(bench, options):
 
 def compare_with_plain(bench, model, problem, noise, where, list_of_options):
     """First plain against a second plain solver, which gives the noise band. Then each variant."""
-    plain_name = "plain"
     plain = bench.make_solver(model, problem, where, {})
     noise.put_into(plain)
     plain.run(bench.protocol.check_steps)
@@ -846,7 +846,7 @@ def compare_with_plain(bench, model, problem, noise, where, list_of_options):
     band = None
     for options in (None, *list_of_options):
         if options is None:
-            name, options = f"{plain_name} again", {}
+            name, options = "plain again", {}
         else:
             name, options = what_runs(bench, options)
         variant = bench.make_solver(model, problem, where, options)
@@ -854,11 +854,11 @@ def compare_with_plain(bench, model, problem, noise, where, list_of_options):
         variant.run(bench.protocol.check_steps)
         if passes_t33(bench, where, name, variant, expected.__getitem__, options):  # or not timed
             variant.run(bench.protocol.warmup_steps)
-            ratios = time_pair(bench, where, plain, plain_name, variant, name, steps)
+            ratios = time_pair(bench, where, plain, variant, name, steps)
             band = band or ratios
-            write_verdict(bench, where, name, plain_name, ratios, band)
+            write_verdict(bench, where, name, ratios, band)
         if band is None:
-            print(f"{plain_name} does not repeat its own result, so nothing is compared with it.")
+            print("plain does not repeat its own result, so nothing is compared with it.")
             return
         del variant  # gives its memory back before the next one is made
 
@@ -902,11 +902,11 @@ def passes_t33(bench, where, name, solver, expected, options):
     return bench.check("T33", where, name, difference, limit, passed)
 
 
-def time_pair(bench, where, plain, plain_name, variant, name, steps):
+def time_pair(bench, where, plain, variant, name, steps):
     """The ratios t(plain) / t(variant) of all rounds. The order is swapped from round to round."""
     runs = []
     for n in range(1, bench.protocol.rounds + 1):
-        pair = [(plain, plain_name), (variant, name)]
+        pair = [(plain, "plain"), (variant, name)]
         if n % 2 == 0:
             pair.reverse()
         runs += [TimedRun(s, text, steps, n, order) for order, (s, text) in enumerate(pair, 1)]
@@ -916,13 +916,13 @@ def time_pair(bench, where, plain, plain_name, variant, name, steps):
     return [p / v for p, v in zip(of_plain, of_variant, strict=True)]
 
 
-def write_verdict(bench, where, name, plain_name, ratios, band):
+def write_verdict(bench, where, name, ratios, band):
     text = "noise band" if ratios is band else verdict(ratios, band)
     values = {"median": median(ratios), "smallest": min(ratios), "largest": max(ratios)}
     values |= {"noise_smallest": min(band), "noise_largest": max(band), "verdict": text}
-    bench.write("verdicts.csv", **where, change=name, against=plain_name, **values)
+    bench.write("verdicts.csv", **where, change=name, against="plain", **values)
     print(
-        f"{where['case']} {where['precision']} {name}: {plain_name} takes {median(ratios):.3f} "
+        f"{where['case']} {where['precision']} {name}: plain takes {median(ratios):.3f} "
         f"times as long, {min(ratios):.3f} to {max(ratios):.3f}: {text}",
         flush=True,
     )

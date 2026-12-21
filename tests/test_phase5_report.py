@@ -118,6 +118,11 @@ def test_final_over_plain_is_the_ratio_of_the_median_times(report):
     rows[9]["seconds"] = "3.0"
     lines = report.final_part({"colab_s3": {"throughput.csv": rows}})
     assert lines[4].endswith(f"The ranges of plain and final overlap on {where}.")
+    # A final solver that is slower in every run does not overlap either.
+    rows = [run(seconds) for seconds in (1, 1, 1)]
+    rows += [run(seconds, variant="final") for seconds in (2, 2, 2)]
+    lines = report.final_part({"colab_s3": {"throughput.csv": rows}})
+    assert lines[4].endswith("The ranges of plain and final overlap on no case.")
     # A final solver that failed T33 is not timed, and session 1 had none.
     lines = report.final_part({"colab_s1": {"throughput.csv": [run(1)]}})
     assert lines[-1] == "No folder has curves of the final solver."
@@ -472,6 +477,12 @@ def test_how_busy_the_kernels_of_the_first_session_were(report):
     # 47.07 and 42.65 % in profile.csv, where findings.txt has 60 % of the active cycles for h.
     assert len(rows) == 4
     assert "| colab_s1 | via20 | double | plain | 88 % | 90 % | 47 % | 43 % |" in rows
+
+
+def test_without_a_profile_there_is_no_table(report):
+    folders = {"laptop": {"profile.csv": [], "memory.csv": [], "throughput.csv": []}}
+    assert report.bytes_part(folders)[-1] == "No folder has a profile of these bytes."
+    assert report.busy_part(folders)[-1] == "No folder has a profile of the busy units."
 
 
 def test_profile_fdtd_still_names_the_metrics_and_kernels_as_the_report(report, monkeypatch):

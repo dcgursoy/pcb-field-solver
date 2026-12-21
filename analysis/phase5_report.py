@@ -687,11 +687,11 @@ def final_part(folders):
                 middle, low, high = spread(times)
                 spreads.append((middle, low, high))
                 cells += [f"{middle:.4g}", f"{low:.4g} to {high:.4g}"]
-            (plain, plain_low, _), (own, _, own_high) = spreads
+            (plain, plain_low, plain_high), (own, own_low, own_high) = spreads
             gain, where = plain / own, f"{case} in {PRECISIONS[precision]}"
             rows.append([name, machine, case, PRECISIONS[precision], *cells, ratio(gain)])
             found.append((gain, where))
-            if own_high >= plain_low:
+            if own_high >= plain_low and plain_high >= own_low:
                 overlaps.append(where)
         if found:
             (least, at_least), (most, at_most) = min(found), max(found)
@@ -762,6 +762,8 @@ def bytes_part(folders):
                     "" if counted is None else f"{counted:.1f}",
                 ]
             )
+    if not rows:
+        return [*lines, "No folder has a profile of these bytes."]
     header = ["Folder", "Stage", "Case", "Precision", "Solver", "Caches", "Read B", "Written B"]
     return lines + table([*header, "Both B", "Counted B"], rows)
 
@@ -784,6 +786,8 @@ def busy_part(folders):
             if values is not None:
                 busy = [f"{value:.0f} %" for value in values]
                 rows.append([name, case, PRECISIONS[precision], variant, *busy])
+    if not rows:
+        return [*lines, "No folder has a profile of the busy units."]
     header = ["Folder", "Case", "Precision", "Solver", "Memory, h", "Memory, E"]
     return lines + table([*header, "64-bit units, h", "64-bit units, E"], rows)
 
