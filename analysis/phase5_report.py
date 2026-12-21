@@ -471,13 +471,16 @@ def memory_part(folders):
     lines.append("")
     rows, largest = [], {}
     for name, folder in folders.items():
-        seen = set()
+        # The first row of each curve in its last attempt, as for the speeds.
+        chosen = {}
         for row in folder["memory.csv"]:
-            curve = (row["machine"], row["device"], row["variant"], row["threads"], "")
-            key = (curve, row["case"], row["precision"])
-            if row["stage"] != "curves" or row["attempt"].endswith("again") or key in seen:
+            if row["stage"] != "curves" or row["attempt"].endswith("again"):
                 continue
-            seen.add(key)
+            key = (curve_of(row), row["case"], row["precision"])
+            attempt = int(row["attempt"] or 1)
+            if key not in chosen or attempt > chosen[key][0]:
+                chosen[key] = (attempt, row)
+        for (curve, _, _), (_, row) in chosen.items():
             points = int(row["points"])
             counted, measured = number(row["counted"]), number(row["measured"])
             rows.append(

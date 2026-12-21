@@ -252,6 +252,8 @@ def test_missing_folders_are_named_and_the_rest_is_reported(report, tmp_path):
     assert (
         "| colab_s1 | GPU, plain | box-cpml-64 | single | 5.0 | 5.0 to 10.0 | 1250 | 0.00 |" in text
     )
+    # 480 B counted on 10 points, nothing measured
+    assert "| colab_s1 | GPU, plain | box-cpml-64 | single | 48.0 |  | solver |" in text
     assert "| colab_s1 | changes | via80 | single | join_probes=True | plain | 1.250 |" in text
     assert "No folder has a choice.csv." in text
     assert (figures / "phase5_speed.png").exists()
@@ -264,3 +266,19 @@ def test_the_report_agrees_with_v015_on_the_first_session(report):
     assert "- `colab_s1`, triad: 257.4 GB/s" in text  # as in findings.txt
     assert "| colab_s1 | Tesla T4, plain | box-cpml-256 | single | 2062 |" in text
     assert "| 0.83 |" in text  # the share of the limit in V-015
+
+
+def test_the_memory_of_a_curve_is_that_of_its_last_attempt_and_its_own_build(report):
+    def row(counted, attempt="", x86_64_v3="False", stage="curves"):
+        values = memory("plain", 0, 0)
+        values |= {"device": "cpu", "machine": "CPU", "threads": "8", "x86_64_v3": x86_64_v3}
+        return values | {"stage": stage, "attempt": attempt, "counted": str(counted)}
+
+    rows = [row(100, "1"), row(110, "1"), row(200, "1 again"), row(300, "2"), row(310, "2")]
+    rows += [row(400, x86_64_v3="True"), row(500, stage="steady")]
+    lines = report.memory_part({"laptop": {"memory.csv": rows}})
+    cells = [line.split(" | ")[1:5] for line in lines if line.startswith("| laptop")]
+    assert cells == [
+        ["C++, 8 threads", "box", "single", "30.0"],
+        ["C++, 8 threads, x86-64-v3", "box", "single", "40.0"],
+    ]
