@@ -5,14 +5,16 @@ implementation that serves as the reference, and a CUDA C++ implementation of th
 The goal is to compute characteristic impedance, S-parameters, crosstalk and via behavior from a real
 PCB stackup, and to validate the results against analytical solutions and an independent solver.
 
-**Status: Phases 0 to 4 done. One Phase 4 test, T28, fails and was accepted as a documented failure.**
+**Status: Phases 0 to 5 done. One Phase 4 test, T28, fails and was accepted as a documented failure.**
 The 2D solver computes the impedance of microstrips, striplines and edge-coupled pairs. The 3D solver is
 validated in NumPy, and its CUDA version agrees with NumPy on a Tesla T4. Lines from a YAML stackup get
 ports, frequency-dependent impedance and S-parameters, checked against exact references and against
 openEMS; all Phase 3 tests (T1 to T14) pass. Phase 4 adds crosstalk between two traces and a via with and
 without return vias. Of its tests (T15 to T29), T28 fails: the via still changes too much between the two
 finest grids of the test, also on a second, finer set of grids. The via's results are therefore given with an
-estimated uncertainty, and Phase 4 is closed with that failure on record. Phase 5, performance, is in progress.
+estimated uncertainty, and Phase 4 is closed with that failure on record. Phase 5 measured and tuned the CUDA solver
+on the T4: on grids of 0.26 to 33 million points it updates 1716 to 2363 million points per second in single precision
+and 959 to 1120 in double ([Performance](#performance)).
 
 | Phase | Content | State |
 |---|---|---|
@@ -21,7 +23,7 @@ estimated uncertainty, and Phase 4 is closed with that failure on record. Phase 
 | 2 | 3D FDTD core in NumPy and CUDA | done |
 | 3 | Ports, S-parameters, comparison with openEMS | done |
 | 4 | Crosstalk and vias | done, except that test T28 fails (below) |
-| 5 | Performance | in progress |
+| 5 | Performance | done |
 | 6 | Results and figures | not started |
 
 ## Motivation
@@ -180,15 +182,15 @@ pulse in the table passes by only 1 dB, and slower pulses from a source that clo
 ([design log](docs/design_log.md), D-011).
 
 The CUDA solver is compared with NumPy on a problem that uses every feature of the solver, started from random
-fields. This run was made in Phase 2, before the defaults of the CUDA solver changed (see
-[Performance](#performance)). Largest difference of any field value after 1000 steps, relative to the largest
-field value, on a Tesla T4 (`analysis/phase2_cuda_vs_numpy.py`,
-[all cases](results/phase2/colab_t4/cuda_vs_numpy.csv)):
+fields. The values are those of the final kernels of Phase 5 (see [Performance](#performance)), from session 3 on a
+Tesla T4, commit d118d57. Largest difference of any field value after 1000 steps, relative to the largest field
+value, over four sets of boundaries (`analysis/phase2_cuda_vs_numpy.py`,
+[all cases](results/phase5/colab_s3/cuda_vs_numpy.csv)):
 
 | Precision | Limit | Largest difference |
 |---|---|---|
-| Single | 1e-4 | 2.2e-5 |
-| Double | 1e-12 | 3.6e-14 |
+| Single | 1e-4 | 2.1e-5 |
+| Double | 1e-12 | 3.7e-14 |
 
 ### Lines, ports and S-parameters
 
@@ -385,19 +387,130 @@ in [via_converge_return.md](results/phase4/via_converge_return.md),
 
 ## Performance
 
-Two of the three sessions on Colab have run. The [design log](docs/design_log.md) discusses their results:
+Speeds are in **Mpt/s**, million grid points per second. One point means all six field components advanced by one time
+step. Each speed is the median of five timed runs; building the model is not included. The method, the predictions and
+the limits were written down before the first measurement (D-036).
 
-- **Session 1** (V-015): [results/phase5/colab_s1/](results/phase5/colab_s1/), summed up in
-  [findings.txt](results/phase5/colab_s1/findings.txt) by `analysis/phase5_session1.py`.
-- **Session 2** (V-016): [results/phase5/colab_s2/](results/phase5/colab_s2/), summed up in
-  [findings.txt](results/phase5/colab_s2/findings.txt) by `analysis/phase5_session2.py`.
+*Plain* is the direct translation of the update equations to CUDA, the baseline. *Final* is what the solver now does
+by default: plain with the two changes that were kept (below).
 
-Two changes to the plain CUDA solver were kept and are now its defaults (D-048). One launch records all probes
-of a step, and a table holds the different pairs of material coefficients, with one byte per E component and point
-that says which pair to use. Five other changes were slower or gained too little and were removed: slabs of planes,
-mixed precision, shared memory, padded rows, and one kernel for H and E.
+### Speed on a Tesla T4
 
-As D-036 fixes, only the last session gives the main table of this section, so it follows when Phase 5 is done.
+From the last of three sessions on Google Colab ([colab_s3](results/phase5/colab_s3/), commit d118d57). `box-cpml` is a
+cubic box with absorbing layers on all faces. `via80` and `via20` are the via with return vias on cells of 80 and
+20 µm, with the 60 probes of its ports. Gain is the time of plain over the time of final; the two were timed one after
+the other. Memory is what the final solver takes on the GPU, with plain in brackets.
+
+| Case | Million points | Single: plain | Final | Gain | Double: plain | Final | Gain | B per point, single | B per point, double |
+|---|---|---|---|---|---|---|---|---|---|
+| `box-cpml` 64³ | 0.26 | 1627 | **1832** | 1.126 | 885 | **959** | 1.083 | 48.0 (64.0) | 88.0 (128.0) |
+| `box-cpml` 128³ | 2.10 | 1970 | **2268** | 1.152 | 1049 | **1120** | 1.068 | 39.0 (60.0) | 75.0 (121.0) |
+| `box-cpml` 192³ | 7.08 | 2025 | **2352** | 1.162 | 1046 | **1098** | 1.050 | 35.6 (57.2) | 62.2 (107.0) |
+| `box-cpml` 256³ | 16.78 | 1997 | **2363** | 1.184 | 1067 | **1102** | 1.033 | 31.5 (52.6) | 58.5 (103.6) |
+| `box-cpml` 320³ | 32.77 | 1990 | **2242** | 1.127 | 1043 | **1051** | 1.008 | 30.3 (51.5) | 57.2 (102.2) |
+| `via80` | 0.73 | 1234 | **1716** | 1.391 | 796 | **991** | 1.245 | 51.6 (80.3) | 80.3 (129.0) |
+| `via20` | 3.03 | 1628 | **1935** | 1.188 | 941 | **1036** | 1.101 | 35.3 (56.7) | 65.0 (110.7) |
+
+Every run is within 2 % of its median. The gain is largest on the vias, which have probes, and very small on big
+boxes in double: at 320³ the runs of plain and final overlap, so 1.008 does not count as a gain. 320³ is the largest
+grid that ran. In double it takes 1.87 GB of the T4's 15.6 GB.
+
+![Speed against grid size](figures/phase5_speed.png)
+
+Speed on the `box-cpml` grids, median and range of five runs, on a logarithmic scale. The dotted lines are the limit
+set by the memory bandwidth, explained below.
+
+![Gain of each change](figures/phase5_changes.png)
+
+The gain of each change, alone and together. Below 1 means slower. The gray bands are the noise of the measurement.
+The black marks are the most that a change could gain by moving fewer bytes.
+
+### Compared with a small CPU
+
+The only CPU that was timed is that of the same Colab machine: an **Intel Xeon at 2.00 GHz with 2 vCPUs** (virtual
+processors). The C++ solver is plain multithreaded C++, one point at a time, not hand-vectorized. A vectorized code or
+a bigger CPU would narrow the gap. The ratios hold for this CPU and this code only.
+
+| Case | Precision | T4, final | C++ on the Xeon (range) | T4 over C++ | NumPy on the Xeon (range) | T4 over NumPy |
+|---|---|---|---|---|---|---|
+| `box-cpml` 64³ | single | 1832 | 14.9 (9.1 to 15.3) | 123 | 18.5 (16.0 to 18.9) | 99 |
+| `box-cpml` 64³ | double | 959 | 14.0 (9.1 to 14.1) | 68 | 9.5 (8.4 to 9.6) | 101 |
+| `box-cpml` 128³ | single | 2268 | 15.9 (8.1 to 16.3) | 143 | 16.1 (15.7 to 17.0) | 141 |
+| `box-cpml` 128³ | double | 1120 | 15.1 (8.4 to 15.3) | 74 | 7.5 (7.1 to 7.6) | 149 |
+| `via80` | single | 1716 | 15.7 (9.7 to 16.2) | 109 | not timed | |
+| `via80` | double | 991 | 15.6 (10.2 to 15.9) | 64 | not timed | |
+
+- The ratios use the medians. This CPU was not steady: in every row one or two of the five C++ runs were much slower
+  than the others.
+- C++ is given with the number of threads that was faster, two on the boxes and one on `via80`. The second thread
+  gained 4 % at most. In single, NumPy was at least as fast as the C++ solver on this machine.
+- There is no ratio for 192³, 256³, 320³ and `via20`, because no CPU was timed there. A comparison with a laptop was
+  planned and dropped (D-051).
+
+### What limits the speed
+
+The memory bandwidth, in both precisions. In single, a step of the plain solver moves 96 B per point, plus the values
+of the absorbing layers, for only 39 arithmetic operations (counted, D-036). Session 3 measured:
+
+- **Bandwidth.** A simple kernel, a = b + s c on long arrays, reaches 260.4 GB/s. This over the counted bytes of a step
+  is an upper limit for the speed. On the cases of the first table the final solver reaches 0.61 to 0.78 of it in
+  single and 0.64 to 0.76 in double.
+- **Profile** (Nsight Compute), final solver, kernels for H and E. On `box-cpml` 256³ the memory is busy 84 to 89 % of
+  the time. On `via20` it is 64 and 81 % in single, 84 and 86 % in double. The 64-bit units, which could limit double,
+  are busy 46 to 73 % of the time, in each kernel less than the memory.
+
+No speed on this page comes from the profiler. One result is not explained: on `box-cpml` 256³ in double, the final
+solver moves 20 % fewer bytes than plain in the profile but takes only 3 % less time.
+
+### What helped and what did not
+
+Each change was timed in pairs with the plain solver, in alternating order on the same GPU: the first and the sixth row
+in session 1 (V-015), the others in session 2 (V-016). The table gives the median gain of five pairs, single; double.
+
+| Change, alone | `via80` | `via20` | `box-cpml` 256³ | Kept |
+|---|---|---|---|---|
+| One launch for all probes, not 60 | 1.251; 1.182 | 1.072; 1.055 | 1.001; 1.003 | yes |
+| Table of the different material coefficients | 1.111; 1.111 | 1.110; 1.104 | 1.163; 1.058 | yes |
+| Rows padded to a multiple of 32 points | 1.059; 1.029 | 1.105; 1.039 | not measured, its rows are aligned | no, gains 1.145 at most with the others |
+| Coefficients in single, fields in double | double only: 1.053 | 1.022 | 0.989 | no, the table gains more |
+| Kernel for H with shared memory, against plain on the same blocks | 1.010; 1.001 | 1.014; 1.004 | 1.017; 0.999 | no |
+| H, then E, on a few planes at a time, best of four sizes | not measured | 0.992; 0.978 | 0.979; 0.986 | no |
+| One kernel for H and E | 0.912; 0.713 | 0.831; 0.645 | 0.736; 0.630 | no |
+
+A change stayed only if, together with the others, it gained at least 15 % on one of these cases and lost no more than
+3 % on any. For a change of less than about 30 lines, 10 % would have been enough. What did not stay is removed from
+the code (D-048).
+
+- **One launch for all probes** helps where there are many probes and few points, because each launch costs time.
+- **The material table** stores one byte per E component and point, which says which pair of coefficients to use, in
+  place of the two numbers. It gains less than the bytes would allow: 1.110 of 1.249 on `via20` in single.
+- **A few planes at a time** saved up to 25 % of the bytes, but the many small launches cost more time than that saved.
+- **One kernel for H and E** was meant to read less. On `via20` it moved more bytes, 10 % in single and 21 % in double.
+- **The memory layout** matters more than all of these. Blocks of threads that run across the rows of the grid and not
+  along them, wrong on purpose, took 3.7 to 4.6 times as long (session 1).
+
+### How the results stayed the same
+
+- **Identical to NumPy in a special build.** By default the GPU computes a * b + c with one rounding in place of two (a
+  fused multiply-add), which NumPy does not. Built without it, the plain and the final kernels give exactly the numbers
+  of NumPy after 1000 steps, in all 72 cases (T31). This build was up to 3.4 % slower in session 1, so it is used for
+  tests only.
+- **The normal build** differs from NumPy by at most 2.1e-5 in single and 3.7e-14 in double after 1000 steps
+  ([Validation](#3d-solver-1)).
+- **The via, from the model to S,** against the published S of the C++ solver. In double no entry changes by more than
+  6.9e-10 on `via80` and `via20` (limit 1e-8), with the same number of steps. In single the largest change is 1.5e-4 on
+  `via80` (limit 3e-4) and 1.4e-4 on `via20` (reported, no limit). `via20` in double took 235 s, in one run.
+
+### Where the numbers are, and how to repeat them
+
+- [summary.md](results/phase5/summary.md) has every speed with its range, the memory, the profiles and all changes. The
+  [design log](docs/design_log.md) discusses the three sessions in V-015 to V-017. D-048 says what was kept, D-051 why
+  only this CPU is compared.
+- To measure again, run `bash scripts/phase5_session.sh 3` on a Linux machine with an NVIDIA GPU, or the notebook
+  [below](#building-and-testing) on a T4. The stages of session 3 took 37 minutes. Speeds differ from session to
+  session, so no ratio on this page mixes two of them.
+- `uv run --no-sync python analysis/phase5_report.py` writes the summary and both figures from the files in
+  `results/phase5/`.
 
 ## Building and testing
 
@@ -432,15 +545,15 @@ in Google Colab, select a T4 GPU and run all cells. It runs the same script.
 The measurements of Phase 5 have a notebook of their own,
 [`notebooks/colab_benchmark.ipynb`](https://colab.research.google.com/github/dcgursoy/pcb-field-solver/blob/main/notebooks/colab_benchmark.ipynb).
 It runs `scripts/phase5_session.sh` one group of stages at a time, for the session and the commit set in its
-second cell. Session 3 is the last of three. Its rehearsal, which CI runs too, needs no
-GPU: it uses tiny grids and the C++ solver, and leaves out what only a GPU can do:
+second cell: session 3, the last of three, as it ran for the results above. Its rehearsal, which CI runs too, needs
+no GPU: it uses tiny grids and the C++ solver, and leaves out what only a GPU can do:
 
 ```
 bash scripts/phase5_session.sh 3 --device cpu --quick
 ```
 
-The speeds of the CPU solvers come from the same notebook. It times NumPy and the C++ solver on the CPU of the
-Colab machine, which in session 1 was an Intel Xeon at 2.00 GHz with 2 vCPUs (virtual processors).
+The speeds of the CPU solvers come from the same notebook, which times NumPy and the C++ solver on the CPU of the
+Colab machine.
 
 ## Layout
 
