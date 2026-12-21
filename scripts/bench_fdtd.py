@@ -7,7 +7,7 @@ Usage: uv run --no-sync python scripts/bench_fdtd.py STAGE --device DEVICE --out
 STAGE is one of
     triad    a[i] = b[i] + s * c[i], for the bandwidth that a simple kernel reaches
     steady   T34: does the time grow with the number of steps, and is the plain solver as fast as in
-             the first steady stage that wrote to this directory?
+             the first steady stage of this session in the same directory?
     curves   speed and memory of the plain solver on each case. On the GPU also of the final one,
              with the changes that were kept (D-048), after T33 against plain
     changes  each change of the CUDA solver against the plain one, in pairs. --changes chooses

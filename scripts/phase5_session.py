@@ -11,8 +11,8 @@ which failed are left out. No stage starts later than 45 minutes after the first
 downloads the files in between. All calls with the same directory are one session with one clock.
 A stage runs only once in it, also after an interruption.
 
-The directory (phase5_output/colab_s3 by default) holds the files of bench_fdtd.py,
-profile_fdtd.py, phase5_identical.py and phase5_via.py, and
+The directory (by default phase5_output/colab_s3, with --quick phase5_output/rehearsal_s3) holds the
+files of bench_fdtd.py, profile_fdtd.py, phase5_identical.py and phase5_via.py, and
     status.json     state, exit status and time of each stage
     logs/NAME.txt   everything that a stage printed
 
