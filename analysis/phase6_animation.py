@@ -20,19 +20,23 @@ clipped: between L1 and L2 the pulse itself has about 1 V / 0.092 mm = 11 V/mm, 
 the wave between the planes is also beyond the end of the scale. The side view shows the cells of
 the grid, the top view values interpolated between the grid points. L3 has no copper in this model.
 
-The script also prints how strong the wave is close to the via, and two measures of how much weaker
-it is with return vias: the largest |Ey| at RING from the via in the top view, and the part of the
-pulse's energy that S of Phase 4 says is lost between the planes (energy_lost). It writes
-figures/phase6_via_field.gif and one of its frames, figures/phase6_via_field.png.
+The script writes figures/phase6_via_field.gif, one of its frames, figures/phase6_via_field.png, and
+results/phase6/via_field_80um.csv. The table holds how strong the wave is close to the via, and two
+measures of how much weaker it is with return vias: the largest |Ey| at RING from the via in the top
+view, on both sides along the traces and across them (strengths), and the part of the pulse's energy
+that S of Phase 4 says is lost between the planes (energy_lost).
 
-Usage: uv run --no-sync python analysis/phase6_animation.py
+Usage: uv run --no-sync python analysis/phase6_animation.py [--cells UM]
+
+--cells runs another grid, for example 56.6. It writes only the table of that grid, no figure.
 """
 
+import argparse
 import time
 from dataclasses import dataclass
 
 import numpy as np
-from output import FIGURES, plt
+from output import FIGURES, RESULTS, plt, write_csv
 from phase4_via import (
     BAND,
     BOARD,
@@ -85,13 +89,13 @@ class Movie:
     times: np.ndarray  # [frame]: in s, from the first frame
 
 
-def run(board, return_vias, start=START, interval=INTERVAL, frames=FRAMES):
+def run(board, return_vias, start=START, interval=INTERVAL, frames=FRAMES, finest=VIA_FINEST):
     """The solver run of one case, stopped at every frame to read Ey."""
     via, _, _ = via3d.via_case_model(
         board,
         LINE,
         BAND,
-        finest=VIA_FINEST,
+        finest=finest,
         return_vias=return_vias,
         gap=measured_gap(),
         excite=0,
@@ -111,7 +115,8 @@ def run(board, return_vias, start=START, interval=INTERVAL, frames=FRAMES):
         ey = solver.field("Ey")
         side.append(ey[0, :-1, :].copy())  # the last entry along y lies outside the grid
         top.append(ey[:, row, :].copy())
-    # The outermost plane of the ports on L1: the pulse passes it before any reflection returns.
+    # The outermost plane of the ports on L1. Both peaks of the pulse pass it before a reflection
+    # from the via returns.
     volts = np.max(np.abs(solver.probe("F.top.V0")))
     print(
         f"return vias {return_vias}: {np.prod(via.model.shape)} points, dt {dt:.4g} s, "
@@ -307,28 +312,44 @@ def write(images, folder=FIGURES, still=STILL):
     print(f"wrote {path} ({path.stat().st_size / 1e6:.2f} MB, {len(frames)} frames) and its PNG")
 
 
-def near_via(movie):
-    """How strong the wave is in the top view on the z axis, on the side of L6, for each frame.
+def rays(movie):
+    """Ey in the top view along three lines that start at the axis of the via.
 
-    Returns the largest |Ey| in V/mm, and the distance from the via in mm up to which |Ey| is beyond
-    the end of the color scale (0 if it is nowhere).
+    Returns {place: (distances in mm, Ey by frame and distance)}, up to VIEW_Z from the via. The
+    third line runs across the traces and through the return via.
     """
-    z = movie.via.model.lines[2]
-    side = (z > 0) & (z < VIEW_Z * MM)
-    values = np.abs(movie.top[:, 0, side])
-    clipped = np.where(values > LIMIT, z[side], 0) / MM
-    return np.max(values, axis=1), np.max(clipped, axis=1)
+    x, _, z = (line / MM for line in movie.via.model.lines)
+    lines = {
+        "along the traces, side of L1": (-z, movie.top[:, 0, :]),
+        "along the traces, side of L6": (z, movie.top[:, 0, :]),
+        "across the traces": (x, movie.top[:, :, movie.via.axis]),
+    }
+    found = {}
+    for place, (distance, ey) in lines.items():
+        near = (distance > 0) & (distance < VIEW_Z)
+        found[place] = distance[near], ey[:, near]
+    return found
 
 
-def ring_peak(movie):
-    """The largest |Ey| over all frames, in V/mm, at points RING from the via in the top view.
+def strengths(movie):
+    """How strong the wave between the planes is: rows (quantity, place, value, unit).
 
-    One on the z axis on the side of L6, one on the x axis, over the return via.
+    For each line of rays: the largest |Ey| over all frames at the grid point nearest to RING, the
+    largest |Ey| anywhere, and the distance up to which |Ey| is beyond the end of the color scale (0
+    if it is nowhere). The last two are given for the frame of the still image too.
     """
-    x, _, z = movie.via.model.lines
-    along = movie.top[:, 0, np.argmin(abs(z - RING))]
-    across = movie.top[:, np.argmin(abs(x - RING)), movie.via.axis]
-    return np.max(np.abs(along)), np.max(np.abs(across))
+    rows = []
+    for place, (distance, ey) in rays(movie).items():
+        size = np.abs(ey)
+        nearest = np.argmin(np.abs(distance - RING / MM))
+        rows.append(
+            (f"peak at {distance[nearest]:.2f} mm", place, np.max(size[:, nearest]), "V/mm")
+        )
+        for name, frames in (("animation", size), ("still image", size[STILL : STILL + 1])):
+            clipped = np.max(np.where(frames > LIMIT, distance, 0))
+            rows.append((f"largest |Ey|, {name}", place, np.max(frames), "V/mm"))
+            rows.append((f"clipped up to, {name}", place, clipped, "mm"))
+    return rows
 
 
 def energy_lost(return_vias):
@@ -349,23 +370,34 @@ def energy_lost(return_vias):
     return lost, in_band
 
 
-def main():
-    board = stackup.load_stackup(BOARD)
-    movies = [run(board, return_vias) for return_vias in (False, True)]
+def write_strengths(movies, cells):
+    """results/phase6/via_field_<cells>um.csv, for both cases."""
+    rows = []
     for movie in movies:
-        along, across = ring_peak(movie)
+        vias = "with" if movie.via.return_vias else "without"
         lost, in_band = energy_lost(movie.via.return_vias)
-        largest, clipped = near_via(movie)
-        print(
-            f"return vias {movie.via.return_vias}: largest |Ey| {RING / MM:g} mm from the via "
-            f"{along:.3f} V/mm along z, {across:.3f} V/mm along x; "
-            f"energy lost between the planes from S {100 * lost:.1f} %, for the "
-            f"{100 * in_band:.0f} % of the pulse's energy that lies in its band; "
-            f"close to the via {np.max(largest):.2f} V/mm along z, clipped up to "
-            f"{np.max(clipped):.1f} mm, in the still image {largest[STILL]:.2f} V/mm, clipped up "
-            f"to {clipped[STILL]:.1f} mm"
-        )
-    write(pictures(movies, board.line(LINE).width))
+        found = [
+            *strengths(movie),
+            ("energy lost between the planes, from S of Phase 4", "", 100 * lost, "%"),
+            ("part of the pulse's energy in the band of S", "", 100 * in_band, "%"),
+        ]
+        rows += [[vias, *row[:2], f"{row[2]:.3f}", row[3]] for row in found]
+    header = ["return_vias", "quantity", "place", "value", "unit"]
+    write_csv(RESULTS / "phase6" / f"via_field_{cells:g}um.csv", header, rows)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    usual = round(VIA_FINEST / MM * 1000, 1)
+    parser.add_argument(
+        "--cells", type=float, default=usual, help="smallest cells in um; others draw no figure"
+    )
+    cells = parser.parse_args().cells
+    board = stackup.load_stackup(BOARD)
+    movies = [run(board, vias, finest=cells * 1e-6) for vias in (False, True)]
+    write_strengths(movies, cells)
+    if cells == usual:
+        write(pictures(movies, board.line(LINE).width))
 
 
 if __name__ == "__main__":

@@ -92,11 +92,32 @@ def test_the_wave_loses_less_with_return_vias(animation):
 
 
 def test_the_strength_near_the_via(animation, movies):
-    """near_via on a made-up field that falls linearly to 0 in 5 mm, from 0.2 and 0.5 V/mm."""
+    """strengths on a made-up field that falls linearly to 0 in 5 mm, with other sizes on each side.
+
+    The first frame is at most 0.2 V/mm, and 0 across the traces. The second reaches 0.5 V/mm on
+    the side of L6, 0.6 on the side of L1 and 0.4 across the traces.
+    """
     movie = movies[0]
-    z = movie.via.model.lines[2] / MM
+    x, _, z = (line / MM for line in movie.via.model.lines)
     movie.top[0] = 0.2 * (1 - np.abs(z) / 5)
-    movie.top[1] = -0.5 * (1 - np.abs(z) / 5)
-    largest, clipped = animation.near_via(movie)
-    assert largest == pytest.approx([0.2, 0.5], abs=0.01)
-    assert clipped == pytest.approx([0, 2], abs=0.15)  # where it is 0.3 V/mm, to about a cell
+    movie.top[1] = -np.where(z > 0, 0.5, 0.6) * (1 - np.abs(z) / 5)
+    movie.top[0, :, movie.via.axis] = 0
+    movie.top[1, :, movie.via.axis] = 0.4 * (1 - x / 5)
+    animation.STILL = 0
+    found = {(quantity, place): value for quantity, place, value, _ in animation.strengths(movie)}
+    places = ("along the traces, side of L1", "along the traces, side of L6", "across the traces")
+    assert {place for _, place in found} == set(places)
+
+    def values(start):
+        return [
+            v
+            for place in places
+            for (q, p), v in found.items()
+            if q.startswith(start) and p == place
+        ]
+
+    assert values("peak at") == pytest.approx([0.12, 0.1, 0.08], abs=0.01)  # at 4 mm
+    assert values("largest |Ey|, animation") == pytest.approx([0.6, 0.5, 0.4], abs=0.015)
+    assert values("clipped up to, animation") == pytest.approx([2.5, 2, 1.25], abs=0.15)
+    assert values("largest |Ey|, still") == pytest.approx([0.2, 0.2, 0], abs=0.01)
+    assert values("clipped up to, still") == [0, 0, 0]

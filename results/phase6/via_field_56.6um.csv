@@ -1,0 +1,35 @@
+return_vias,quantity,place,value,unit
+without,peak at 4.00 mm,"along the traces, side of L1",0.255,V/mm
+without,"largest |Ey|, animation","along the traces, side of L1",0.570,V/mm
+without,"clipped up to, animation","along the traces, side of L1",2.800,mm
+without,"largest |Ey|, still image","along the traces, side of L1",0.399,V/mm
+without,"clipped up to, still image","along the traces, side of L1",2.300,mm
+without,peak at 4.00 mm,"along the traces, side of L6",0.289,V/mm
+without,"largest |Ey|, animation","along the traces, side of L6",0.618,V/mm
+without,"clipped up to, animation","along the traces, side of L6",3.700,mm
+without,"largest |Ey|, still image","along the traces, side of L6",0.480,V/mm
+without,"clipped up to, still image","along the traces, side of L6",2.300,mm
+without,peak at 4.05 mm,across the traces,0.270,V/mm
+without,"largest |Ey|, animation",across the traces,0.595,V/mm
+without,"clipped up to, animation",across the traces,3.157,mm
+without,"largest |Ey|, still image",across the traces,0.442,V/mm
+without,"clipped up to, still image",across the traces,2.259,mm
+without,"energy lost between the planes, from S of Phase 4",,31.710,%
+without,part of the pulse's energy in the band of S,,88.429,%
+with,peak at 4.00 mm,"along the traces, side of L1",0.183,V/mm
+with,"largest |Ey|, animation","along the traces, side of L1",0.555,V/mm
+with,"clipped up to, animation","along the traces, side of L1",1.800,mm
+with,"largest |Ey|, still image","along the traces, side of L1",0.234,V/mm
+with,"clipped up to, still image","along the traces, side of L1",0.000,mm
+with,peak at 4.00 mm,"along the traces, side of L6",0.172,V/mm
+with,"largest |Ey|, animation","along the traces, side of L6",0.506,V/mm
+with,"clipped up to, animation","along the traces, side of L6",1.600,mm
+with,"largest |Ey|, still image","along the traces, side of L6",0.238,V/mm
+with,"clipped up to, still image","along the traces, side of L6",0.000,mm
+with,peak at 4.05 mm,across the traces,0.127,V/mm
+with,"largest |Ey|, animation",across the traces,0.375,V/mm
+with,"clipped up to, animation",across the traces,0.575,mm
+with,"largest |Ey|, still image",across the traces,0.138,V/mm
+with,"clipped up to, still image",across the traces,0.000,mm
+with,"energy lost between the planes, from S of Phase 4",,6.763,%
+with,part of the pulse's energy in the band of S,,88.429,%
