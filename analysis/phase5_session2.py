@@ -48,7 +48,7 @@ TABLE_GAIN = 1.10  # 4.5: via20 gains at least this in one precision
 TABLE_BYTES_FALL = 0.15  # 4.5: and the bytes from memory fall by at least this
 LARGEST = 4  # D-047: the largest set of changes that the solvers accept has four in each precision
 GAIN, LONG_GAIN, LONG = 1.10, 1.15, 30  # D-036: the gain needed, and that of more than LONG lines
-# Lines of solver code that each change added, counted for D-047.
+# Lines of solver code that each change added (D-047), counted by phase5_change_lines.py.
 LINES = {
     "join_probes": 95,
     "material_table": 117,

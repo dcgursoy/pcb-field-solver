@@ -3454,6 +3454,8 @@ script, not kept in the repo). Tests, scripts and documentation do not count.
 All of them have more than 30 lines, so each needs 15 %. The plan expected about 25 lines for joined probes; the
 commit has 95. D-044 counted 70 lines for shared memory in `fdtd_cuda.cu`; the net count there is 68, and 74 with
 `fdtd.h`, the bindings and Python. The table is `LINES` in `bench_fdtd.py`, so the script applies the rule itself.
+(2026-12-21: the script of the count was not kept, so `analysis/phase5_change_lines.py` now counts again from the six
+commits. All six counts are the same. Since D-048 the table is in `analysis/phase5_session2.py`.)
 
 **Time limits,** from the durations of session 1 (`results/phase5/colab_s1/`). `test_session_2_fits_in_its_time`
 computes them:
