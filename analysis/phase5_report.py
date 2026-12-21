@@ -67,6 +67,8 @@ WRITTEN_BY = {
     "colab_s2": ON_COLAB | {"pairs.csv", "verdicts.csv", "choice.csv"},
     "colab_s3": ON_COLAB | {"via.csv", "cuda_vs_numpy.csv"},
 }
+# The metrics of profile.csv for the bytes from and to the GPU's memory, as in profile_fdtd.py.
+READ, WRITTEN = "dram__bytes_read.sum", "dram__bytes_write.sum"
 PRECISIONS = {"float32": "single", "float64": "double"}
 RULE_CASES = ("via80", "via20", "box-cpml-256")  # the cases of the rule of D-036
 # The changes that session 2 chose from (D-047), in the order of the figure.
@@ -646,6 +648,61 @@ def final_part(folders):
     return lines + table([*header, "Gain"], rows)
 
 
+def profiles(folder):
+    """The metrics of the kernels that update h and E, of every profile of plain and final.
+
+    The keys are (stage, case, precision, variant, caches, points) and then (kernel, metric), with
+    the kernel as "h" or "E". The table has a kernel of its own for E. The kernels that record
+    probes are left out, and so are the changes, whose bytes are in V-015 and V-016.
+    """
+    kernels = {"update_h_kernel": "h", "update_e_kernel": "E", "update_e_table_kernel": "E"}
+    found = {}
+    for row in folder["profile.csv"]:
+        if row["variant"] in ("plain", "final") and row["kernel"] in kernels:
+            names = ("stage", "case", "precision", "variant", "caches", "points")
+            metrics = found.setdefault(tuple(row[name] for name in names), {})
+            metrics[kernels[row["kernel"]], row["metric"]] = float(row["value"])
+    return found
+
+
+def bytes_part(folders):
+    lines = ["## Bytes from memory", ""]
+    lines.append(
+        "Bytes per point of one step that the kernels for h and E read from the GPU's memory and"
+        " wrote to it, measured by Nsight Compute (profile.csv). Counted are the bytes that the"
+        " limit in the table of speeds is computed from. The caches were emptied before each"
+        " kernel, or kept from one to the next."
+    )
+    lines.append("")
+    rows = []
+    for name, folder in folders.items():
+        for key, metrics in profiles(folder).items():
+            stage, case, precision, variant, caches, points = key
+            if ("h", READ) not in metrics:
+                continue  # the stage limits counts no bytes
+            read, written = (
+                (metrics["h", metric] + metrics["E", metric]) / int(points)
+                for metric in (READ, WRITTEN)
+            )
+            counted = step_bytes(folder["memory.csv"], case, precision, variant, timed_rows(folder))
+            rows.append(
+                [
+                    name,
+                    stage,
+                    case,
+                    PRECISIONS[precision],
+                    variant,
+                    caches.split()[0],
+                    f"{read:.1f}",
+                    f"{written:.1f}",
+                    f"{read + written:.1f}",
+                    "" if counted is None else f"{counted:.1f}",
+                ]
+            )
+    header = ["Folder", "Stage", "Case", "Precision", "Solver", "Caches", "Read B", "Written B"]
+    return lines + table([*header, "Both B", "Counted B"], rows)
+
+
 def speedup_part(folders):
     """GPU against the CPU of the same machine, and against the laptop if it is there."""
     lines = ["## GPU against CPU", ""]
@@ -818,6 +875,7 @@ def summary(folders, missing, figure_names):
         final_part(folders),
         speedup_part(folders),
         memory_part(folders),
+        bytes_part(folders),
         changes_part(all_gains),
         choice_part(folders),
     ]

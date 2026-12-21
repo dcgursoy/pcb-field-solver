@@ -410,6 +410,57 @@ def test_the_difference_from_numpy_is_read_from_the_file_of_phase_2(report):
     ]
 
 
+def profile(variant, kernel, metric, value, stage="bytes", case="box"):
+    row = {"stage": stage, "case": case, "points": "10", "precision": "float32"}
+    row |= {"variant": variant, "caches": "emptied before each kernel", "kernel": kernel}
+    return row | {"metric": metric, "value": str(value)}
+
+
+def test_the_bytes_from_memory_are_those_of_both_kernels_per_point(report):
+    rows = [
+        profile("plain", "update_h_kernel", report.READ, 300),
+        profile("plain", "update_h_kernel", report.WRITTEN, 130),
+        profile("plain", "update_e_kernel", report.READ, 500),
+        profile("plain", "update_e_kernel", report.WRITTEN, 120),
+        profile("plain", "record_kernel", report.READ, 1e6),  # not an update
+        profile("final", "update_h_kernel", report.READ, 300),
+        profile("final", "update_h_kernel", report.WRITTEN, 130),
+        profile("final", "update_e_table_kernel", report.READ, 310),
+        profile("final", "update_e_table_kernel", report.WRITTEN, 120),
+        profile("pad_rows=True", "update_h_kernel", report.READ, 1),
+        profile("plain", "triad_kernel", report.READ, 1, stage="triad"),
+        profile("plain", "update_h_kernel", "another metric", 1, stage="limits"),
+    ]
+    counted = [memory("plain", 240, 240), memory("final", 240, 30)]
+    timed = [{"case": "box", "precision": "float32", "variant": "final", "materials": "4"}]
+    files = {"profile.csv": rows, "memory.csv": counted, "throughput.csv": timed}
+    lines = report.bytes_part({"colab_s3": checked(report, **files)})
+    assert [line for line in lines if line.startswith("| colab_s3")] == [
+        "| colab_s3 | bytes | box | single | plain | emptied | 80.0 | 25.0 | 105.0 | 96.0 |",
+        "| colab_s3 | bytes | box | single | final | emptied | 61.0 | 25.0 | 86.0 | 75.0 |",
+    ]
+
+
+def test_the_bytes_of_the_first_session_are_those_of_v015(report):
+    import phase5_session1
+
+    folders, _ = report.read_phase5(ROOT / "results" / "phase5")
+    lines = report.bytes_part(folders)
+    where = ("bytes", "box-cpml-256", "float32", "plain")
+    rows = folders["colab_s1"]["profile.csv"]
+    both = phase5_session1.bytes_from_memory(rows, *where) / 256**3
+    [line] = [x for x in lines if x.startswith("| colab_s1 | bytes | box-cpml-256 | single")]
+    assert line.split(" | ")[-2] == f"{both:.1f}"
+
+
+def test_profile_fdtd_still_names_the_metrics_and_kernels_as_the_report(report, monkeypatch):
+    monkeypatch.syspath_prepend(ROOT / "scripts")
+    import profile_fdtd
+
+    assert (report.READ, report.WRITTEN) == (profile_fdtd.READ, profile_fdtd.WRITTEN)
+    assert profile_fdtd.KERNELS == "h|e|e_table"
+
+
 def test_missing_folders_are_named_and_the_rest_is_reported(report, tmp_path):
     session = tmp_path / "colab_s1"
     session.mkdir()
