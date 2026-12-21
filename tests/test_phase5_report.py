@@ -198,9 +198,10 @@ def test_what_goes_into_the_figure_of_changes(report):
 
 
 def test_the_figure_has_changes_alone_first_and_only_the_cases_of_the_rule(report):
-    def gain(change, case, folder="colab_s2"):
+    def gain(change, case, folder="colab_s2", stage="changes"):
         return {
             "folder": folder,
+            "stage": stage,
             "change": change,
             "against": "plain",
             "case": case,
@@ -209,16 +210,18 @@ def test_the_figure_has_changes_alone_first_and_only_the_cases_of_the_rule(repor
 
     groups = report.figure_gains(
         [
-            gain("join_probes=True material_table=True", "via80"),
+            gain("join_probes=True material_table=True", "via80", stage="combination"),
             gain("material_table=True", "via80"),
+            gain("material_table=True", "via80", stage="combination"),
             gain("pad_rows=True", "rows-255"),
             gain("join_probes=True", "via20", "colab_s1"),
         ]
     )
     assert list(groups) == [
-        ("join_probes", "colab_s1"),
-        ("material_table", "colab_s2"),
-        ("join_probes + material_table", "colab_s2"),
+        ("join_probes", "colab_s1", "changes"),
+        ("material_table", "colab_s2", "changes"),
+        ("material_table", "colab_s2", "combination"),  # the same comparison, another stage
+        ("join_probes + material_table", "colab_s2", "combination"),
     ]
 
 

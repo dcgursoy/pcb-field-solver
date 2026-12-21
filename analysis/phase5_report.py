@@ -296,20 +296,23 @@ def added_changes(gain):
 def figure_gains(all_gains):
     """The rows of the figure of changes: each change on the cases of the rule, alone or together.
 
-    A row is a group of changes and the folder it was measured in, with its gains by case and
-    precision. Changes alone come first, in the order of CHANGES, then those together.
+    A row is a group of changes and the folder and stage it was measured in, with its gains by case
+    and precision. Changes alone come first, in the order of CHANGES, then those together. The stage
+    is part of the row so that the same comparison in two stages, such as a change of session 3
+    against plain in both changes and combination, makes two rows instead of one hiding the other.
     """
     groups = {}
     for gain in all_gains:
         added = added_changes(gain)
         if added is None or gain["case"] not in RULE_CASES:
             continue
-        key = (" + ".join(added), gain["folder"])
+        key = (" + ".join(added), gain["folder"], gain["stage"])
         groups.setdefault(key, {})[(gain["case"], gain["precision"])] = gain
 
     def order(key):
-        names = key[0].split(" + ")
-        return len(names) > 1, CHANGES.index(names[0]), FOLDERS.index(key[1])
+        changes, folder, stage = key
+        names = changes.split(" + ")
+        return len(names) > 1, CHANGES.index(names[0]), FOLDERS.index(folder), stage
 
     return {key: groups[key] for key in sorted(groups, key=order)}
 
@@ -702,7 +705,8 @@ def changes_figure(all_gains):
         panel.set_title(f"{word} precision")
         panel.set_xlabel("gain: t(reference) / t(change), median and range of five pairs")
     panels[0].set_yticks(range(len(groups)))
-    panels[0].set_yticklabels([f"{changes} ({folder})" for changes, folder in groups])
+    labels = [f"{changes} ({folder}, {stage})" for changes, folder, stage in groups]
+    panels[0].set_yticklabels(labels)
     panels[0].invert_yaxis()
     handles = [
         plt.Line2D([], [], color=color, marker="o", linestyle="none", label=case)
