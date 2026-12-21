@@ -159,6 +159,9 @@ def test_the_bounds_from_bytes_of_d042_to_d046(report):
     assert bound("join_probes=True") == 1
     assert bound("block_z=32 block_y=8 shared_memory=True", "block_z=32 block_y=8") == 1
     assert bound("material_table=True pad_rows=True") == pytest.approx(96 / 75.2)
+    # Slabs save bytes by reuse in the cache, which the count does not see.
+    assert bound("slab=1") is None
+    assert bound("join_probes=True slab=4") is None
     # Without the row of the change's own coefficients there is no bound.
     assert bound("material_table=True join_probes=True") is None
 
@@ -642,6 +645,16 @@ def test_the_figure_of_changes_shows_every_point_of_the_committed_files(report):
     for panel, precision in zip(figure.axes, report.PRECISIONS, strict=True):
         points = [key for by_case in groups.values() for key in by_case if key[1] == precision]
         assert len(panel.containers) == len(points)
+        # Every point but those of slabs has a black mark at its bound.
+        marks = [line for line in panel.lines if line.get_marker() == "|" and len(line.get_xdata())]
+        marks = [line for line in marks if line.get_color() == "black"]
+        slabs = [
+            name
+            for (name, _, _), by_case in groups.items()
+            for key in by_case
+            if key[1] == precision and name.startswith("slab")
+        ]
+        assert (len(slabs), len(marks)) == (8, len(points) - 8)
     # No label lies on the next one, and the legend lies on nothing.
     figure.canvas.draw()
     labels = [label.get_window_extent() for label in figure.axes[0].get_yticklabels()]

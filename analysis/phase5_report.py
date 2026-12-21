@@ -24,10 +24,12 @@ D-042 to D-046 move
     one kernel for h and E            2 F + C + 2 P, because h and E are read only once
     shared memory, padded rows        3 F + C + 2 P: neither changes what is read
 
-and joined probes, blocks and slabs move the same bytes by this count. Padding adds values at the
+and joined probes and blocks move the same bytes by this count. Padding adds values at the
 end of each row that no thread reads (D-045), so it is taken out of C' in the same proportion as
 it adds to the fields. The bound from bytes of a change is the bytes of what it was compared with
-over its own. A ratio and its bound are never formed across sessions.
+over its own. Slabs get no bound: they save bytes when one kernel finds in the cache what the
+kernel before left there, which this count does not see (up to 25 % measured, V-015). A ratio and
+its bound are never formed across sessions.
 
 Which of these rules a variant follows is read from what its solver wrote about itself in
 throughput.csv and pairs.csv, not from its label: the column materials, from session 2 on, and in
@@ -289,7 +291,12 @@ def step_bytes(memory, case, precision, variant, timed=()):
 
 
 def bound_from_bytes(memory, case, precision, change, against, timed=()):
-    """The largest gain that fewer bytes can give: bytes of against over bytes of change."""
+    """The largest gain that fewer bytes can give: bytes of against over bytes of change.
+
+    None for slabs, whose saving the count does not see, and without the rows needed.
+    """
+    if "slab" in options_of(change) or "slab" in options_of(against):
+        return None
     mine = step_bytes(memory, case, precision, change, timed)
     theirs = step_bytes(memory, case, precision, against, timed)
     if mine is None or theirs is None:
@@ -896,7 +903,10 @@ def changes_part(all_gains):
         " the median of t(against) / t(change), range its smallest and largest ratio, band the"
         " ratios of the reference against itself. Bound is the gain that fewer bytes could give,"
         " counted as in the script's docstring. A bound of 1.000 means that the change moves the"
-        " same bytes: what it gains has another cause, such as fewer launches or aligned rows."
+        " same bytes by this count: what it gains has another cause, such as fewer launches or"
+        " aligned rows. Slabs have no bound: they save bytes by reuse in the cache, which the count"
+        " does not see. The profiler measured up to 25 % less (box-cpml-192 in single, slabs of one"
+        " plane, V-015)."
     )
     lines.append("")
     names = [f"`{o}` is {n.format('n')}".replace("\n", " ") for o, n in CHANGE_NAMES.items()]
@@ -974,8 +984,9 @@ def changes_caption(all_gains):
         " Shared memory is compared with the plain solver on its own blocks of 32 x 8, every other"
         " change with the plain solver. A bar goes from the smallest to the largest of five ratios;"
         " most are shorter than the marker. The black mark is the gain that fewer bytes could give,"
-        " and is at 1 for a change that moves the same bytes. A point that is missing was not"
-        " measured."
+        " and is at 1 for a change that moves the same bytes by the count of the table Changes."
+        " Slabs have no mark, because that count does not see what they save. A point that is"
+        " missing was not measured."
     )
 
 

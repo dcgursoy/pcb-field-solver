@@ -425,8 +425,9 @@ the Colab machine.
 ![Gain of each change](figures/phase5_changes.png)
 
 The gain of each change on three cases, from sessions 1 and 2. Below 1 means slower. The gray bands are the noise of
-the measurement. The black marks are the most that a change could gain by moving fewer bytes. The last row is not the
-final solver: it also has padded rows, which were not kept.
+the measurement. The black marks are the most that a change could gain by moving fewer bytes, counted from its arrays.
+Slabs have none: they save bytes by reuse in the cache, which this count does not see. The last row is not the final
+solver: it also has padded rows, which were not kept.
 
 ### Compared with a small CPU
 
@@ -490,7 +491,8 @@ the code (D-048).
 - **One launch for all probes** helps where there are many probes and few points, because each launch costs time.
 - **The material table** stores one byte per E component and point, which says which pair of coefficients to use, in
   place of the two numbers. It gains less than the bytes would allow: 1.110 of 1.249 on `via20` in single.
-- **Slabs** saved up to 25 % of the bytes, but the many small launches cost more time than that saved.
+- **Slabs** saved up to 25 % of the bytes in the profiler (`box-cpml` 192³ in single, one plane at a time), less with
+  thicker slabs. The many small launches cost more time than that saved.
 - **One kernel for H and E** was meant to read less. On `via20` it moved more bytes, 10 % in single and 21 % in double.
 - **The memory layout** matters more than all of these. Blocks of threads that run across the rows of the grid and not
   along them, wrong on purpose, took 3.73 to 4.64 times as long (session 1).

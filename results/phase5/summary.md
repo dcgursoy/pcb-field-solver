@@ -8,7 +8,7 @@ Boxes with absorbing layers in `colab_s3`, the last session that timed them. GPU
 
 ![phase5_changes.png](../../figures/phase5_changes.png)
 
-The gain of each change on the three cases of the rule of D-036. The table Changes says in which session each was measured. Shared memory is compared with the plain solver on its own blocks of 32 x 8, every other change with the plain solver. A bar goes from the smallest to the largest of five ratios; most are shorter than the marker. The black mark is the gain that fewer bytes could give, and is at 1 for a change that moves the same bytes. A point that is missing was not measured.
+The gain of each change on the three cases of the rule of D-036. The table Changes says in which session each was measured. Shared memory is compared with the plain solver on its own blocks of 32 x 8, every other change with the plain solver. A bar goes from the smallest to the largest of five ratios; most are shorter than the marker. The black mark is the gain that fewer bytes could give, and is at 1 for a change that moves the same bytes by the count of the table Changes. Slabs have no mark, because that count does not see what they save. A point that is missing was not measured.
 
 ## Sessions
 
@@ -480,7 +480,7 @@ Percent of the time that the GPU's memory and its 64-bit units were busy in the 
 
 ## Changes
 
-Each change against what it was compared with, in pairs of five rounds (D-036). Gain is the median of t(against) / t(change), range its smallest and largest ratio, band the ratios of the reference against itself. Bound is the gain that fewer bytes could give, counted as in the script's docstring. A bound of 1.000 means that the change moves the same bytes: what it gains has another cause, such as fewer launches or aligned rows.
+Each change against what it was compared with, in pairs of five rounds (D-036). Gain is the median of t(against) / t(change), range its smallest and largest ratio, band the ratios of the reference against itself. Bound is the gain that fewer bytes could give, counted as in the script's docstring. A bound of 1.000 means that the change moves the same bytes by this count: what it gains has another cause, such as fewer launches or aligned rows. Slabs have no bound: they save bytes by reuse in the cache, which the count does not see. The profiler measured up to 25 % less (box-cpml-192 in single, slabs of one plane, V-015).
 
 In the figure `join_probes` is one launch for all probes, `material_table` is table of materials in place of coefficients, `mixed_precision` is coefficients in single with fields in double, `shared_memory` is shared memory in the kernel for H, `pad_rows` is padded rows (a multiple of 32 points), `one_kernel` is one kernel for E and H, `slab` is slabs of n planes (E right after H).
 
@@ -492,36 +492,36 @@ In the figure `join_probes` is one launch for all probes, `material_table` is ta
 | colab_s1 | changes | via20 | single | block_z=64 block_y=4 | plain | 1.024 | 1.023 to 1.026 | 1.000 to 1.002 | no measurable effect | 1.000 |
 | colab_s1 | changes | via20 | single | block_z=128 block_y=1 | plain | 1.032 | 1.031 to 1.033 | 1.000 to 1.002 | helped | 1.000 |
 | colab_s1 | changes | via20 | single | block_z=1 block_y=128 | plain | 0.268 | 0.268 to 0.268 | 1.000 to 1.002 | hurt | 1.000 |
-| colab_s1 | changes | via20 | single | slab=1 | plain | 0.930 | 0.929 to 0.931 | 1.000 to 1.002 | hurt | 1.000 |
-| colab_s1 | changes | via20 | single | slab=2 | plain | 0.992 | 0.990 to 0.993 | 1.000 to 1.002 | no measurable effect | 1.000 |
-| colab_s1 | changes | via20 | single | slab=4 | plain | 0.941 | 0.941 to 0.944 | 1.000 to 1.002 | hurt | 1.000 |
-| colab_s1 | changes | via20 | single | slab=16 | plain | 0.981 | 0.979 to 0.982 | 1.000 to 1.002 | no measurable effect | 1.000 |
+| colab_s1 | changes | via20 | single | slab=1 | plain | 0.930 | 0.929 to 0.931 | 1.000 to 1.002 | hurt |  |
+| colab_s1 | changes | via20 | single | slab=2 | plain | 0.992 | 0.990 to 0.993 | 1.000 to 1.002 | no measurable effect |  |
+| colab_s1 | changes | via20 | single | slab=4 | plain | 0.941 | 0.941 to 0.944 | 1.000 to 1.002 | hurt |  |
+| colab_s1 | changes | via20 | single | slab=16 | plain | 0.981 | 0.979 to 0.982 | 1.000 to 1.002 | no measurable effect |  |
 | colab_s1 | changes | via20 | double | join_probes=True | plain | 1.055 | 1.054 to 1.055 | 1.002 to 1.004 | helped | 1.000 |
-| colab_s1 | changes | via20 | double | slab=1 | plain | 0.900 | 0.899 to 0.902 | 1.002 to 1.004 | hurt | 1.000 |
-| colab_s1 | changes | via20 | double | slab=2 | plain | 0.907 | 0.906 to 0.907 | 1.002 to 1.004 | hurt | 1.000 |
-| colab_s1 | changes | via20 | double | slab=4 | plain | 0.921 | 0.920 to 0.922 | 1.002 to 1.004 | hurt | 1.000 |
-| colab_s1 | changes | via20 | double | slab=16 | plain | 0.978 | 0.978 to 0.980 | 1.002 to 1.004 | no measurable effect | 1.000 |
+| colab_s1 | changes | via20 | double | slab=1 | plain | 0.900 | 0.899 to 0.902 | 1.002 to 1.004 | hurt |  |
+| colab_s1 | changes | via20 | double | slab=2 | plain | 0.907 | 0.906 to 0.907 | 1.002 to 1.004 | hurt |  |
+| colab_s1 | changes | via20 | double | slab=4 | plain | 0.921 | 0.920 to 0.922 | 1.002 to 1.004 | hurt |  |
+| colab_s1 | changes | via20 | double | slab=16 | plain | 0.978 | 0.978 to 0.980 | 1.002 to 1.004 | no measurable effect |  |
 | colab_s1 | changes | box-cpml-256 | single | join_probes=True | plain | 1.001 | 1.001 to 1.002 | 1.000 to 1.002 | no measurable effect | 1.000 |
 | colab_s1 | changes | box-cpml-256 | single | block_z=64 block_y=4 | plain | 0.997 | 0.996 to 0.998 | 1.000 to 1.002 | no measurable effect | 1.000 |
 | colab_s1 | changes | box-cpml-256 | single | block_z=128 block_y=1 | plain | 0.994 | 0.994 to 0.998 | 1.000 to 1.002 | no measurable effect | 1.000 |
 | colab_s1 | changes | box-cpml-256 | single | block_z=1 block_y=128 | plain | 0.216 | 0.215 to 0.216 | 1.000 to 1.002 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-256 | single | slab=1 | plain | 0.871 | 0.871 to 0.872 | 1.000 to 1.002 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-256 | single | slab=2 | plain | 0.875 | 0.875 to 0.875 | 1.000 to 1.002 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-256 | single | slab=4 | plain | 0.917 | 0.917 to 0.918 | 1.000 to 1.002 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-256 | single | slab=16 | plain | 0.979 | 0.979 to 0.982 | 1.000 to 1.002 | no measurable effect | 1.000 |
+| colab_s1 | changes | box-cpml-256 | single | slab=1 | plain | 0.871 | 0.871 to 0.872 | 1.000 to 1.002 | hurt |  |
+| colab_s1 | changes | box-cpml-256 | single | slab=2 | plain | 0.875 | 0.875 to 0.875 | 1.000 to 1.002 | hurt |  |
+| colab_s1 | changes | box-cpml-256 | single | slab=4 | plain | 0.917 | 0.917 to 0.918 | 1.000 to 1.002 | hurt |  |
+| colab_s1 | changes | box-cpml-256 | single | slab=16 | plain | 0.979 | 0.979 to 0.982 | 1.000 to 1.002 | no measurable effect |  |
 | colab_s1 | changes | box-cpml-256 | double | join_probes=True | plain | 1.003 | 1.002 to 1.003 | 1.002 to 1.003 | no measurable effect | 1.000 |
-| colab_s1 | changes | box-cpml-256 | double | slab=1 | plain | 0.859 | 0.859 to 0.859 | 1.002 to 1.003 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-256 | double | slab=2 | plain | 0.881 | 0.880 to 0.882 | 1.002 to 1.003 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-256 | double | slab=4 | plain | 0.938 | 0.937 to 0.939 | 1.002 to 1.003 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-256 | double | slab=16 | plain | 0.986 | 0.986 to 0.986 | 1.002 to 1.003 | no measurable effect | 1.000 |
-| colab_s1 | changes | box-cpml-192 | single | slab=1 | plain | 0.839 | 0.838 to 0.841 | 1.009 to 1.011 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-192 | single | slab=2 | plain | 0.907 | 0.905 to 0.908 | 1.009 to 1.011 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-192 | single | slab=4 | plain | 0.886 | 0.884 to 0.886 | 1.009 to 1.011 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-192 | single | slab=16 | plain | 0.966 | 0.966 to 0.968 | 1.009 to 1.011 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-192 | double | slab=1 | plain | 0.851 | 0.850 to 0.853 | 1.000 to 1.001 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-192 | double | slab=2 | plain | 0.882 | 0.880 to 0.883 | 1.000 to 1.001 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-192 | double | slab=4 | plain | 0.902 | 0.902 to 0.903 | 1.000 to 1.001 | hurt | 1.000 |
-| colab_s1 | changes | box-cpml-192 | double | slab=16 | plain | 0.973 | 0.972 to 0.973 | 1.000 to 1.001 | no measurable effect | 1.000 |
+| colab_s1 | changes | box-cpml-256 | double | slab=1 | plain | 0.859 | 0.859 to 0.859 | 1.002 to 1.003 | hurt |  |
+| colab_s1 | changes | box-cpml-256 | double | slab=2 | plain | 0.881 | 0.880 to 0.882 | 1.002 to 1.003 | hurt |  |
+| colab_s1 | changes | box-cpml-256 | double | slab=4 | plain | 0.938 | 0.937 to 0.939 | 1.002 to 1.003 | hurt |  |
+| colab_s1 | changes | box-cpml-256 | double | slab=16 | plain | 0.986 | 0.986 to 0.986 | 1.002 to 1.003 | no measurable effect |  |
+| colab_s1 | changes | box-cpml-192 | single | slab=1 | plain | 0.839 | 0.838 to 0.841 | 1.009 to 1.011 | hurt |  |
+| colab_s1 | changes | box-cpml-192 | single | slab=2 | plain | 0.907 | 0.905 to 0.908 | 1.009 to 1.011 | hurt |  |
+| colab_s1 | changes | box-cpml-192 | single | slab=4 | plain | 0.886 | 0.884 to 0.886 | 1.009 to 1.011 | hurt |  |
+| colab_s1 | changes | box-cpml-192 | single | slab=16 | plain | 0.966 | 0.966 to 0.968 | 1.009 to 1.011 | hurt |  |
+| colab_s1 | changes | box-cpml-192 | double | slab=1 | plain | 0.851 | 0.850 to 0.853 | 1.000 to 1.001 | hurt |  |
+| colab_s1 | changes | box-cpml-192 | double | slab=2 | plain | 0.882 | 0.880 to 0.883 | 1.000 to 1.001 | hurt |  |
+| colab_s1 | changes | box-cpml-192 | double | slab=4 | plain | 0.902 | 0.902 to 0.903 | 1.000 to 1.001 | hurt |  |
+| colab_s1 | changes | box-cpml-192 | double | slab=16 | plain | 0.973 | 0.972 to 0.973 | 1.000 to 1.001 | no measurable effect |  |
 | colab_s1 | fmad | box-cpml-192 | single | PCBFIELD_FMAD=OFF | plain | 1.001 | 0.995 to 1.006 |  | loses less than 3 % | 1.000 |
 | colab_s1 | fmad | box-cpml-192 | double | PCBFIELD_FMAD=OFF | plain | 0.966 | 0.965 to 0.966 |  | loses 3 % or more | 1.000 |
 | colab_s1 | fmad | via20 | single | PCBFIELD_FMAD=OFF | plain | 1.004 | 1.001 to 1.007 |  | loses less than 3 % | 1.000 |

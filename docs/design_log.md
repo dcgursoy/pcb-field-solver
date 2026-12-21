@@ -3900,7 +3900,9 @@ committed before the results of session 3 (they were on 2026-12-21, with those r
   moved a little sideways, because their ranges would cover each other. All speeds of session 1 stay in the summary.
 - **The bound from bytes of a change** is the bytes of what it was compared with over its own. The material table and
   mixed precision bring their own C; one kernel for h and E moves 2 F + C + 2 P; shared memory, padded rows, joined
-  probes, blocks and slabs move the same bytes by this count, so their bound is 1. Padding is never read (D-045), so it
+  probes and blocks move the same bytes by this count, so their bound is 1. Slabs have no bound (corrected 2026-12-21;
+  before, theirs was 1 as well). They save bytes when E finds in the cache what the kernel for h left there, and the
+  count does not see that: V-015 measured up to 25 % less. Padding is never read (D-045), so it
   is taken out of C in the same proportion as it adds to the fields. This is the rule of `phase5_session2.py` for
   V-016; the two scripts were written at the same time, so each has its own copy. `phase5_session2.py` reads the
   labels, which session 2 chose itself; on the files of session 2 this script gives the same summary with either
