@@ -3810,6 +3810,10 @@ at 7844b40 and c9840e4. These choices were made before session 3.
   probes, one per probe without them, 0 on the CPU.
 - **The profiles** of `limits` and `bytes` now profile the final kernels next to the plain ones; their names in
   `ncu/` end in `_final`. `changes` and `reuse` are not in session 3.
+- **The notebook also runs `phase2_cuda_vs_numpy.py`,** after the last stage, so that it cannot delay one. The GPU
+  tests only say that the final kernels stay within the limits of T30a. This script writes how far they are from
+  NumPy after 1000 steps, to `cuda_vs_numpy.csv`. The numbers in `results/phase2/colab_t4/` are of the kernels of
+  Phase 2. A check of the pinned code before the session found the gap (added 2026-12-21).
 - **T30b and the sanitizer** run the GPU tests of D-048: 53 short ones and 16 with 1000 steps (counted by the test
   below). T31 has 72 variants in all, plain and the eight variants of `fdtd_cases.py` on four sets of boundaries in
   two precisions.
