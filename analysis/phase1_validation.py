@@ -47,7 +47,11 @@ def striplines():
         kind, geometry = "Thick stripline", f"w={w} t={t} er={eps_r}"
         wheeler = formulas.stripline_wheeler(w, t, eps_r)
         add(kind, geometry, "Z0", "Wheeler 1978", 0.5, z0, wheeler)
-        if w == 2:  # wide enough for the two edges not to influence each other
+        # Cohn's formula takes the two edges as independent. Between the strip and a plane, h =
+        # (1 - t) / 2 apart, the field evens out as exp(-pi x / h). Over the width of the strip that
+        # is 4e-4 for w = 1, t = 0.2 and less for w = 2. For w = 1, t = 0, where it is 2e-3, the
+        # formula is 0.010 % below the exact result, so here its error is well below that.
+        if w >= 1:
             exact = formulas.stripline_wide_thick(w, t, eps_r)
             add(kind, geometry, "Z0", "Cohn 1955, wide strip", 0, z0, exact)
 

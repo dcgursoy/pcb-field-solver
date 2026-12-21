@@ -17,6 +17,7 @@ Written by `analysis/phase1_validation.py`. Lengths are relative to the dielectr
 | Thick stripline | w=0.5 t=0.05 er=1 | Z0 | Wheeler 1978 | 0.5 % | 90.2757 | 90.1811 | +0.1049 % |
 | Thick stripline | w=0.5 t=0.1 er=4.2 | Z0 | Wheeler 1978 | 0.5 % | 40.5324 | 40.4792 | +0.1312 % |
 | Thick stripline | w=1 t=0.2 er=4.2 | Z0 | Wheeler 1978 | 0.5 % | 23.6756 | 23.5382 | +0.5840 % |
+| Thick stripline | w=1 t=0.2 er=4.2 | Z0 | Cohn 1955, wide strip | exact | 23.6756 | 23.6754 | +0.0010 % |
 | Thick stripline | w=2 t=0.05 er=1 | Z0 | Wheeler 1978 | 0.5 % | 35.8867 | 35.7115 | +0.4905 % |
 | Thick stripline | w=2 t=0.05 er=1 | Z0 | Cohn 1955, wide strip | exact | 35.8867 | 35.8866 | +0.0001 % |
 | Thick stripline | w=2 t=0.2 er=1 | Z0 | Wheeler 1978 | 0.5 % | 29.5141 | 29.3492 | +0.5620 % |
@@ -61,7 +62,7 @@ Written by `analysis/phase1_validation.py`. Lengths are relative to the dielectr
 | Stripline | Z | Cohn 1954 | exact | 4 | 0.0012 % |
 | Stripline pair | Z | Cohn 1955 | exact | 6 | 0.0028 % |
 | Thick stripline | Z | Wheeler 1978 | 0.5 % | 5 | 0.5840 % |
-| Thick stripline | Z | Cohn 1955, wide strip | exact | 2 | 0.0001 % |
+| Thick stripline | Z | Cohn 1955, wide strip | exact | 3 | 0.0010 % |
 | Microstrip | Z | Hammerstad-Jensen 1980 | 0.03 % / 0.13 % | 7 | 0.0940 % |
 | Microstrip | eps | Hammerstad-Jensen 1980 | 0.2 % | 4 | 0.1773 % |
 | Thick microstrip | Z | Hammerstad-Jensen 1980 | not known | 3 | 0.4889 % |

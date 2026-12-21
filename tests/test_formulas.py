@@ -46,6 +46,21 @@ def test_wide_thick_stripline_approaches_the_exact_result_for_a_thin_strip():
     assert thin == pytest.approx(formulas.stripline_exact(2, 1), rel=1e-5)
 
 
+def test_the_error_of_the_wide_formula_falls_as_the_field_under_the_strip_evens_out():
+    """The formula neglects that the two edges influence each other.
+
+    Between the strip and a plane, h = 1/2 away without thickness, that falls as exp(-pi w / h).
+    At w = 1 the formula is 0.010 % low. This bounds its error for w = 1, t = 0.2
+    (analysis/phase1_validation.py), where exp(-pi w / h) with h = 0.4 is five times smaller.
+    """
+
+    def error(w):
+        return formulas.stripline_wide_thick(w, 1e-12, 1) / formulas.stripline_exact(w, 1) - 1
+
+    assert error(1) == pytest.approx(-1.0e-4, rel=0.05)
+    assert error(1.5) / error(1) == pytest.approx(np.exp(-np.pi * 0.5 / 0.5), rel=0.4)
+
+
 @pytest.mark.parametrize(
     "w, t, eps_r, z0, eps_eff",
     [

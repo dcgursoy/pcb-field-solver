@@ -39,10 +39,10 @@ def test_thin_coupled_stripline(w, s):
     assert pair.z_common == pytest.approx(z_even / 2, rel=EXACT)
 
 
-@pytest.mark.parametrize("t", [0.05, 0.2])
-def test_thick_wide_stripline(t):
-    expected = formulas.stripline_wide_thick(2, t, 1)
-    assert solve_line(stripline(2, 1, t, 1)).z0 == pytest.approx(expected, rel=EXACT)
+@pytest.mark.parametrize("w, t, eps_r", [(2, 0.05, 1), (2, 0.2, 1), (1, 0.2, 4.2)])
+def test_thick_wide_stripline(w, t, eps_r):
+    expected = formulas.stripline_wide_thick(w, t, eps_r)
+    assert solve_line(stripline(w, 1, t, eps_r)).z0 == pytest.approx(expected, rel=EXACT)
 
 
 def test_square_coax():
