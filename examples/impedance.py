@@ -1,4 +1,7 @@
-"""Impedance of a microstrip and of a differential pair. Run: uv run python examples/impedance.py"""
+"""Impedance of a microstrip and of a differential pair.
+
+Run: uv run --no-sync python examples/impedance.py
+"""
 
 from pcbfield.cross_section import microstrip, stripline
 from pcbfield.impedance import solve_line, solve_pair

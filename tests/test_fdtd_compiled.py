@@ -4,6 +4,8 @@ The CPU solver uses the same update functions as the CUDA kernels (cuda/fdtd_upd
 mistakes in the arithmetic show up here even without a GPU.
 """
 
+import sys
+
 import numpy as np
 import pytest
 
@@ -324,7 +326,8 @@ def test_grid_sizes_around_the_block_size(device, shape, options):
         fdtd_cases.start_from_noise(s, model)
         s.run(20)
     for name in FIELDS:
-        np.testing.assert_allclose(solver.field(name), reference.field(name), atol=1e-12)
+        expected = reference.field(name)
+        np.testing.assert_allclose(solver.field(name), expected, rtol=0, atol=1e-12)
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
@@ -417,3 +420,12 @@ def test_counted_bytes_are_what_the_gpu_hands_out(gpu):
     solver = CompiledFdtd(model, "cuda", np.float64, problem=problem)
     measured = before - gpu.free_device_bytes()
     assert measured == pytest.approx(sum(solver.device_bytes().values()), rel=0.05)
+
+
+def test_without_the_compiled_module_the_error_says_how_to_build_it(monkeypatch):
+    import pcbfield
+
+    monkeypatch.delattr(pcbfield, "_cuda", raising=False)
+    monkeypatch.setitem(sys.modules, "pcbfield._cuda", None)  # importing it now fails
+    with pytest.raises(ImportError, match="PCBFIELD_CUDA=ON uv sync"):
+        CompiledProblem(fdtd_cases.busy_model())

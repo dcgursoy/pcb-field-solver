@@ -14,6 +14,18 @@ CPU_OPTIONS = {"material_table"}
 PLAIN = {"join_probes": False, "material_table": False}
 
 
+def compiled_module():
+    """The compiled part of the package. It is only there if it was built with PCBFIELD_CUDA=ON."""
+    try:
+        from pcbfield import _cuda
+    except ImportError as error:
+        raise ImportError(
+            "The C++ and CUDA solvers are not in this installation of pcbfield. To build them, "
+            "install nvcc and run `PCBFIELD_CUDA=ON uv sync` (README, Building and testing)."
+        ) from error
+    return _cuda
+
+
 class CompiledProblem:
     """The arrays of a model in one precision, in the form that the C++ code takes.
 
@@ -22,13 +34,13 @@ class CompiledProblem:
     """
 
     def __init__(self, model, dtype=np.float32):
-        from pcbfield import _cuda  # only there if the package was built with PCBFIELD_CUDA=ON
-
         self.model = model
         self.dtype = np.dtype(dtype)
         self.probes = dict(model.probes)
         suffix = {"float32": "32", "float64": "64"}[self.dtype.name]
-        problem = getattr(_cuda, "Problem" + suffix)(model.shape, model.pml_cells, C0 * model.dt)
+        problem = getattr(compiled_module(), "Problem" + suffix)(
+            model.shape, model.pml_cells, C0 * model.dt
+        )
 
         for component, (ca, cb) in enumerate(model.e_coefficients().values()):
             problem.set_coefficients(component, ca, cb)
@@ -86,7 +98,7 @@ class CompiledFdtd:
         cb from the material table, which raises an error for a model with more than MAX_MATERIALS
         different pairs. **PLAIN turns both off. "cpu" uses the arrays ca and cb by default.
         """
-        from pcbfield import _cuda
+        _cuda = compiled_module()
 
         if problem is None:
             problem = CompiledProblem(model, dtype)
