@@ -52,7 +52,7 @@ WALL_EPS, WALL_MU = 1e-6, 1e6
 # energy at the cutoffs of the boxes here, which lie above the band.
 OPENEMS_BANDWIDTH = 20e9
 # openEMS stops when its estimate of the energy in the grid has fallen to this fraction of its
-# peak. The plan's 1e-6 is tightened to 1e-8 so that the records end near the noise of single
+# peak, 1e-8 rather than the 1e-6 first planned, so that the records end near the noise of single
 # precision; analysis/phase3_openems.py checks that they do (design log, D-026).
 END_CRITERIA = 1e-8
 MAX_STEPS = 400000  # openEMS stops here without an error; the runner then raises

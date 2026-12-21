@@ -835,7 +835,7 @@ def via():
     grids = production_grids(record, board, gap, {r: runs[r, G56] for r in (True, False)})
     if grids is None:
         record.write()
-        sys.exit("STOP: rule 3 of the grid rule (V-012); the lead must decide")
+        sys.exit("STOP: a run at 40 um projects above 15 min (V-012); the lead must decide")
     for return_vias, case_grids in grids.items():
         for finest in case_grids:
             if (return_vias, finest) not in runs:

@@ -73,7 +73,7 @@ LIMITS = {  # fixed before the runs (design log, V-008)
     "T5": 1e-4,
     "T5b": 2e-3,
     "T5c": 1e-4,
-    "T6": 1e-8,  # D-018: 1e-4 of the plan, tightened because 1e-4 would not see a missing cosine
+    "T6": 1e-8,  # D-018: not the validation's 1e-4, which would not see a missing cosine
     "T7": 2e-4,
     "T8": line_cases.T8_LIMIT,
     "T9": 5e-4,
