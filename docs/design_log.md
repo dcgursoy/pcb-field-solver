@@ -3916,6 +3916,7 @@ committed before the results of session 3 (they were on 2026-12-21, with those r
   that one comparison measured in two stages makes two rows. A ratio is never formed across sessions. Since 2026-12-21 the
   figure names the changes in words, such as "one launch for all probes" for `join_probes`, and says folder and stage
   only if two rows have the same words. The table of changes gives both for every row, and the option behind each name.
+  The table in the README has the same names in the same order.
 - **The GPU is compared with the CPU** of the same Colab machine, and with the laptop if its folder is there, at
   equal precision and case, with NumPy as a row of its own. For the C++ solver it takes, of the numbers of threads
   measured on that CPU, the one at which it was fastest. **This is a change to the plan, decided by the user on

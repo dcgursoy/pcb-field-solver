@@ -625,8 +625,8 @@ def test_the_words_for_the_changes(report):
     groups = [("slab=1", "colab_s1", "changes"), ("slab=16", "colab_s1", "changes")]
     groups += [("join_probes + pad_rows", "colab_s2", "combination")]
     assert report.change_labels(groups) == [
-        "slabs of 1 plane\n(E right after H)",
-        "slabs of 16 planes\n(E right after H)",
+        "slabs of 1 plane",
+        "slabs of 16 planes",
         "one launch for all probes\n+ padded rows",
     ]
     # The same change measured twice: only then the label says where.

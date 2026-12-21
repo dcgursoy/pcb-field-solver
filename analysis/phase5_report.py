@@ -98,18 +98,19 @@ FIGURE_CHANGES = (*CHANGES, "slab")
 # line is a name of its own.
 CHANGE_NAMES = {
     "join_probes": "one launch for all probes",
-    "material_table": "table of materials\nin place of coefficients",
+    "material_table": "material table\nin place of coefficients",
     "mixed_precision": "coefficients in single\nwith fields in double",
     "shared_memory": "shared memory\nin the kernel for H",
     "pad_rows": "padded rows\n(a multiple of 32 points)",
-    "one_kernel": "one kernel for E and H",
-    "slab": "slabs of {} planes\n(E right after H)",
+    "one_kernel": "one kernel for H and E",
+    "slab": "slabs of {} planes",
 }
 FIGURE_CASES = {  # label, color and marker
     "via80": ("via, cells of 80 µm", BLUE, "o"),
     "via20": ("via, cells of 20 µm", ORANGE, "s"),
     "box-cpml-256": ("box of 256³ points", AQUA, "D"),
 }
+BAND = "#a8a8a8"  # the noise bands and the line at 1, lighter than the black marks on them
 SOLVER_NAMES = {"cpu": "C++", "numpy": "NumPy"}
 DEVICES = ("cuda", "cpu", "numpy")  # the order of the curves in the figure of speeds
 
@@ -666,7 +667,7 @@ def final_part(folders):
     lines.append(
         "Same session, not paired, no noise band: `curve()` in `scripts/bench_fdtd.py` times five"
         " runs of the plain solver and then five of the final one, with the same number of steps."
-        " The final solver has one launch for all probes and the table of materials (D-048)."
+        " The final solver has one launch for all probes and the material table (D-048)."
         " Times are milliseconds per step, median with the smallest and largest. The gain is the"
         " ratio of the two medians, t(plain) / t(final)."
     )
@@ -985,7 +986,8 @@ def changes_caption(all_gains):
         " change with the plain solver. A bar goes from the smallest to the largest of five ratios;"
         " most are shorter than the marker. The black mark is the gain that fewer bytes could give,"
         " and is at 1 for a change that moves the same bytes by the count of the table Changes."
-        " Slabs have no mark, because that count does not see what they save. A point that is"
+        " Slabs, which update H and then E on a few planes at a time, have no mark, because that"
+        " count does not see what they save. A point that is"
         " missing was not measured."
     )
 
@@ -1171,7 +1173,7 @@ def changes_figure(all_gains):
                 if gain["band"]:
                     low, high = gain["band"]
                     panel.fill_betweenx(
-                        [y - 0.12, y + 0.12], low, high, color=GRAY, alpha=0.4, linewidth=0
+                        [y - 0.135, y + 0.135], low, high, color=BAND, linewidth=0, zorder=2
                     )
                 _, color, marker = FIGURE_CASES[case]
                 panel.errorbar(
@@ -1188,7 +1190,7 @@ def changes_figure(all_gains):
                 if gain["bound"] is not None:
                     # A change that moves the same bytes has its bound on the line at 1.
                     panel.plot(gain["bound"], y, "|", color="black", markersize=8, zorder=3)
-        panel.axvline(1, color=GRAY, linewidth=1, zorder=1)
+        panel.axvline(1, color=BAND, linewidth=0.8, zorder=1)
         panel.grid(axis="y", visible=False)
         # Thin lines between the changes, so that the three cases of one are read together.
         for row in range(1, len(groups)):
@@ -1212,9 +1214,7 @@ def changes_figure(all_gains):
         )
     )
     handles.append(
-        plt.Rectangle(
-            (0, 0), 1, 1, color=GRAY, alpha=0.4, label="noise: plain solver against itself"
-        )
+        plt.Rectangle((0, 0), 1, 1, color=BAND, label="noise: plain solver against itself")
     )
     figure.legend(handles=handles, loc="outside lower center", ncols=3)
     return figure

@@ -471,18 +471,19 @@ reason, which is not proved (V-017).
 
 ### What helped and what did not
 
-Each change was timed in pairs with the plain solver, in alternating order on the same GPU: the first and the sixth row
-in session 1 (V-015), the others in session 2 (V-016). The table gives the median gain of five pairs, single; double.
+Each change was timed in pairs with the plain solver, in alternating order on the same GPU, in session 1 (V-015) or
+session 2 (V-016). The table gives the median gain of five pairs, single; double. Its rows are in the order of the
+figure above.
 
-| Change, alone | `via80` | `via20` | `box-cpml` 256³ | Kept |
-|---|---|---|---|---|
-| One launch for all probes, not 60 | 1.251; 1.182 | 1.072; 1.055 | 1.001; 1.003 | yes |
-| Table of the different material coefficients | 1.111; 1.111 | 1.110; 1.104 | 1.163; 1.058 | yes |
-| Rows padded to a multiple of 32 points | 1.059; 1.029 | 1.105; 1.039 | not measured, its rows are aligned | no, gains 1.145 at most with the others |
-| Coefficients in single, fields in double | double only: 1.053 | 1.022 | 0.989 | no, the table gains more |
-| Kernel for H with shared memory, against plain on the same blocks | 1.010; 1.001 | 1.014; 1.004 | 1.017; 0.999 | no |
-| Slabs: H, then E, on a few planes at a time, best of four sizes | not measured | 0.992; 0.978 | 0.979; 0.986 | no |
-| One kernel for H and E | 0.912; 0.713 | 0.831; 0.645 | 0.736; 0.630 | no |
+| Change, alone | Session | `via80` | `via20` | `box-cpml` 256³ | Kept |
+|---|---|---|---|---|---|
+| One launch for all probes, not 60 | 1 | 1.251; 1.182 | 1.072; 1.055 | 1.001; 1.003 | yes |
+| Material table in place of coefficients | 2 | 1.111; 1.111 | 1.110; 1.104 | 1.163; 1.058 | yes |
+| Coefficients in single with fields in double (double only) | 2 | 1.053 | 1.022 | 0.989 | no, the table gains more |
+| Shared memory in the kernel for H, against plain on the same blocks | 2 | 1.010; 1.001 | 1.014; 1.004 | 1.017; 0.999 | no |
+| Padded rows, a multiple of 32 points | 2 | 1.059; 1.029 | 1.105; 1.039 | not measured, its rows are aligned | no, gains 1.145 at most with the others |
+| One kernel for H and E | 2 | 0.912; 0.713 | 0.831; 0.645 | 0.736; 0.630 | no |
+| Slabs: H, then E, on a few planes at a time, best of four sizes | 1 | not measured | 0.992; 0.978 | 0.979; 0.986 | no |
 
 A change stayed only if, together with the others, it gained at least 15 % on one of these cases and lost no more than
 3 % on any. For a change of less than about 30 lines, 10 % would have been enough. What did not stay is removed from
@@ -490,12 +491,12 @@ the code (D-048).
 
 - **One launch for all probes** helps where there are many probes and few points, because each launch costs time.
 - **The material table** stores one byte per E component and point, which says which pair of coefficients to use, in
-  place of the two numbers. It gains less than the bytes would allow: 1.110 of 1.249 on `via20` in single.
+  place of the two numbers. On `via20` in single it gained 1.110, where the counted bytes allow 1.249.
 - **Slabs** saved up to 25 % of the bytes in the profiler (`box-cpml` 192³ in single, one plane at a time), less with
   thicker slabs. The many small launches cost more time than that saved.
 - **One kernel for H and E** was meant to read less. On `via20` it moved more bytes, 10 % in single and 21 % in double.
-- **The memory layout** matters more than all of these. Blocks of threads that run across the rows of the grid and not
-  along them, wrong on purpose, took 3.73 to 4.64 times as long (session 1).
+- **The shape of the thread blocks** matters more than all of these. Blocks that run across the rows of the grid and
+  not along them, wrong on purpose, took 3.73 to 4.64 times as long (session 1, in single).
 
 ### How the results stayed the same
 

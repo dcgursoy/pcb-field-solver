@@ -8,7 +8,7 @@ Boxes with absorbing layers in `colab_s3`, the last session that timed them. GPU
 
 ![phase5_changes.png](../../figures/phase5_changes.png)
 
-The gain of each change on the three cases of the rule of D-036. The table Changes says in which session each was measured. Shared memory is compared with the plain solver on its own blocks of 32 x 8, every other change with the plain solver. A bar goes from the smallest to the largest of five ratios; most are shorter than the marker. The black mark is the gain that fewer bytes could give, and is at 1 for a change that moves the same bytes by the count of the table Changes. Slabs have no mark, because that count does not see what they save. A point that is missing was not measured.
+The gain of each change on the three cases of the rule of D-036. The table Changes says in which session each was measured. Shared memory is compared with the plain solver on its own blocks of 32 x 8, every other change with the plain solver. A bar goes from the smallest to the largest of five ratios; most are shorter than the marker. The black mark is the gain that fewer bytes could give, and is at 1 for a change that moves the same bytes by the count of the table Changes. Slabs, which update H and then E on a few planes at a time, have no mark, because that count does not see what they save. A point that is missing was not measured.
 
 ## Sessions
 
@@ -215,7 +215,7 @@ Million grid points per second, median of five runs. The range goes from the slo
 
 ## Final over plain
 
-Same session, not paired, no noise band: `curve()` in `scripts/bench_fdtd.py` times five runs of the plain solver and then five of the final one, with the same number of steps. The final solver has one launch for all probes and the table of materials (D-048). Times are milliseconds per step, median with the smallest and largest. The gain is the ratio of the two medians, t(plain) / t(final).
+Same session, not paired, no noise band: `curve()` in `scripts/bench_fdtd.py` times five runs of the plain solver and then five of the final one, with the same number of steps. The final solver has one launch for all probes and the material table (D-048). Times are milliseconds per step, median with the smallest and largest. The gain is the ratio of the two medians, t(plain) / t(final).
 
 - `colab_s3`: from 1.008 (box-cpml-320 in double) to 1.391 (via80 in single). The ranges of plain and final overlap on box-cpml-320 in double.
 
@@ -482,7 +482,7 @@ Percent of the time that the GPU's memory and its 64-bit units were busy in the 
 
 Each change against what it was compared with, in pairs of five rounds (D-036). Gain is the median of t(against) / t(change), range its smallest and largest ratio, band the ratios of the reference against itself. Bound is the gain that fewer bytes could give, counted as in the script's docstring. A bound of 1.000 means that the change moves the same bytes by this count: what it gains has another cause, such as fewer launches or aligned rows. Slabs have no bound: they save bytes by reuse in the cache, which the count does not see. The profiler measured up to 25 % less (box-cpml-192 in single, slabs of one plane, V-015).
 
-In the figure `join_probes` is one launch for all probes, `material_table` is table of materials in place of coefficients, `mixed_precision` is coefficients in single with fields in double, `shared_memory` is shared memory in the kernel for H, `pad_rows` is padded rows (a multiple of 32 points), `one_kernel` is one kernel for E and H, `slab` is slabs of n planes (E right after H).
+In the figure `join_probes` is one launch for all probes, `material_table` is material table in place of coefficients, `mixed_precision` is coefficients in single with fields in double, `shared_memory` is shared memory in the kernel for H, `pad_rows` is padded rows (a multiple of 32 points), `one_kernel` is one kernel for H and E, `slab` is slabs of n planes.
 
 | Folder | Stage | Case | Precision | Change | Against | Gain | Range | Band | Verdict | Bound |
 |---|---|---|---|---|---|---|---|---|---|---|
