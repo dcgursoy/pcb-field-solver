@@ -47,6 +47,7 @@ def memory(variant, fields, coefficients, psi=0, case="box", points=10):
         "device": "cuda",
         "threads": "",
         "attempt": "",
+        "x86_64_v3": "",
         "case": case,
         "precision": "float32",
         "variant": variant,
@@ -139,12 +140,40 @@ def test_the_bounds_from_bytes_of_d042_to_d046(report):
     assert bound("material_table=True join_probes=True") is None
 
 
+def says(variant, materials="0", mixed_precision="False", one_kernel="False"):
+    """A row of pairs.csv with what the solver of a variant says about itself."""
+    row = {"case": "box", "precision": "float32", "variant": variant, "materials": materials}
+    return row | {"mixed_precision": mixed_precision, "one_kernel": one_kernel}
+
+
+def test_the_bytes_come_from_what_the_solver_says_not_from_its_label(report):
+    rows = [memory("plain", 240, 240), memory("final", 240, 30), memory("fused", 480, 30)]
+
+    def bytes_of(variant, timed=()):
+        return report.step_bytes(rows, "box", "float32", variant, timed)
+
+    # A label that is not a list of options gets its bytes from the solver's own columns.
+    assert bytes_of("final", [says("final", materials="4")]) == 75
+    # One kernel keeps two copies of the fields and reads h and E once.
+    assert bytes_of("fused", [says("fused", materials="4", one_kernel="True")]) == 51
+    # Its own row of memory.csv counts whenever there is one.
+    assert bytes_of("final", [says("final")]) == 75
+    # Without the columns, as in session 1, such a label gets no bytes rather than plain's.
+    assert bytes_of("final") is None
+    assert bytes_of("plain") == 96
+    # A material table without its own row of memory.csv has no bytes, whatever its label.
+    assert bytes_of("default", [says("default", materials="4")]) is None
+    assert bytes_of("default", [says("default", mixed_precision="True")]) is None
+    assert bytes_of("default", [says("default")]) == 96
+
+
 def test_noise_bands_are_left_out_and_the_first_session_compared_with_plain(report):
     rows = [
         verdict("plain again", (0.99, 1.0, 1.01), verdict="noise band"),
         verdict("join_probes=True", (1.2, 1.25, 1.3)),
     ]
     folder = {"name": "colab_s1", "verdicts.csv": rows, "memory.csv": []}
+    folder |= {"throughput.csv": [], "pairs.csv": []}
     [gain] = report.gains(folder)
     assert gain["change"] == "join_probes=True"
     assert gain["against"] == "plain"

@@ -3871,12 +3871,19 @@ committed before the results of session 3. The choices that D-036 left open:
 - **The bandwidth limit of a GPU curve** is the triad's bandwidth of the same session over the bytes of one step per
   point, counted from `memory.csv` as in V-015: 3 F + C + 2 P, with fields F, coefficients C and psi P. A session
   without a triad gets no limit. The limit of a variant other than plain, such as the final code of session 3, is
-  counted with the rules of the next point.
+  counted with the rules of the next point. Which rule a variant follows is read from what its solver wrote about
+  itself in `throughput.csv` and `pairs.csv` (the columns `materials`, `mixed_precision` and `one_kernel`, written
+  from session 2 on), not from its label, and its C from its own row of `memory.csv` whenever there is one. So a
+  curve labelled "final", or a "plain" that has become the material table, is counted with its own coefficients.
+  Only the files of session 1 have no such columns; there the label is read, and a label with a word the script does
+  not know gets no limit and no bound rather than the bytes of plain.
 - **The bound from bytes of a change** is the bytes of what it was compared with over its own. The material table and
   mixed precision bring their own C; one kernel for h and E moves 2 F + C + 2 P; shared memory, padded rows, joined
   probes, blocks and slabs move the same bytes by this count, so their bound is 1. Padding is never read (D-045), so it
   is taken out of C in the same proportion as it adds to the fields. This is the rule of `phase5_session2.py` for
-  V-016; the two scripts were written at the same time, so each has its own copy.
+  V-016; the two scripts were written at the same time, so each has its own copy. `phase5_session2.py` reads the
+  labels, which session 2 chose itself; on the files of session 2 the two ways give the same summary, to the last
+  digit shown.
 - **The figure of changes** shows the six changes that session 2 chose from (D-047) on the three cases of the rule,
   alone and together, each against plain, and shared memory against plain on its own blocks of 32 x 8. Joined probes
   come from session 1, the others from session 2, and rows from session 3 that add these options to plain are taken

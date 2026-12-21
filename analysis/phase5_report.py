@@ -25,6 +25,12 @@ and joined probes, blocks and slabs move the same bytes by this count. Padding a
 end of each row that no thread reads (D-045), so it is taken out of C' in the same proportion as
 it adds to the fields. The bound from bytes of a change is the bytes of what it was compared with
 over its own. A ratio and its bound are never formed across sessions.
+
+Which of these rules a variant follows is read from what its solver wrote about itself in
+throughput.csv and pairs.csv (the columns materials, mixed_precision and one_kernel, from session 2
+on), not from its label, and C' is taken from the variant's own row of memory.csv whenever there is
+one. Only the files of session 1, which have no such columns, are read by the label, and a label
+with a word that this script does not know, such as "final", then gets no bytes at all.
 """
 
 import argparse
@@ -58,6 +64,8 @@ CHANGES = (
     "one_kernel",
 )
 BLOCK_OPTIONS = ("block_z", "block_y")  # the block that a change ran on, no change by itself
+# The options that a label of bench_fdtd.py can have. A label with any other word is not read.
+KNOWN_OPTIONS = (*CHANGES, *BLOCK_OPTIONS, "slab", "PCBFIELD_FMAD")
 CASE_COLORS = {"via80": BLUE, "via20": ORANGE, "box-cpml-256": AQUA}
 SOLVER_NAMES = {"cpu": "C++", "numpy": "NumPy"}
 
@@ -176,29 +184,56 @@ def memory_row(memory, case, precision, variant):
     return None
 
 
-def step_bytes(memory, case, precision, variant):
-    """Bytes of one step per point, counted as in the docstring, None without the rows needed."""
+def solver_columns(timed, case, precision, variant):
+    """The row of throughput.csv or pairs.csv in which the solver of a variant says what it does
+    (variant_columns of bench_fdtd.py), None if there is none: session 1 wrote no such columns."""
+    for row in timed:
+        if (row["case"], row["precision"], row["variant"]) == (case, precision, variant):
+            if row.get("one_kernel"):
+                return row
+    return None
+
+
+def timed_rows(folder):
+    """The rows of a folder in which a solver was timed."""
+    return folder["throughput.csv"] + folder["pairs.csv"]
+
+
+def step_bytes(memory, case, precision, variant, timed=()):
+    """Bytes of one step per point, counted as in the docstring, None without the rows needed.
+
+    timed are the rows of throughput.csv and pairs.csv of the same folder.
+    """
     plain = memory_row(memory, case, precision, "plain")
     if plain is None:
         return None
-    options = options_of(variant)
     fields, coefficients, psi = (int(plain[name]) for name in ("fields", "coefficients", "psi"))
-    if options.get("material_table") == "True" or options.get("mixed_precision") == "True":
-        own = memory_row(memory, case, precision, variant)
-        if own is None:
-            return None
-        coefficients = int(own["coefficients"])
-        if options.get("pad_rows") == "True":
-            copies = 2 if options.get("one_kernel") == "True" else 1
-            coefficients *= copies * fields / int(own["fields"])
-    reads_of_fields = 2 if options.get("one_kernel") == "True" else 3
+    says = solver_columns(timed, case, precision, variant)
+    if says is not None:
+        one_kernel = says["one_kernel"] == "True"
+        own_coefficients = says["materials"] != "0" or says["mixed_precision"] == "True"
+    else:
+        options = options_of(variant)
+        if any(name not in KNOWN_OPTIONS for name in options):
+            return None  # a label such as "final" says nothing about the bytes
+        one_kernel = options.get("one_kernel") == "True"
+        own_coefficients = "True" in (options.get("material_table"), options.get("mixed_precision"))
+    own = memory_row(memory, case, precision, variant)
+    if own is not None:
+        # The coefficients of the variant's own solver. One kernel keeps two copies of the fields,
+        # and padded rows add to its fields and coefficients alike, so this takes the padding out.
+        copies = 2 if one_kernel else 1
+        coefficients = int(own["coefficients"]) * (copies * fields / int(own["fields"]))
+    elif own_coefficients:
+        return None
+    reads_of_fields = 2 if one_kernel else 3
     return (reads_of_fields * fields + coefficients + 2 * psi) / int(plain["points"])
 
 
-def bound_from_bytes(memory, case, precision, change, against):
+def bound_from_bytes(memory, case, precision, change, against, timed=()):
     """The largest gain that fewer bytes can give: bytes of against over bytes of change."""
-    mine = step_bytes(memory, case, precision, change)
-    theirs = step_bytes(memory, case, precision, against)
+    mine = step_bytes(memory, case, precision, change, timed)
+    theirs = step_bytes(memory, case, precision, against, timed)
     if mine is None or theirs is None:
         return None
     return theirs / mine
@@ -220,7 +255,12 @@ def gains(folder):
         values = {name: number(row[name]) for name in ("median", "smallest", "largest")}
         band = (number(row.get("noise_smallest")), number(row.get("noise_largest")))
         bound = bound_from_bytes(
-            folder["memory.csv"], row["case"], row["precision"], row["change"], against
+            folder["memory.csv"],
+            row["case"],
+            row["precision"],
+            row["change"],
+            against,
+            timed_rows(folder),
         )
         found.append(
             {
@@ -340,6 +380,7 @@ def speed_part(folders):
     for name, folder in folders.items():
         throughput = folder["throughput.csv"]
         speeds = curve_speeds(throughput)
+        timed = timed_rows(folder)
         if not speeds:
             without.append(name)
             continue
@@ -351,7 +392,7 @@ def speed_part(folders):
             )
         for (curve, case, precision), (middle, low, high) in speeds.items():
             limit = share = ""
-            per_point = step_bytes(folder["memory.csv"], case, precision, curve[2])
+            per_point = step_bytes(folder["memory.csv"], case, precision, curve[2], timed)
             if curve[1] == "cuda" and bandwidth and per_point:
                 limit = mpts(bandwidth[0] / per_point / 1e6)
                 share = f"{middle * 1e6 * per_point / bandwidth[0]:.2f}"
@@ -556,6 +597,7 @@ def speed_figure(folders):
         for name, folder in folders.items():
             speeds = curve_speeds(folder["throughput.csv"])
             bandwidth = triad_bandwidth(folder["throughput.csv"])
+            memory, timed = folder["memory.csv"], timed_rows(folder)
             curves = sorted({curve for curve, _, p in speeds if p == precision})
             for curve in curves:
                 found = sorted(
@@ -586,7 +628,7 @@ def speed_figure(folders):
                 limits = [
                     (points, bandwidth[0] / per_point / 1e6)
                     for points, case, _ in found
-                    if (per_point := step_bytes(folder["memory.csv"], case, precision, curve[2]))
+                    if (per_point := step_bytes(memory, case, precision, curve[2], timed))
                 ]
                 if limits:
                     panel.plot(
