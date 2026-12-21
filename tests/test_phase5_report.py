@@ -100,6 +100,22 @@ def test_other_stages_are_not_curves(report):
     assert report.curve_speeds(rows) == {}
 
 
+def test_final_over_plain_is_the_ratio_of_the_median_times(report):
+    # Ten steps each, in s. The final solver takes 200 ms per step in the median, plain 300 ms.
+    rows = [run(seconds) for seconds in (2.9, 3, 3, 3.1, 3.3)]
+    rows += [run(seconds, variant="final") for seconds in (1.9, 2, 2, 2, 2.4)]
+    rows += [run(1, device="cpu"), run(1, case="via80")]  # nothing to compare them with
+    lines = report.final_part({"colab_s3": {"throughput.csv": rows}})
+    assert "Same session, not paired, no noise band" in lines[2]
+    cells = "300 | 290 to 330 | 200 | 190 to 240 | 1.500 |"
+    assert [line for line in lines if line.startswith("| colab_s3")] == [
+        f"| colab_s3 | GPU | box-cpml-64 | single | {cells}"
+    ]
+    # A final solver that failed T33 is not timed, and session 1 had none.
+    lines = report.final_part({"colab_s1": {"throughput.csv": [run(1)]}})
+    assert lines[-1] == "No folder has curves of the final solver."
+
+
 def test_the_triad_moves_12_bytes_per_point(report):
     rows = [run(seconds, stage="triad") for seconds in (1e-3, 2e-3, 4e-3)]
     # 1e7 point updates in 1 ms: 1e10 points per second, 12 B each

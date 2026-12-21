@@ -141,8 +141,8 @@ def curve_of(row):
     return row["machine"], row["device"], row["variant"], row["threads"], row["x86_64_v3"]
 
 
-def curve_speeds(throughput):
-    """Median, smallest and largest speed in Mpt/s of every curve and point of it.
+def curve_runs(throughput):
+    """The timed runs of every curve and point of it, those of the last attempt.
 
     The keys are (curve, case, precision), with curve as in curve_of. Only the stage curves counts.
     """
@@ -152,8 +152,15 @@ def curve_speeds(throughput):
             continue
         key = (curve_of(row), row["case"], row["precision"])
         attempt = int(row["attempt"] or 1)
-        runs.setdefault(key, {}).setdefault(attempt, []).append(speed(row))
-    return {key: spread(attempts[max(attempts)]) for key, attempts in runs.items()}
+        runs.setdefault(key, {}).setdefault(attempt, []).append(row)
+    return {key: attempts[max(attempts)] for key, attempts in runs.items()}
+
+
+def curve_speeds(throughput):
+    """Median, smallest and largest speed in Mpt/s, with the keys of curve_runs."""
+    return {
+        key: spread([speed(row) for row in runs]) for key, runs in curve_runs(throughput).items()
+    }
 
 
 def solver_name(curve):
@@ -474,6 +481,38 @@ def speed_part(folders):
     return lines + table(header, rows)
 
 
+def final_part(folders):
+    """The final solver against the plain one, from the times of their curves."""
+    lines = ["## Final over plain", ""]
+    lines.append(
+        "Same session, not paired, no noise band: `curve()` in `scripts/bench_fdtd.py` times five"
+        " runs of the plain solver and then five of the final one, with the same number of steps."
+        " Times are milliseconds per step, median with the smallest and largest. The gain is the"
+        " ratio of the two medians, t(plain) / t(final)."
+    )
+    lines.append("")
+    rows = []
+    for name, folder in folders.items():
+        runs = curve_runs(folder["throughput.csv"])
+        for (curve, case, precision), plain_runs in runs.items():
+            machine, device, variant, threads, x86_64_v3 = curve
+            final = (machine, device, "final", threads, x86_64_v3)
+            if variant != "plain" or (final, case, precision) not in runs:
+                continue
+            cells, medians = [], []
+            for solver_runs in (plain_runs, runs[final, case, precision]):
+                times = [1e3 * float(row["seconds"]) / int(row["steps"]) for row in solver_runs]
+                middle, low, high = spread(times)
+                medians.append(middle)
+                cells += [f"{middle:.4g}", f"{low:.4g} to {high:.4g}"]
+            gain = medians[0] / medians[1]
+            rows.append([name, machine, case, PRECISIONS[precision], *cells, ratio(gain)])
+    if not rows:
+        return [*lines, "No folder has curves of the final solver."]
+    header = ["Folder", "GPU", "Case", "Precision", "Plain ms", "Range", "Final ms", "Range"]
+    return lines + table([*header, "Gain"], rows)
+
+
 def speedup_part(folders):
     """GPU against the CPU of the same machine, and against the laptop if it is there."""
     lines = ["## GPU against CPU", ""]
@@ -640,6 +679,7 @@ def summary(folders, missing, figure_names):
         failures_part(folders),
         correctness_part(folders),
         speed_part(folders),
+        final_part(folders),
         speedup_part(folders),
         memory_part(folders),
         changes_part(all_gains),
