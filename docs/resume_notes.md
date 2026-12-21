@@ -99,10 +99,10 @@ which tests the equations, the grid and the extrapolation together. For a line w
 have the exact solution of the grid. It agrees with the 3D code to 3.75e-8, which tests the code but says nothing
 about the cell size. openEMS is independent code. On the same mesh, from 1 to 20 GHz, S of the via with return vias
 agrees to 3.23e-5. Without them it is 1.28e-4, on the same cells but with our lines 2 mm shorter; below 1 GHz the
-difference grows to 3.2e-4. This confirms my implementation, but
-openEMS got the mesh and the geometry from me. Finer grids test convergence. The raw 3D impedance of my microstrip has
-an error of 3.5 % from the coarse cross-section. I remove it with the 2D value, and with halved cells the corrected
-results change by at most 1.34e-4. The via has no such correction, and it fails its test. I have no measurements.
+difference grows to 3.2e-4. This confirms my implementation, but openEMS got the mesh and the geometry from me. Finer
+grids test convergence. The raw 3D impedance of my microstrip has an error of 3.5 % from the coarse cross-section. I
+remove it with the 2D value, and with halved cells the corrected results change by at most 1.34e-4. The via has no such
+correction, and it fails its test. I have no measurements.
 
 Look up: V-003, V-008, V-010, V-013, D-023, `results/phase3/validation.md` (T5, T9).
 

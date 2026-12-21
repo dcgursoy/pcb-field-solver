@@ -13,8 +13,9 @@ precision. One test fails and is documented: the via's S-parameters still change
 ![A pulse goes down a via, without and with return vias](figures/phase6_via_field.gif)
 
 A pulse goes through a via from the top trace to the bottom one. Without return vias (left) it launches a wave between
-the planes. With two return vias (right) that wave is about half as strong. The color is the vertical electric field;
-values beyond ±0.3 V/mm are clipped. The [full caption](#results-a-via-with-and-without-return-vias) has the details.
+the planes. With two return vias (right) that wave is about half as strong, more or less depending on the direction. The
+color is the vertical electric field; values beyond ±0.3 V/mm are clipped. The
+[full caption](#results-a-via-with-and-without-return-vias) has the details.
 
 ## Results at a glance
 
@@ -213,7 +214,7 @@ single cases are in [results/phase1/validation.md](results/phase1/validation.md)
 | Stripline | Z | Cohn 1954 | exact | 4 | 0.0012 % |
 | Stripline pair | Z | Cohn 1955 | exact | 6 | 0.0028 % |
 | Thick stripline | Z | Wheeler 1978 | 0.5 % | 5 | 0.5840 % |
-| Thick stripline | Z | Cohn 1955, wide strip | exact | 3 | 0.0010 % |
+| Thick stripline | Z | Cohn 1955, wide strip | exact for separate edges, see below | 3 | 0.0010 % |
 | Microstrip | Z | Hammerstad-Jensen 1980 | 0.03 % / 0.13 % | 7 | 0.0940 % |
 | Microstrip | eps | Hammerstad-Jensen 1980 | 0.2 % | 4 | 0.1773 % |
 | Thick microstrip | Z | Hammerstad-Jensen 1980 | not known | 3 | 0.4889 % |
@@ -283,7 +284,8 @@ solver in double precision. Every row is a relative difference unless a unit is 
 [results/phase3/openems.md](results/phase3/openems.md).
 
 Cases: SL, a stripline in eps_r 4.2; MS, the board's 50 ohm microstrip on L1; MD, a microstrip on
-eps_r 10.2; PR, the board's 100 ohm pair on L3. Band 1 to 20 GHz.
+eps_r 10.2; PR, the board's 100 ohm pair on L3. Band 1 to 20 GHz. The size of the box is given in h, the height of the
+dielectric under the trace. "Test" in the last column means that the case runs in the pytest suite.
 
 | Test | Case | Reference | Measure | Limit | Largest difference |
 |---|---|---|---|---|---|
@@ -532,8 +534,8 @@ and a negative half, so the rings change color. The scale is linear and the same
 Stronger fields are clipped and get the darkest color: those at the traces (about 11 V/mm under them) and, during the
 animation, the wave close to the via (up to 0.63 V/mm without and 0.56 V/mm with return vias).
 
-With return vias the wave is about half as strong. How much they help depends on the direction. The largest field 4 mm
-from the via is:
+With return vias the wave is about half as strong. How much they help depends on the direction: 4 mm from the via the
+largest field is 29 to 53 % smaller:
 
 | Direction | Without return vias | With |
 |---|---|---|
@@ -542,10 +544,10 @@ from the via is:
 | across the traces, beyond a return via | 0.27 V/mm | 0.13 V/mm |
 
 The wave does not disappear. The pulse is very short, its spectrum peaks near 12 GHz, and at such frequencies the return
-vias help less than at low ones, as the table above shows.
-`analysis/phase6_animation.py` makes the animation on cells of 80 µm and writes these values to
-[via_field_80um.csv](results/phase6/via_field_80um.csv). It is a picture; the numbers in the table above come from the
-finer runs.
+vias help less than at low ones, as the power lost between the planes shows in the first table of this section.
+`analysis/phase6_animation.py` makes the animation on cells of 80 µm and writes these field values to
+[via_field_80um.csv](results/phase6/via_field_80um.csv). S and the power lost come from the finer runs, on cells of
+20 µm.
 
 The model has no losses, and its planes are infinite. On a real board the wave between them comes back from the edges and
 from other vias, which this model leaves out. The model also treats the power plane L4 as a ground and lets the return

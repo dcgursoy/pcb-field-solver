@@ -32,7 +32,8 @@ from the different speeds of the two modes. It is far larger, and all of it is d
 Two tables stand next to the figure (design log, D-053):
 
 - crosstalk_equal_gaps.csv: both pairs at the same gaps in mm, from which one sees where the
-  stripline starts to have less NEXT;
+  stripline starts to have less NEXT (its FEXT of the stripline beyond about 0.8 mm is below the
+  limit above and means nothing);
 - crosstalk_finer_grid.csv: how much Z0, NEXT and FEXT change if every solve starts from a grid with
   cells of half the size.
 

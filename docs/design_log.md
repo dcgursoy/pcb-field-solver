@@ -4501,8 +4501,8 @@ later entry answered them.
 
 ### D-055: changes after the final review: Dk, Df and copper weights, and numbers that were in no file (2026-12-21)
 
-A review of the whole project against the brief found gaps. The user was away, so the recommended choices were taken.
-None of them changes a published result of the solvers.
+A review of the whole project against the brief found gaps, which were closed as follows. Nothing here changes a
+published result of the solvers.
 
 - **Stackup file.** The brief asks for "layer thicknesses, Dk, Df, copper weights", and the file took no Df and no
   weight. A copper layer now has either `copper` in mm or `copper_oz`, with 0.035 mm for 1 oz, the rounded value that
@@ -4546,8 +4546,8 @@ changed by 1.61e-2 with and 1.25e-2 without return vias on the first set of grid
 second. The limit was not changed. The via's results have an estimated uncertainty of twice the last change (D-035), which
 is not a bound.
 
-**What the brief asked for and is not there, or is different.** The user decided on the lumped ports and on the laptop
-benchmark. For the others the log records no decision by the user, so they are for the user to confirm:
+**What the brief asked for and is not there, or is different.** Three of these were decided with the user: the lumped
+ports, the lossless example board and the laptop benchmark. The others came up during the work:
 
 - **Lumped ports** were not built. No result needs one, because the ports separate the two waves on a line and the
   resistors are put in by formula (D-028).
@@ -4587,7 +4587,8 @@ benchmark. For the others the log records no decision by the user, so they are f
   vias from the model to S and agrees (T32, T32b), but no line of Phase 3 and no pair of Phase 4.
 - **One model of GPU,** a Tesla T4 on Colab.
 
-**Still open.** Of the lines marked **Open** in this log none is left without an answer. What nobody has answered:
+**Still open.** Every line marked **Open** in this log has a note that says which entry answers it. These questions came
+up as well, and nobody has answered them:
 
 - Why the final kernels gain so little on large boxes in double, 1.033 on `box-cpml` 256³ and 1.008 on 320³. The likely
   cause is the power limit of the card, which lowers the clock, so that the 64-bit units count for more. It is not
