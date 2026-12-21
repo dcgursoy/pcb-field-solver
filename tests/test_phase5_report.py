@@ -289,7 +289,7 @@ def test_failures_have_a_section_of_their_own(report):
         "cpu": {"state": "not started", "reason": "46 minutes after the first stage"},
         "gpu": {"state": "needs a GPU"},
     }
-    folder = {"status.json": {"stages": stages}}
+    folder = {"status.json": {"stages": stages}, "via.csv": []}
     folder["correctness.csv"] = [check("T33", "pass"), check("T33", "FAIL")]
     text = "\n".join(report.failures_part({"colab_s3": folder}))
     assert text.splitlines()[2:] == [
@@ -299,8 +299,55 @@ def test_failures_have_a_section_of_their_own(report):
         "- `colab_s3`, T33, via80, single, final: FAIL, 0.1 against the limit 0.02.",
     ]
     assert "| colab_s3 | T33 | **FAIL** | 1 |" in report.correctness_part({"colab_s3": folder})
-    folder = {"status.json": None, "correctness.csv": [check("T33", "pass")]}
+    folder = {"status.json": None, "via.csv": [], "correctness.csv": [check("T33", "pass")]}
     assert "No stage and no check failed" in report.failures_part({"laptop": folder})[2]
+
+
+def via(name, precision, change, result, steps=("32000", "32000"), quiet="True", **other):
+    row = {"via": name, "precision": precision, "materials": "4", "probe_launches_per_step": "1"}
+    row |= {"steps_l1": steps[0], "steps_l6": steps[1], "quiet": quiet, "change": change}
+    row |= {"published_steps_l1": "32000", "published_steps_l6": "32000", "at_ghz": "2.6"}
+    row |= {"entry": "S21", "limit": "1e-08", "test": "T32b", "result": result}
+    return row | {"model_to_s_seconds": "300.0"} | other
+
+
+def test_the_vias_of_session_3_with_a_failure_and_a_report(report):
+    rows = [
+        via("via20", "float64", "2e-07", "FAIL"),
+        via("via20", "float32", "0.0002", "report", ("64000", "32000"), "False", test="", limit=""),
+    ]
+    folder = {"status.json": None, "correctness.csv": [], "via.csv": rows}
+    lines = report.via_part({"colab_s3": folder, "colab_s2": {"via.csv": []}})
+    assert lines[-2:] == [
+        "| colab_s3 | via20 | double | 4 | 1 | 32000, 32000 | 32000, 32000 | yes | 2e-07"
+        " | S21 at 2.6 GHz | 1e-08 | T32b | **FAIL** | 300.0 |",
+        "| colab_s3 | via20 | single | 4 | 1 | 64000, 32000 | 32000, 32000 | no | 0.0002"
+        " | S21 at 2.6 GHz |  |  | report | 300.0 |",
+    ]
+    steps = "32000 and 32000 steps, published 32000 and 32000"
+    slow = "64000 and 32000 steps, published 32000 and 32000, stopped before the probes were quiet"
+    assert report.failures(folder) == [
+        f"T32b, via20, double: FAIL, S changed by 2e-07, limit 1e-08, {steps}",
+        f"via20, single: {slow}",  # no test, but its S is not that of a finished run
+    ]
+
+
+def test_the_vias_of_session_1_have_no_columns_for_their_kernels(report):
+    folders, _ = report.read_phase5(ROOT / "results" / "phase5")
+    lines = report.via_part(folders)
+    steps = "14000, 14000 | 14000, 14000 | yes"
+    assert lines[-2:] == [
+        f"| colab_s1 | via80 | double |  |  | {steps} | 6.845e-10 | S21 at 2.6 GHz | 1e-08 | T32"
+        " | pass | 45.6 |",
+        f"| colab_s1 | via80 | single |  |  | {steps} | 9.67e-05 | S11 at 0.25 GHz | 0.0003 | T32"
+        " | pass | 34.3 |",
+    ]
+
+
+def test_phase5_via_still_writes_the_columns_that_the_report_reads(report):
+    import phase5_via
+
+    assert set(via("via20", "float64", "", "")) <= set(phase5_via.HEADER)
 
 
 def test_missing_folders_are_named_and_the_rest_is_reported(report, tmp_path):
@@ -320,7 +367,7 @@ def test_missing_folders_are_named_and_the_rest_is_reported(report, tmp_path):
     text = (tmp_path / "summary.md").read_text()
     for name in ("laptop", "colab_s2", "colab_s3"):
         assert f"- `{name}`: not there yet" in text
-    missing = "`pairs.csv`, `profile.csv`, `correctness.csv`, `status.json`"
+    missing = "`pairs.csv`, `profile.csv`, `correctness.csv`, `via.csv`, `status.json`"
     assert f"- `colab_s1` has no {missing}." in text
     assert "- `colab_s1`, triad: 120.0 GB/s (120.0 to 120.0)." in text
     # 5 Mpt/s (range 5 to 10) at 96 B per point against 120 GB/s: a limit of 1250 Mpt/s
@@ -346,7 +393,8 @@ def test_only_files_that_a_session_was_meant_to_write_are_missing(report, tmp_pa
     assert sorted(folders["laptop"]["missing"]) == sorted([*every, "verdicts.csv"])
     assert set(folders["colab_s2"]["missing"]) > {"choice.csv", "pairs.csv"}
     assert not {"choice.csv", "pairs.csv", "verdicts.csv"} & set(folders["colab_s3"]["missing"])
-    assert set(folders["colab_s3"]["missing"]) > {"profile.csv", "status.json"}
+    assert set(folders["colab_s3"]["missing"]) > {"profile.csv", "status.json", "via.csv"}
+    assert "via.csv" not in folders["colab_s2"]["missing"]
 
 
 def test_the_report_agrees_with_v015_on_the_first_session(report):

@@ -53,16 +53,17 @@ FILES = (
     "correctness.csv",
     "verdicts.csv",
     "choice.csv",
+    "via.csv",
 )
 # The files that each session was meant to write (D-041, D-047, D-049). Only these are reported as
-# missing: session 1 had no choice to make, and session 3 compares no changes.
+# missing: session 1 had no choice to make, session 2 ran no via, and session 3 compares no changes.
 EVERYWHERE = {"throughput.csv", "memory.csv", "correctness.csv", "machine.json"}
 ON_COLAB = EVERYWHERE | {"profile.csv", "status.json"}
 WRITTEN_BY = {
     "laptop": EVERYWHERE | {"verdicts.csv"},  # the verdicts of the trial of compiler flags
-    "colab_s1": ON_COLAB | {"pairs.csv", "verdicts.csv"},
+    "colab_s1": ON_COLAB | {"pairs.csv", "verdicts.csv", "via.csv"},
     "colab_s2": ON_COLAB | {"pairs.csv", "verdicts.csv", "choice.csv"},
-    "colab_s3": ON_COLAB,
+    "colab_s3": ON_COLAB | {"via.csv"},
 }
 PRECISIONS = {"float32": "single", "float64": "double"}
 RULE_CASES = ("via80", "via20", "box-cpml-256")  # the cases of the rule of D-036
@@ -409,6 +410,13 @@ def failures(folder):
             precision = PRECISIONS.get(row["precision"], row["precision"])
             where = f"{row['test']}, {row['case']}, {precision}, {row['variant']}"
             found.append(f"{where}: FAIL, {row['value']} against the limit {row['limit']}")
+    for row in folder["via.csv"]:
+        where = f"{row['via']}, {PRECISIONS[row['precision']]}"
+        if row["result"] == "FAIL":
+            change = f"S changed by {row['change']}, limit {row['limit']}"
+            found.append(f"{row['test']}, {where}: FAIL, {change}, {steps_of(row)}")
+        elif row["quiet"] == "False":
+            found.append(f"{where}: {steps_of(row)}")
     return found
 
 
@@ -432,6 +440,53 @@ def correctness_part(folders):
             [name, test, mark(result), count] for (test, result), count in sorted(counts.items())
         ]
     return lines + table(["Folder", "Test", "Result", "Rows"], rows)
+
+
+def steps_of(row):
+    """The steps of the two runs of a row of via.csv against the published ones, for a failure."""
+    steps = f"{row['steps_l1']} and {row['steps_l6']} steps"
+    published = f"{row['published_steps_l1']} and {row['published_steps_l6']}"
+    stopped = "" if row["quiet"] == "True" else ", stopped before the probes were quiet"
+    return f"{steps}, published {published}{stopped}"
+
+
+def via_part(folders):
+    lines = ["## The via, from the model to S", ""]
+    lines.append(
+        "The via of Phase 4 on the GPU against the published S, which the C++ solver gave in double"
+        " (`analysis/phase5_via.py`). Change is the largest one of an entry of S. The steps are"
+        " those of the runs with the source on L1 and on L6; in double they have to be the"
+        " published ones. Quiet says whether the probes were quiet at the end of both. A row"
+        " without a limit is a report, not a test. The seconds are from one run each, so they are"
+        " no benchmark. Materials is the size of the material table, 0 without it, and probe"
+        " launches are per step. Session 1 did not write these two: it ran the plain kernels."
+    )
+    lines.append("")
+    rows = [
+        [
+            name,
+            row["via"],
+            PRECISIONS[row["precision"]],
+            row.get("materials", ""),
+            row.get("probe_launches_per_step", ""),
+            f"{row['steps_l1']}, {row['steps_l6']}",
+            f"{row['published_steps_l1']}, {row['published_steps_l6']}",
+            "yes" if row["quiet"] == "True" else "no",
+            row["change"],
+            f"{row['entry']} at {row['at_ghz']} GHz",
+            row["limit"],
+            row["test"],
+            mark(row["result"]),
+            row["model_to_s_seconds"],
+        ]
+        for name, folder in folders.items()
+        for row in folder["via.csv"]
+    ]
+    if not rows:
+        return [*lines, "No folder has a via.csv."]
+    header = ["Folder", "Via", "Precision", "Materials", "Probe launches", "Steps", "Published"]
+    header += ["Quiet", "Change", "At", "Limit", "Test", "Result", "Model to S, s"]
+    return lines + table(header, rows)
 
 
 def speed_part(folders):
@@ -678,6 +733,7 @@ def summary(folders, missing, figure_names):
         sessions_part(folders, missing),
         failures_part(folders),
         correctness_part(folders),
+        via_part(folders),
         speed_part(folders),
         final_part(folders),
         speedup_part(folders),
