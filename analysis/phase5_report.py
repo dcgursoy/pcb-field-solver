@@ -43,7 +43,7 @@ from pathlib import Path
 from statistics import median
 
 from output import AQUA, BLUE, FIGURES, GRAY, ORANGE, RESULTS, plt
-from phase5_session1 import DOUBLE_UNITS, TRIAD_BYTES, read_rows, speed
+from phase5_session1 import TRIAD_BYTES, read_rows, speed
 
 PHASE5 = RESULTS / "phase5"
 FOLDERS = ("laptop", "colab_s1", "colab_s2", "colab_s3")
@@ -71,8 +71,9 @@ WRITTEN_BY = {
 }
 # The metrics of profile.csv for the bytes from and to the GPU's memory, as in profile_fdtd.py.
 READ, WRITTEN = "dram__bytes_read.sum", "dram__bytes_write.sum"
-# How busy the GPU's memory is. DOUBLE_UNITS is the same for the 64-bit units.
+# How busy the GPU's memory and its 64-bit units are, both as a share of all cycles (V-017).
 MEMORY_BUSY = "gpu__dram_throughput.avg.pct_of_peak_sustained_elapsed"
+DOUBLE_UNITS = "sm__pipe_fp64_cycles_active.avg.pct_of_peak_sustained_elapsed"
 PRECISIONS = {"float32": "single", "float64": "double"}
 RULE_CASES = ("via80", "via20", "box-cpml-256")  # the cases of the rule of D-036
 # The changes that session 2 chose from (D-047), in the order of the figure.
@@ -761,8 +762,10 @@ def busy_part(folders):
     lines = ["## What the kernels are busy with", ""]
     lines.append(
         "Percent of the time that the GPU's memory and its 64-bit units were busy in the kernels"
-        " for h and E, the two measures of D-036 for what limits them (stage limits of"
-        " profile.csv)."
+        " for h and E, which shows what limits them (stage limits of profile.csv). Both are shares"
+        " of all cycles. V-015 and findings.txt of session 1 give the 64-bit units as a share of"
+        " the cycles in which a multiprocessor was active. That share can be higher and is not"
+        " steady (V-017)."
     )
     lines.append("")
     rows = []

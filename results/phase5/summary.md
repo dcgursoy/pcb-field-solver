@@ -461,22 +461,22 @@ Bytes per point of one step that the kernels for h and E read from the GPU's mem
 
 ## What the kernels are busy with
 
-Percent of the time that the GPU's memory and its 64-bit units were busy in the kernels for h and E, the two measures of D-036 for what limits them (stage limits of profile.csv).
+Percent of the time that the GPU's memory and its 64-bit units were busy in the kernels for h and E, which shows what limits them (stage limits of profile.csv). Both are shares of all cycles. V-015 and findings.txt of session 1 give the 64-bit units as a share of the cycles in which a multiprocessor was active. That share can be higher and is not steady (V-017).
 
 | Folder | Case | Precision | Solver | Memory, h | Memory, E | 64-bit units, h | 64-bit units, E |
 |---|---|---|---|---|---|---|---|
 | colab_s1 | box-cpml-256 | single | plain | 86 % | 90 % | 0 % | 0 % |
-| colab_s1 | box-cpml-256 | double | plain | 89 % | 90 % | 62 % | 42 % |
+| colab_s1 | box-cpml-256 | double | plain | 89 % | 90 % | 46 % | 42 % |
 | colab_s1 | via20 | single | plain | 76 % | 88 % | 0 % | 0 % |
-| colab_s1 | via20 | double | plain | 88 % | 90 % | 60 % | 43 % |
+| colab_s1 | via20 | double | plain | 88 % | 90 % | 47 % | 43 % |
 | colab_s3 | box-cpml-256 | single | plain | 84 % | 90 % | 0 % | 0 % |
 | colab_s3 | box-cpml-256 | single | final | 84 % | 87 % | 0 % | 0 % |
 | colab_s3 | box-cpml-256 | double | plain | 88 % | 90 % | 46 % | 43 % |
 | colab_s3 | box-cpml-256 | double | final | 88 % | 89 % | 46 % | 66 % |
 | colab_s3 | via20 | single | plain | 76 % | 88 % | 0 % | 0 % |
 | colab_s3 | via20 | single | final | 64 % | 81 % | 0 % | 0 % |
-| colab_s3 | via20 | double | plain | 87 % | 89 % | 54 % | 43 % |
-| colab_s3 | via20 | double | final | 84 % | 86 % | 73 % | 72 % |
+| colab_s3 | via20 | double | plain | 87 % | 89 % | 47 % | 43 % |
+| colab_s3 | via20 | double | final | 84 % | 86 % | 47 % | 71 % |
 
 ## Changes
 

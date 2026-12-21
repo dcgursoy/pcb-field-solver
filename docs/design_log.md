@@ -3935,7 +3935,8 @@ committed before the results of session 3 (they were on 2026-12-21, with those r
   ones, change of S, limit, result, and seconds from the model to S. The file of session 1 has no columns for the
   kernels that ran; these cells stay empty.
 - **From the profiles** the summary takes, for the plain and the final solver, the bytes that the kernels for h and E
-  read and wrote per point, next to the counted ones, and how busy the memory and the 64-bit units were. The bytes of the
+  read and wrote per point, next to the counted ones, and how busy the memory and the 64-bit units were, both as a
+  share of all cycles (since 2026-12-21; before, the 64-bit units were given as in V-015, see V-017). The bytes of the
   changes are in V-015 and V-016. The hit rates of the caches and the other counters stay in `profile.csv`.
 - **The figures go to `figures/`** like those of the other phases: `phase5_speed.png` and `phase5_changes.png`.
 
@@ -3975,13 +3976,13 @@ What follows from it:
 
 ### V-017: the third session on Colab (2026-12-21)
 
-Session 3 of D-049 ran on a Tesla T4 (compute capability 7.5, driver 580.82.07, CUDA 13.0, ECC on) at commit
-d118d57, from 16:12 UTC for 36.7 minutes. All 22 stages passed; none reached its time limit. The files are in
-`results/phase5/colab_s3/`: the tables of Nsight Compute are in `ncu/*.txt` and `ncu/*.json`, the times of the stages
-in `status.json`, the counts of tests in `logs/`. The numbers below are those of `analysis/phase5_report.py`, which
-reads these files and runs nothing, or are read from a row. `tests/test_phase5_session3.py` computes the tables and
-the other main numbers of this entry again from the files. *Plain* is the solver with `PLAIN`, *final* the one with its
-defaults, joined probes and the material table (D-048).
+Session 3 of D-049 ran on a Tesla T4 (compute capability 7.5, driver 580.82.07, CUDA 13.0, ECC on) at commit d118d57,
+from 16:12 UTC for 36.7 minutes. All 22 stages passed; none reached its time limit. The files are in
+`results/phase5/colab_s3/`: the tables of Nsight Compute are in `ncu/*.txt` and `ncu/*.json`, the times of the stages in
+`status.json`, the counts of tests in `logs/`. The numbers below are those of `analysis/phase5_report.py`, which reads
+these files, runs nothing and writes `results/phase5/summary.md`, or are read from a row.
+`tests/test_phase5_session3.py` computes the tables and the other main numbers of this entry again from the files.
+*Plain* is the solver with `PLAIN`, *final* the one with its defaults, joined probes and the material table (D-048).
 
 **Time.** The plan of D-049 was 42.0 minutes. Three long stages took longer than planned: `curves` 569.7 s (planned
 556), `ncu-limits` 157.3 s (140) and `ncu-bytes` 325.8 s (273). Three took much less: the sanitizer 29.6 s (111), T32b
@@ -4114,10 +4115,10 @@ How much of the time the memory and the 64-bit units were busy (`ncu`, stage `li
   above that of the bytes as the sign that the 64-bit units limit double. This points to them as a part of the limit,
   and as a reason for the small gain. It is not proved: `ncu` measured 19 to 22 % fewer bytes on `box-cpml` 192³ to
   320³ in double, and nothing here shows directly why the time did not follow.
-- **The share of the 64-bit units is of all cycles here.** V-015 and the report give it of the cycles in which a
-  multiprocessor was active. That number is not steady: for the kernel for h, which is the same in plain and final,
-  it was 46, 46, 54 and 73 % in the four profiles in double of this session. Of all cycles it was 46 to 47 % in all of
-  them, and in the two of session 1. The conclusion of V-015 for the plain kernels stays: less than the memory.
+- **The share of the 64-bit units is of all cycles here,** in the report and in the README. V-015 gives it of the cycles
+  in which a multiprocessor was active. That number is not steady: for the kernel for h, which is the same in plain and
+  final, it was 46, 46, 54 and 73 % in the four profiles in double of this session. Of all cycles it was 46 to 47 % in
+  all of them, and in the two of session 1. The conclusion of V-015 for the plain kernels stays: less than the memory.
 
 **The CPU of the same Colab machine** (D-051): an Intel Xeon at 2.00 GHz with 2 vCPUs. The final solver on the T4 ran
 `via80` at 1716 Mpt/s in single and 991 in double. Against this CPU, at equal precision and grid:
@@ -4138,8 +4139,8 @@ How much of the time the memory and the 64-bit units were busy (`ncu`, stage `li
   solver gives 62 to 139, the fastest over the slowest 98 to 281.
 - **The number of threads is the one that was fastest** (D-036). Two threads were 0.84 to 1.04 times as fast as one, so
   the second vCPU hardly helps.
-- **In single NumPy is as fast as the C++ solver on this CPU,** or a little faster. In double the C++ solver is about
-  1.5 and 2 times as fast as NumPy.
+- **In single NumPy is at least as fast as the C++ solver on this CPU:** 1.24 times on 64³ and 1.01 on 128³. In double
+  the C++ solver is about 1.5 and 2 times as fast as NumPy.
 - **There is no speedup for `box-cpml` 192³, 256³ and 320³ and for `via20`,** because no CPU was timed there (D-051).
 
 **The predictions** that this session can check:
@@ -4189,7 +4190,7 @@ Its arrays take 40.6 % less memory on `box-cpml` 256³ in single and 43.5 % less
 | mixed precision | 1.053 on `via80`, else no measurable effect | no | it excludes the table, which gained more |
 | shared memory for h | no measurable effect | no | the bytes from memory stay the same |
 | one kernel for h and E | 0.630 to 0.912 | no | it read more bytes than plain, not fewer; the rest of the loss is not explained |
-| slabs | slower in 18 of 24 cases | no | they save up to 25 % of the bytes, but need many small launches |
+| slabs | measurably slower in 18 of 24 cases | no | they save up to 25 % of the bytes, but need many small launches |
 | blocks of 64 x 4 and 128 x 1 | within 3.2 % of 32 x 4 | no | a block of 1 x 128, wrong on purpose, takes 3.73 to 4.64 times as long |
 | no fused multiply-adds | 0.966 in one case of four | for T31 only | |
 

@@ -18,8 +18,8 @@ SESSION = ROOT / "results" / "phase5" / "colab_s3"
 LOG = (ROOT / "docs" / "design_log.md").read_text(encoding="utf-8")
 SINGLE, DOUBLE = "float32", "float64"
 NAMES = {SINGLE: "single", DOUBLE: "double"}
-# Busy 64-bit units as a share of all cycles, not of those in which a multiprocessor was active.
-UNITS_BUSY = "sm__pipe_fp64_cycles_active.avg.pct_of_peak_sustained_elapsed"
+# Busy 64-bit units as a share of the cycles in which a multiprocessor was active, as in V-015.
+OF_ACTIVE = "sm__pipe_fp64_cycles_active.avg.pct_of_peak_sustained_active"
 
 
 @pytest.fixture(scope="module")
@@ -262,7 +262,7 @@ def test_the_table_of_what_the_kernels_are_busy_with(report, session):
     found = {}
     for (stage, case, p, variant, _, _), metrics in report.profiles(session).items():
         if stage == "limits":
-            values = report.values_of(metrics, report.MEMORY_BUSY, UNITS_BUSY)
+            values = report.values_of(metrics, report.MEMORY_BUSY, report.DOUBLE_UNITS)
             found[case, p, variant] = [f"{value:.0f} %" for value in values]
     for case in ("box-cpml-256", "via20"):
         for precision, word in NAMES.items():
@@ -276,8 +276,8 @@ def test_the_share_of_the_cycles_is_steady_and_that_of_the_active_ones_is_not(re
     for folder in ("colab_s1", "colab_s3"):
         for key, metrics in report.profiles(report.read_folder(SESSION.parent / folder)).items():
             if key[0] == "limits" and key[2] == DOUBLE:
-                of_all.append(f"{metrics['h', UNITS_BUSY]:.0f}")
-                of_active.append(f"{metrics['h', report.DOUBLE_UNITS]:.0f}")
+                of_all.append(f"{metrics['h', report.DOUBLE_UNITS]:.0f}")
+                of_active.append(f"{metrics['h', OF_ACTIVE]:.0f}")
     assert set(of_all) == {"46", "47"}
     assert (of_active[:2], sorted(of_active[2:])) == (["62", "60"], ["46", "46", "54", "73"])
 
@@ -305,3 +305,9 @@ def test_the_table_of_the_cpu(session, speeds):
     assert [f"{slowest[i]:.2f}" for i in (0, 10, 11)] == ["0.51", "0.68", "0.85"]
     threads = [value[0] / cpp["1", *key[1:]][0] for key, value in cpp.items() if key[0] == "2"]
     assert (f"{min(threads):.2f}", f"{max(threads):.2f}") == ("0.84", "1.04")
+    numpy_over_cpp = [
+        speeds["numpy", "plain", "1", case, SINGLE][0]
+        / speeds["cpu", "plain", "2", case, SINGLE][0]
+        for case in ("box-cpml-64", "box-cpml-128")
+    ]
+    assert [f"{value:.2f}" for value in numpy_over_cpp] == ["1.24", "1.01"]

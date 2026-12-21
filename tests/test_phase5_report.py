@@ -465,9 +465,10 @@ def test_the_bytes_of_the_first_session_are_those_of_v015(report):
 def test_how_busy_the_kernels_of_the_first_session_were(report):
     folders, _ = report.read_phase5(ROOT / "results" / "phase5")
     rows = [line for line in report.busy_part(folders) if line.startswith("| colab_s1")]
-    # As in findings.txt of session 1
+    # The memory as in findings.txt of session 1. The 64-bit units are a share of all cycles here:
+    # 47.07 and 42.65 % in profile.csv, where findings.txt has 60 % of the active cycles for h.
     assert len(rows) == 4
-    assert "| colab_s1 | via20 | double | plain | 88 % | 90 % | 60 % | 43 % |" in rows
+    assert "| colab_s1 | via20 | double | plain | 88 % | 90 % | 47 % | 43 % |" in rows
 
 
 def test_profile_fdtd_still_names_the_metrics_and_kernels_as_the_report(report, monkeypatch):
@@ -477,7 +478,7 @@ def test_profile_fdtd_still_names_the_metrics_and_kernels_as_the_report(report, 
     assert (report.READ, report.WRITTEN) == (profile_fdtd.READ, profile_fdtd.WRITTEN)
     assert (report.MEMORY_BUSY, report.DOUBLE_UNITS) == (
         profile_fdtd.SECTIONS["SpeedOfLight"],
-        profile_fdtd.DOUBLE_UNITS,
+        profile_fdtd.DOUBLE_UNITS.replace("sustained_active", "sustained_elapsed"),
     )
     assert profile_fdtd.KERNELS == "h|e|e_table"
 
