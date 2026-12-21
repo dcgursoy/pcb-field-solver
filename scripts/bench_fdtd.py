@@ -492,8 +492,10 @@ class Bench:
             counted = solver.device_bytes()
             del counted["records"]  # they depend on the length of the run
             counted["counted"] = sum(counted.values())
-            on_the_gpu = self.device == "cuda" and variant in ("plain", "final")
-            if where["case"] == "box-cpml-256" and on_the_gpu:
+            # Only plain is held to T35, as in sessions 1 and 2. The final solver has no arrays ca
+            # and cb, so the rounding of the driver is a larger part of its count (D-049). Its row
+            # in memory.csv still has both numbers.
+            if where["case"] == "box-cpml-256" and self.device == "cuda" and variant == "plain":
                 difference = measured - counted["counted"]
                 passed = abs(difference) <= T35_LIMIT * counted["counted"]
                 relative = difference / counted["counted"]

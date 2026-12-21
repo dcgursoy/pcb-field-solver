@@ -78,6 +78,7 @@ class StandIn:
         self.solvers = []
         self.run_seconds = lambda solver, steps: 1e-3 * steps
         self.extra_bytes = 0  # what the GPU takes beyond the counted bytes
+        self.extra_final = 0  # what the final solver takes beyond that
         self.wrong = {}  # label of a variant: the field or probe in which it is wrong
         self.error = 0  # by how much, 0 for the next number
 
@@ -103,6 +104,8 @@ class StandIn:
                     setattr(cuda_options, name, value)
                 self.launched = stand_in.module.make_launch(model.shape, cuda_options)
                 stand_in.free -= 1000 + stand_in.extra_bytes
+                if options == {"join_probes": True, "material_table": True}:
+                    stand_in.free -= stand_in.extra_final
                 stand_in.solvers.append(self)
                 stand_in.events.append(("make", self))
 
@@ -387,11 +390,8 @@ def test_all_curves_of_the_gpu(bench_fdtd, stand_in, tmp_path, capsys):
     t35 = [
         (r["case"], r["precision"], r["variant"], r["result"]) for r in tests if r["test"] == "T35"
     ]
-    assert t35 == [
-        ("box-cpml-256", precision, variant, "pass")
-        for precision in ("float32", "float64")
-        for variant in ("plain", "final")
-    ]
+    # The final solver has its row in memory.csv, but only plain is held to T35 (D-049).
+    assert t35 == [("box-cpml-256", p, "plain", "pass") for p in ("float32", "float64")]
     t33 = [
         (r["case"], r["precision"], r["variant"], r["result"]) for r in tests if r["test"] == "T33"
     ]
@@ -426,7 +426,50 @@ def test_t35(bench_fdtd, stand_in, tmp_path, extra, status):
     assert bench_fdtd.main(command) == status
     rows = [row for row in read(tmp_path / "correctness.csv") if row["test"] == "T35"]
     assert {row["value"] for row in rows} == {str(extra / 1000)}
-    assert [row["variant"] for row in rows] == ["plain", "final"] * 2
+    assert [row["variant"] for row in rows] == ["plain"] * 2
+
+
+def test_final_solver_is_not_held_to_t35(bench_fdtd, stand_in, tmp_path):
+    """Only its counted and measured bytes are written (D-049)."""
+    stand_in.extra_final = 30  # 3 %, more than the limit of T35
+    command = ["curves", "--device", "cuda", "--cases", "box-cpml-256", "--output", str(tmp_path)]
+    assert bench_fdtd.main(command) == 0
+    memory = [(r["variant"], r["counted"], r["measured"]) for r in read(tmp_path / "memory.csv")]
+    assert memory == [("plain", "1000", "1000"), ("final", "1000", "1030")] * 2
+    tests = read(tmp_path / "correctness.csv")
+    assert [row["variant"] for row in tests if row["test"] == "T35"] == ["plain"] * 2
+
+
+def test_session_2_measured_the_final_solver_above_t35(bench_fdtd):
+    """Why only plain is held to T35 in session 3: the numbers of D-049.
+
+    On box-cpml-256 the T4 took 12 to 14 MiB more than counted, whichever the solver. The final one
+    has no arrays ca and cb, so in single this is more than 2 % of its count. Padded rows change
+    nothing on these aligned rows, so the rows with them count as the final solver too.
+    """
+    path = ROOT / "results" / "phase5" / "colab_s2" / "memory.csv"
+    final = {"join_probes=True material_table=True"}
+    final.add("join_probes=True material_table=True pad_rows=True")
+    above = {}  # (variant, precision): measured over counted, in percent
+    mebibytes = set()  # measured less counted, in single
+    for row in read(path):
+        if row["case"] != "box-cpml-256" or row["variant"] not in final | {"plain"}:
+            continue
+        variant = "plain" if row["variant"] == "plain" else "final"
+        excess = int(row["measured"]) - int(row["counted"])
+        percent = round(100 * excess / int(row["counted"]), 2)
+        above.setdefault((variant, row["precision"]), set()).add(percent)
+        if row["precision"] == "float32":
+            mebibytes.add((variant, round(excess / 2**20)))
+    assert mebibytes == {(variant, n) for variant in ("plain", "final") for n in (12, 14)}
+    assert above == {
+        ("plain", "float32"): {1.45, 1.69},
+        ("plain", "float64"): {0.0, 0.12},
+        ("final", "float32"): {2.44, 2.84},
+        ("final", "float64"): {0.0, 0.21},
+    }
+    limit = 100 * bench_fdtd.T35_LIMIT
+    assert max(above["plain", "float32"]) < limit < min(above["final", "float32"])
 
 
 def test_fmad_stage_runs_its_two_cases(bench_fdtd, stand_in, tmp_path, cuda_module, monkeypatch):

@@ -3769,8 +3769,19 @@ at 7844b40 and c9840e4. These choices were made before session 3.
   defaults, which `bench_fdtd.py` calls `final`. Both are made from the same problem and start from the same noise.
   After 200 steps the final one is compared with plain (T33), with the limit of another kernel, since it has the
   kernel of the table. If it fails, it is not timed. Then plain is timed, which also chooses the number of steps,
-  and the final one with the same number. On `box-cpml-256` both are held to T35. The CPU curves stay plain: the
-  C++ solver is the baseline on the CPU (D-048), and the run on the idle laptop measures it the same way.
+  and the final one with the same number. The CPU curves stay plain: the C++ solver is the baseline on the CPU
+  (D-048), and the run on the idle laptop measures it the same way.
+- **Only plain is held to T35,** on `box-cpml-256` as in sessions 1 and 2. The final solver gets its row in
+  `memory.csv`, with its counted and measured bytes, and no limit. Session 2 already measured it there
+  (`colab_s2/memory.csv`, the variants with joined probes and the table): in single the T4 took 2.44 % and 2.84 %
+  more than counted, against 1.45 % and 1.69 % for plain; in double 0.00 % and 0.21 %, plain 0.00 % and 0.12 %.
+  `test_session_2_measured_the_final_solver_above_t35` computes these. In single the excess is 12 or 14 MiB
+  whichever the solver, as the test also shows. It fits the assumption of D-036 that the driver hands out memory
+  in pieces of 2 MiB, so that each of the twelve psi arrays of 5 MiB in single takes 6 MiB. The final solver has
+  no arrays ca and cb, so the same excess is a larger part of its count. Holding it to T35 would only repeat this
+  known failure, while T35 on plain still checks that `device_bytes()` counts the fields, coefficients and psi.
+  The limit of 2 % is not widened. The user confirmed this choice on 2026-12-21: in session 3 T35 holds only the
+  plain solver, and the measured and counted memory of the final solver are reported without a limit.
 - **No copy of all fields on the host.** Both solvers stay on the GPU until both are timed, and T33 reads one field
   of each at a time. Otherwise `box-cpml-320` in double would need about 1.6 GB more on the host than the 220 B per
   point that `bench_fdtd.py` checks before a case (32.8 million points, six fields of 8 B, counted). Model, noise
