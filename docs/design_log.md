@@ -4129,10 +4129,10 @@ How much of the time the memory and the 64-bit units were busy (`ncu`, stage `li
   final, it was 46, 46, 54 and 73 % in the four profiles in double of this session. Of all cycles it was 46 to 47 % in
   all of them, and in the two of session 1. The conclusion of V-015 for the plain kernels stays: less than the memory.
 
-*Why the final solver gains less than its bytes.* In the profile it does not. These are milliseconds per step, in the
-profile the kernels for h and E of one step. They explain the timed runs and are not speeds: `ncu` empties the caches
-and runs single launches. The profile of `via20` stands next to the timed runs without probes, since the kernels that
-record probes are not in it.
+*Why the final solver gains less than its bytes.* In the profile it gains more than in the timed runs, on `box-cpml`
+256³ nearly as much as its bytes. These are milliseconds per step, in the profile the kernels for h and E of one step.
+They explain the timed runs and are not speeds: `ncu` empties the caches and runs single launches. The profile of
+`via20` stands next to the timed runs without probes, since the kernels that record probes are not in it.
 
 | Case | Precision | Profile, plain | Final | Plain over final | Timed, plain | Final | Plain over final |
 |---|---|---|---|---|---|---|---|
@@ -4142,8 +4142,9 @@ record probes are not in it.
 | `via20-no-probes` | double | 2.97 | 2.33 | 1.275 | 3.07 | 2.85 | 1.074 |
 
 - **What the table shows.** The timed runs of plain take 1 to 3 % longer than its profile, those of final 9 and 12 %
-  longer in single and 21 and 23 % in double. In the profile of `box-cpml` 256³ in double the time falls by nearly the
-  same factor as the bytes, 1.242 and 1.255.
+  longer in single and 21 and 23 % in double. In the profile of `box-cpml` 256³ the time falls by nearly the same
+  factor as the measured bytes: 1.283 and 1.308 in single, 1.242 and 1.255 in double. On `via20` it is 1.275 in double,
+  where the counted bytes give 1.272, but only 1.175 in single, where they give 1.249.
 - **The likely cause is the power cap.** The profiled kernels for E ran at 1491 to 1590 MHz. Next to the timed runs of
   `box-cpml` 256³ in double the clock read 870 to 1185 MHz, with up to 67.6 W drawn. A kernel that waits for the
   memory loses little at a lower clock: the kernel for h took 5.84 and 5.85 ms in the two profiles of that case, at

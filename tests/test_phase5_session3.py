@@ -305,7 +305,7 @@ def profiled(session, case, precision, variant):
     return found
 
 
-def test_the_profile_against_the_timed_runs(report, session):
+def test_the_profile_against_the_timed_runs(report, session, counted):
     """Why the final solver gains less than its bytes, in V-017."""
     runs = {}
     for (curve, case, p), rows in report.curve_runs(session["throughput.csv"]).items():
@@ -344,8 +344,11 @@ def test_the_profile_against_the_timed_runs(report, session):
     assert (round(min(clocks)), round(max(clocks))) == (1491, 1590)
     assert h_kernels == [("5.84", 1313), ("5.85", 929)]
     measured = measured_bytes(report, session)
-    both = [measured["box-cpml-256", DOUBLE, v] for v in ("plain", "final")]
-    assert f"{both[0] / both[1]:.3f}" == "1.255"
+    for precision, box, via in ((SINGLE, "1.308", "1.249"), (DOUBLE, "1.255", "1.272")):
+        both = [measured["box-cpml-256", precision, v] for v in ("plain", "final")]
+        assert f"{both[0] / both[1]:.3f}" == box
+        both = [counted("via20", precision, v) for v in ("plain", "final")]
+        assert f"{both[0] / both[1]:.3f}" == via
 
     rows = [row for v in ("plain", "final") for row in runs["box-cpml-256", DOUBLE, v]]
     read = [int(row[f"sm_mhz_{when}"]) for row in rows for when in ("before", "after")]
