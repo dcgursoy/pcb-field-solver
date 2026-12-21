@@ -406,23 +406,20 @@ def sessions_part(folders, missing):
     for name, folder in folders.items():
         machine, status = folder["machine.json"] or {}, folder["status.json"]
         gpu = (machine.get("gpu") or {}).get("name", "no GPU")
-        cpu = f"{machine.get('cpu', '?')}, {machine.get('processors', '?')} processors"
         commit = (status or machine).get("commit", "?")[:7]
         if status:
             states = [stage["state"] for stage in status["stages"].values()]
             stages = f"{states.count('passed')} of {len(states)} passed"
         else:
             stages = "no status.json"
-        rows.append([name, commit, gpu, cpu, stages])
+        rows.append([name, commit, gpu, cpu_name(machine), stages])
     lines += table(["Folder", "Commit", "GPU", "CPU", "Stages"], rows)
-    lines.append("")
-    for name in missing:
-        lines.append(f"- `{name}`: not there yet, left out of every table and figure.")
+    notes = [f"- `{name}`: not there yet, left out of every table and figure." for name in missing]
     for name, folder in folders.items():
         if folder["missing"]:
             files = ", ".join(f"`{file}`" for file in folder["missing"])
-            lines.append(f"- `{name}` has no {files}.")
-    return lines
+            notes.append(f"- `{name}` has no {files}.")
+    return lines + ["", *notes] if notes else lines
 
 
 def failures(folder):
@@ -598,9 +595,10 @@ def via_part(folders):
 def speed_part(folders):
     lines = ["## Speed", ""]
     lines.append(
-        "Million grid points per second, median of five runs with the smallest and largest."
-        " The limit is the triad's bandwidth of the same session over the bytes of one step"
-        " per point, counted from memory.csv."
+        "Million grid points per second, median of five runs. The range goes from the slowest to"
+        " the fastest of the five; it is not an error of the median. The limit is the triad's"
+        " bandwidth of the same session over the bytes of one step per point of that solver,"
+        " counted from memory.csv."
     )
     lines.append("")
     rows, without = [], []
@@ -617,6 +615,18 @@ def speed_part(folders):
             lines.append(
                 f"- `{name}`, triad: {bandwidth[0] / 1e9:.1f} GB/s ({low:.1f} to {high:.1f})."
             )
+        for kind, on_gpu in (("GPU", True), ("CPU", False)):
+            slowest = [
+                (middle / low, f"{solver_name(curve)}, {case}, {PRECISIONS[precision]}")
+                for (curve, case, precision), (middle, low, _) in speeds.items()
+                if (curve[1] == "cuda") == on_gpu
+            ]
+            if slowest:
+                times, where = max(slowest)
+                lines.append(
+                    f"- `{name}`, {kind}: the slowest of five runs took up to {ratio(times)} times"
+                    f" as long as their median ({where})."
+                )
         for (curve, case, precision), (middle, low, high) in speeds.items():
             limit = share = ""
             per_point = step_bytes(folder["memory.csv"], case, precision, curve[2], timed)
@@ -648,30 +658,42 @@ def final_part(folders):
     lines.append(
         "Same session, not paired, no noise band: `curve()` in `scripts/bench_fdtd.py` times five"
         " runs of the plain solver and then five of the final one, with the same number of steps."
+        " The final solver has one launch for all probes and the table of materials (D-048)."
         " Times are milliseconds per step, median with the smallest and largest. The gain is the"
         " ratio of the two medians, t(plain) / t(final)."
     )
     lines.append("")
-    rows = []
+    rows, notes = [], []
     for name, folder in folders.items():
         runs = curve_runs(folder["throughput.csv"])
+        found, overlaps = [], []
         for (curve, case, precision), plain_runs in runs.items():
             machine, device, variant, threads, x86_64_v3 = curve
             final = (machine, device, "final", threads, x86_64_v3)
             if variant != "plain" or (final, case, precision) not in runs:
                 continue
-            cells, medians = [], []
+            cells, spreads = [], []
             for solver_runs in (plain_runs, runs[final, case, precision]):
                 times = [1e3 * float(row["seconds"]) / int(row["steps"]) for row in solver_runs]
                 middle, low, high = spread(times)
-                medians.append(middle)
+                spreads.append((middle, low, high))
                 cells += [f"{middle:.4g}", f"{low:.4g} to {high:.4g}"]
-            gain = medians[0] / medians[1]
+            (plain, plain_low, _), (own, _, own_high) = spreads
+            gain, where = plain / own, f"{case} in {PRECISIONS[precision]}"
             rows.append([name, machine, case, PRECISIONS[precision], *cells, ratio(gain)])
+            found.append((gain, where))
+            if own_high >= plain_low:
+                overlaps.append(where)
+        if found:
+            (least, at_least), (most, at_most) = min(found), max(found)
+            notes.append(
+                f"- `{name}`: from {ratio(least)} ({at_least}) to {ratio(most)} ({at_most})."
+                f" The ranges of plain and final overlap on {', '.join(overlaps) or 'no case'}."
+            )
     if not rows:
         return [*lines, "No folder has curves of the final solver."]
     header = ["Folder", "GPU", "Case", "Precision", "Plain ms", "Range", "Final ms", "Range"]
-    return lines + table([*header, "Gain"], rows)
+    return [*lines, *notes, "", *table([*header, "Gain"], rows)]
 
 
 def profiles(folder):
@@ -759,17 +781,26 @@ def speedup_part(folders):
     lines = ["## GPU against CPU", ""]
     lines.append(
         "Equal precision, case and starting fields. The C++ solver is plain multithreaded C++,"
-        " one point at a time, not hand-vectorized. Of the numbers of threads measured on a CPU,"
-        " the one at which it was fastest is taken, not all threads (D-036, D-050). NumPy is a"
-        " row of its own."
+        " one point at a time, not hand-vectorized. A vectorized code or a larger CPU would narrow"
+        " the gap. Of the numbers of threads measured on a CPU, the one at which it was fastest is"
+        " taken, not all threads (D-036, D-050). NumPy is a row of its own. The last column is the"
+        " ratio of the two medians. The CPU's range, from the slowest to the fastest of five runs,"
+        " is wide."
     )
     lines.append("")
     for name, folder in folders.items():
         machine = folder.get("machine.json")
-        timed = {curve[1] for curve, _, _ in curve_speeds(folder["throughput.csv"])}
-        if machine and timed >= {"cuda", "cpu"}:
-            lines.append(f"- The CPU of `{name}`: {cpu_name(machine)}.")
-    lines.append("")
+        cases = {True: {}, False: {}}  # the cases of the GPU and of the CPU, in their order
+        for curve, case, _ in curve_speeds(folder["throughput.csv"]):
+            cases[curve[1] == "cuda"][case] = None
+        if machine and cases[True] and cases[False]:
+            line = f"- The CPU of `{name}`: {cpu_name(machine)}."
+            only_gpu = [case for case in cases[True] if case not in cases[False]]
+            if only_gpu:
+                line += f" Not timed on it, so without a ratio: {', '.join(only_gpu)}."
+            lines.append(line)
+    if lines[-1]:
+        lines.append("")
     laptop = curve_speeds(folders["laptop"]["throughput.csv"]) if "laptop" in folders else {}
     rows = []
     for name, folder in folders.items():
@@ -782,14 +813,14 @@ def speedup_part(folders):
                     continue
                 for device in ("cpu", "numpy"):
                     found = [
-                        (value[0], other_curve)
+                        (value, other_curve)
                         for (other_curve, other_case, other_precision), value in other.items()
                         if (other_curve[1], other_case, other_precision)
                         == (device, case, precision)
                     ]
                     if not found:
                         continue
-                    cpu, cpu_curve = max(found)
+                    (cpu, low, high), cpu_curve = max(found)
                     rows.append(
                         [
                             name,
@@ -800,11 +831,12 @@ def speedup_part(folders):
                             PRECISIONS[precision],
                             mpts(gpu),
                             mpts(cpu),
+                            f"{mpts(low)} to {mpts(high)}",
                             f"{gpu / cpu:.0f}",
                         ]
                     )
     header = ["Folder", "GPU", "CPU from", "CPU", "Case", "Precision", "GPU Mpt/s", "CPU Mpt/s"]
-    return lines + table([*header, "GPU over CPU"], rows)
+    return lines + table([*header, "CPU range", "GPU over CPU"], rows)
 
 
 def memory_part(folders):
@@ -812,7 +844,9 @@ def memory_part(folders):
     lines.append(
         "Bytes per point of the solvers of the curves: counted from the arrays of the solver, and"
         " measured as the last column says: on the GPU with cudaMemGetInfo, on a CPU as the peak"
-        " resident memory of the process (D-036). NumPy's arrays are not counted."
+        " resident memory of the process (D-036). NumPy's arrays are not counted. On the GPU every"
+        " measured value is a whole number of 2 MiB, so for a small grid it can be far from the"
+        " counted one, also below it."
     )
     lines.append("")
     rows, largest = [], {}

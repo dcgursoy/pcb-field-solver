@@ -107,10 +107,17 @@ def test_final_over_plain_is_the_ratio_of_the_median_times(report):
     rows += [run(1, device="cpu"), run(1, case="via80")]  # nothing to compare them with
     lines = report.final_part({"colab_s3": {"throughput.csv": rows}})
     assert "Same session, not paired, no noise band" in lines[2]
+    where = "box-cpml-64 in single"
+    assert f"- `colab_s3`: from 1.500 ({where}) to 1.500 ({where})." in lines[4]
+    assert lines[4].endswith("The ranges of plain and final overlap on no case.")
     cells = "300 | 290 to 330 | 200 | 190 to 240 | 1.500 |"
     assert [line for line in lines if line.startswith("| colab_s3")] == [
         f"| colab_s3 | GPU | box-cpml-64 | single | {cells}"
     ]
+    # One slow run of the final solver, slower than the fastest of plain: the ranges overlap.
+    rows[9]["seconds"] = "3.0"
+    lines = report.final_part({"colab_s3": {"throughput.csv": rows}})
+    assert lines[4].endswith(f"The ranges of plain and final overlap on {where}.")
     # A final solver that failed T33 is not timed, and session 1 had none.
     lines = report.final_part({"colab_s1": {"throughput.csv": [run(1)]}})
     assert lines[-1] == "No folder has curves of the final solver."
@@ -561,12 +568,22 @@ def test_the_gpu_is_compared_with_the_best_thread_count_here_and_on_the_laptop(r
     laptop = runs(0.4, device="cpu", threads="4") + runs(0.25, device="cpu", threads="8")
     folders = {"laptop": {"throughput.csv": laptop}, "colab_s1": {"throughput.csv": colab}}
     lines = report.speedup_part(folders)
-    # From the third column of the table: CPU from, CPU, case, precision, GPU and CPU Mpt/s, ratio
+    # From the third column of the table: CPU from, CPU, case, precision, GPU Mpt/s, CPU Mpt/s with
+    # its range, ratio
     rows = [line[2:-2].split(" | ")[2:] for line in lines if line.startswith("| colab_s1 |")]
     assert rows == [
-        ["colab_s1", "C++, 2 threads", "box-cpml-64", "single", "1000", "20.0", "50"],
-        ["colab_s1", "NumPy", "box-cpml-64", "single", "1000", "5.0", "200"],
-        ["laptop", "C++, 8 threads", "box-cpml-64", "single", "1000", "40.0", "25"],
+        [
+            "colab_s1",
+            "C++, 2 threads",
+            "box-cpml-64",
+            "single",
+            "1000",
+            "20.0",
+            "20.0 to 20.0",
+            "50",
+        ],
+        ["colab_s1", "NumPy", "box-cpml-64", "single", "1000", "5.0", "5.0 to 5.0", "200"],
+        ["laptop", "C++, 8 threads", "box-cpml-64", "single", "1000", "40.0", "40.0 to 40.0", "25"],
     ]
     assert not any(line.startswith("| laptop |") for line in lines)  # the laptop has no GPU
 
@@ -633,3 +650,48 @@ def test_the_figure_of_changes_shows_every_point_of_the_committed_files(report):
     for panel in figure.axes:
         assert not legend.get_window_extent().overlaps(panel.get_tightbbox())
     report.plt.close(figure)
+
+
+def test_the_report_on_the_committed_files_of_session_3(report):
+    """Numbers computed by hand from colab_s3/throughput.csv: the five seconds of a curve sorted,
+    the third is the median, and the speed is points * steps / seconds."""
+    folders, missing = report.read_phase5(ROOT / "results" / "phase5")
+    assert missing == []
+    text = "\n".join(report.summary(folders, missing, {}))
+    # box-cpml-128 has 2097152 points. Final in single, 937 steps: median 0.866387217 s, slowest
+    # 0.867186785 s, fastest 0.865513362 s.
+    assert "| colab_s3 | Tesla T4, final | box-cpml-128 | single | 2268 | 2266 to 2270 |" in text
+    # C++ on 2 threads, 8 steps: median 1.056193579 s, slowest 2.075068923 s, fastest 1.027959854 s,
+    # so 15.88, 8.085 and 16.32 Mpt/s, and 2268.1 / 15.88 = 142.8.
+    assert "| C++, 2 threads | box-cpml-128 | single | 2268 | 15.9 | 8.1 to 16.3 | 143 |" in text
+    slowest = (
+        "took up to 1.965 times as long as their median (C++, 2 threads, box-cpml-128, single)"
+    )
+    assert slowest in text  # 2.075068923 / 1.056193579
+    # via80 in single, 1681 steps: median 0.996498928 s for plain and 0.716504977 s for final, so
+    # 0.5928 and 0.4262 ms per step and a gain of 1.3908.
+    assert (
+        "| via80 | single | 0.5928 | 0.5919 to 0.593 | 0.4262 | 0.4248 to 0.4317 | 1.391 |" in text
+    )
+    assert "- `colab_s3`: from 1.008 (box-cpml-320 in double) to 1.391 (via80 in single)." in text
+    # The triad: 67108864 points of 12 B, 323 times, in a median of 0.998931310 s.
+    assert "- `colab_s3`, triad: 260.4 GB/s" in text
+    # The limit of final on box-cpml-128, from its fields, coefficients and psi in memory.csv:
+    # 3 * 50331648 + 6300668 + 2 * 15728640 = 188752892 B, 90.004 per point.
+    # 260.39e9 / 90.004 = 2893e6.
+    assert "| single | 2268 | 2266 to 2270 | 2893 | 0.78 |" in text
+    # The CPU ran the two small boxes and via80, so the others have no ratio.
+    assert "Not timed on it, so without a ratio: box-cpml-192, box-cpml-256, box-cpml-320," in text
+    ratios = [line for line in report.speedup_part(folders) if line.startswith("| colab_s3")]
+    cases = {line.split(" | ")[4] for line in ratios}
+    assert cases == {"box-cpml-64", "box-cpml-128", "via80"}
+    assert "\n\n\n" not in text
+
+
+def test_the_gpu_hands_out_memory_in_pieces_of_2_mib(report):
+    """The part Memory says so, as the reason why a small solver measures less than it counts."""
+    for name in ("colab_s1", "colab_s3"):
+        rows = report.read_rows(ROOT / "results" / "phase5" / name, "memory.csv")
+        measured = [int(r["measured"]) for r in rows if r["device"] == "cuda" and r["measured"]]
+        assert measured
+        assert all(value % 2**21 == 0 for value in measured)

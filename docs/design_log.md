@@ -3868,7 +3868,7 @@ Plan item 20 asks for a script that reads the files of all sessions, runs nothin
 `results/phase5/summary.md` and two figures: speed against grid size with ranges and the bandwidth limit, one panel per
 precision, and the gain of each change with its range, the noise band and the bound from bytes. The script is written
 now, on the files of sessions 1 and 2, so that session 3 only has to be read. Its summary and figures are not
-committed before the results of session 3. The choices that D-036 left open:
+committed before the results of session 3 (they were on 2026-12-21, with those results). The choices that D-036 left open:
 
 - **Folders that are not there are named, not an error.** The script looks for `laptop`, `colab_s1`, `colab_s2` and
   `colab_s3`. A missing folder or file is listed at the top of the summary and left out of every table and figure. Each
@@ -3922,7 +3922,12 @@ committed before the results of session 3. The choices that D-036 left open:
   lie within each other's ranges. The summary names the thread count of every row.
 - **The final solver over the plain one** is the ratio of the median times of their curves in the same session, with
   both ranges. `curve()` times five runs of plain and then five of the final one (D-049), so the runs are not paired
-  and there is no noise band. The table says so, and it gives no verdict such as "helped".
+  and there is no noise band. The table says so, and it gives no verdict such as "helped". Above it
+  stand the smallest and the largest gain, and the cases in which the two ranges overlap (added 2026-12-21).
+- **What was added to the summary after session 3** (2026-12-21): the range of the CPU next to every speedup and the
+  cases that have no speedup because no CPU was timed on them; what a range is, and how much longer than the median the
+  slowest of the five runs took, on the GPU and on the CPU; and that every measured value of the GPU's memory is a whole
+  number of 2 MiB, because `box-pec-64` with the final solver measured less than was counted.
 - **The checks outside `correctness.csv` have tables too** (added 2026-12-21, after a check found that the report did
   not read their files). T31 from `identical.csv`: how many variants and cases are identical. The largest difference from
   NumPy in each precision from `cuda_vs_numpy.csv`, with its limit. The via from `via.csv`: steps against the published
@@ -3939,11 +3944,12 @@ ranges, the runs marked "again", the second attempt, the triad, the bytes and bo
 variant whose label is not a list of options, the columns of session 3, the noise bands, which rows go into the
 figure, the table of memory, the table of GPU against CPU, the final solver over plain, a via, a variant of T31 and a
 difference from NumPy that fail, the bytes of a profile, and missing folders and files. Tests on the committed files of
-sessions 1 and 2 compare the summary with V-015 and with the 96 and 200 cases of T31, and one reads the
-`cuda_vs_numpy.csv` of Phase 2. Others check that `bench_fdtd.py`, `phase5_via.py` and `profile_fdtd.py` still write the
-columns and metrics that the report reads.
+the three sessions compare the summary with V-015, with the 96, 200 and 72 cases of T31, and with speeds, a gain, a
+speedup and a limit of session 3 that were computed by hand from the CSV files; one reads the `cuda_vs_numpy.csv` of
+Phase 2. Two more check that the legends and labels of the figures cover nothing. Others check that `bench_fdtd.py`,
+`phase5_via.py` and `profile_fdtd.py` still write the columns and metrics that the report reads.
 
-**Open:** the files of session 3. (Until D-051 also those of the laptop.)
+**Open:** nothing. The files of session 3 came on 2026-12-21; those of the laptop never will (D-051).
 
 ### D-051: no CPU benchmark on the laptop; the T4 is compared with the CPU of its Colab machine (2026-12-21)
 
