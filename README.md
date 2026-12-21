@@ -189,8 +189,8 @@ value, over four sets of boundaries (`analysis/phase2_cuda_vs_numpy.py`,
 
 | Precision | Limit | Largest difference |
 |---|---|---|
-| Single | 1e-4 | 2.1e-5 |
-| Double | 1e-12 | 3.7e-14 |
+| Single | 1e-4 | 2.13e-5 |
+| Double | 1e-12 | 3.69e-14 |
 
 ### Lines, ports and S-parameters
 
@@ -411,19 +411,22 @@ the other. Memory is what the final solver takes on the GPU, with plain in brack
 | `via80` | 0.73 | 1234 | **1716** | 1.391 | 796 | **991** | 1.245 | 51.6 (80.3) | 80.3 (129.0) |
 | `via20` | 3.03 | 1628 | **1935** | 1.188 | 941 | **1036** | 1.101 | 35.3 (56.7) | 65.0 (110.7) |
 
-Every run is within 2 % of its median. The gain is largest on the vias, which have probes, and very small on big
-boxes in double: at 320³ the runs of plain and final overlap, so 1.008 does not count as a gain. 320³ is the largest
-grid that ran. In double it takes 1.87 GB of the T4's 15.6 GB.
+Every run is within 2 % of its median. The gain is largest on the vias, which have probes, and very small on big boxes
+in double: at 320³ the runs of plain and final overlap, so 1.008 does not count as a gain. On each case the five runs of
+plain came before those of final, so a gain of a few percent may be partly drift of the machine (V-017). 320³ is the
+largest grid that ran. In double it takes 1.87 GB of the T4's 15.6 GB.
 
 ![Speed against grid size](figures/phase5_speed.png)
 
-Speed on the `box-cpml` grids, median and range of five runs, on a logarithmic scale. The dotted lines are the limit
-set by the memory bandwidth, explained below.
+Speed on the `box-cpml` grids in the same session, median and range of five runs, on a logarithmic scale. The dotted
+and the dashed line are the limits set by the memory bandwidth for plain and final, explained below. The CPU is that of
+the Colab machine.
 
 ![Gain of each change](figures/phase5_changes.png)
 
-The gain of each change, alone and together. Below 1 means slower. The gray bands are the noise of the measurement.
-The black marks are the most that a change could gain by moving fewer bytes.
+The gain of each change on three cases, from sessions 1 and 2. Below 1 means slower. The gray bands are the noise of
+the measurement. The black marks are the most that a change could gain by moving fewer bytes. The last row is not the
+final solver: it also has padded rows, which were not kept.
 
 ### Compared with a small CPU
 
@@ -443,24 +446,27 @@ a bigger CPU would narrow the gap. The ratios hold for this CPU and this code on
 - The ratios use the medians. This CPU was not steady: in every row one or two of the five C++ runs were much slower
   than the others.
 - C++ is given with the number of threads that was faster, two on the boxes and one on `via80`. The second thread
-  gained 4 % at most. In single, NumPy was at least as fast as the C++ solver on this machine.
+  gained 4 % at most. In single, NumPy was at least as fast as the C++ solver on this machine: 1.24 times on 64³ and
+  1.01 on 128³.
 - There is no ratio for 192³, 256³, 320³ and `via20`, because no CPU was timed there. A comparison with a laptop was
   planned and dropped (D-051).
 
 ### What limits the speed
 
-The memory bandwidth, in both precisions. In single, a step of the plain solver moves 96 B per point, plus the values
-of the absorbing layers, for only 39 arithmetic operations (counted, D-036). Session 3 measured:
+In single it is the memory bandwidth. In double the memory is still the busiest part, but the 64-bit units come closer
+to it in the final solver and may hold it back too. In single, a step of the plain solver moves 96 B per point, plus the
+values of the absorbing layers, for only 39 arithmetic operations (counted, D-036). Session 3 measured:
 
 - **Bandwidth.** A simple kernel, a = b + s c on long arrays, reaches 260.4 GB/s. This over the counted bytes of a step
   is an upper limit for the speed. On the cases of the first table the final solver reaches 0.61 to 0.78 of it in
   single and 0.64 to 0.76 in double.
 - **Profile** (Nsight Compute), final solver, kernels for H and E. On `box-cpml` 256³ the memory is busy 84 to 89 % of
-  the time. On `via20` it is 64 and 81 % in single, 84 and 86 % in double. The 64-bit units, which could limit double,
-  are busy 46 to 73 % of the time, in each kernel less than the memory.
+  the time. On `via20` it is 64 and 81 % in single, 84 and 86 % in double. In double the 64-bit units are busy 46 and
+  47 % of the time in the kernel for H, and 66 and 71 % in the one for E, where plain had 43 %.
 
 No speed on this page comes from the profiler. One result is not explained: on `box-cpml` 256³ in double, the final
-solver moves 20 % fewer bytes than plain in the profile but takes only 3 % less time.
+solver moves 20 % fewer bytes than plain in the profile but takes only 3 % less time. The 64-bit units may be the
+reason, which is not proved (V-017).
 
 ### What helped and what did not
 
@@ -474,7 +480,7 @@ in session 1 (V-015), the others in session 2 (V-016). The table gives the media
 | Rows padded to a multiple of 32 points | 1.059; 1.029 | 1.105; 1.039 | not measured, its rows are aligned | no, gains 1.145 at most with the others |
 | Coefficients in single, fields in double | double only: 1.053 | 1.022 | 0.989 | no, the table gains more |
 | Kernel for H with shared memory, against plain on the same blocks | 1.010; 1.001 | 1.014; 1.004 | 1.017; 0.999 | no |
-| H, then E, on a few planes at a time, best of four sizes | not measured | 0.992; 0.978 | 0.979; 0.986 | no |
+| Slabs: H, then E, on a few planes at a time, best of four sizes | not measured | 0.992; 0.978 | 0.979; 0.986 | no |
 | One kernel for H and E | 0.912; 0.713 | 0.831; 0.645 | 0.736; 0.630 | no |
 
 A change stayed only if, together with the others, it gained at least 15 % on one of these cases and lost no more than
@@ -484,10 +490,10 @@ the code (D-048).
 - **One launch for all probes** helps where there are many probes and few points, because each launch costs time.
 - **The material table** stores one byte per E component and point, which says which pair of coefficients to use, in
   place of the two numbers. It gains less than the bytes would allow: 1.110 of 1.249 on `via20` in single.
-- **A few planes at a time** saved up to 25 % of the bytes, but the many small launches cost more time than that saved.
+- **Slabs** saved up to 25 % of the bytes, but the many small launches cost more time than that saved.
 - **One kernel for H and E** was meant to read less. On `via20` it moved more bytes, 10 % in single and 21 % in double.
 - **The memory layout** matters more than all of these. Blocks of threads that run across the rows of the grid and not
-  along them, wrong on purpose, took 3.7 to 4.6 times as long (session 1).
+  along them, wrong on purpose, took 3.73 to 4.64 times as long (session 1).
 
 ### How the results stayed the same
 
@@ -495,11 +501,11 @@ the code (D-048).
   fused multiply-add), which NumPy does not. Built without it, the plain and the final kernels give exactly the numbers
   of NumPy after 1000 steps, in all 72 cases (T31). This build was up to 3.4 % slower in session 1, so it is used for
   tests only.
-- **The normal build** differs from NumPy by at most 2.1e-5 in single and 3.7e-14 in double after 1000 steps
+- **The normal build** differs from NumPy by at most 2.13e-5 in single and 3.69e-14 in double after 1000 steps
   ([Validation](#3d-solver-1)).
-- **The via, from the model to S,** against the published S of the C++ solver. In double no entry changes by more than
-  6.9e-10 on `via80` and `via20` (limit 1e-8), with the same number of steps. In single the largest change is 1.5e-4 on
-  `via80` (limit 3e-4) and 1.4e-4 on `via20` (reported, no limit). `via20` in double took 235 s, in one run.
+- **The via, from the model to S,** against the published S of the C++ solver. In double the largest change is 6.845e-10
+  on `via80` and 6.944e-10 on `via20` (limit 1e-8), with the same number of steps. In single it is 1.457e-4 on `via80`
+  (limit 3e-4) and 1.374e-4 on `via20` (reported, no limit). `via20` in double took 235.2 s, in one run.
 
 ### Where the numbers are, and how to repeat them
 
@@ -507,7 +513,7 @@ the code (D-048).
   [design log](docs/design_log.md) discusses the three sessions in V-015 to V-017. D-048 says what was kept, D-051 why
   only this CPU is compared.
 - To measure again, run `bash scripts/phase5_session.sh 3` on a Linux machine with an NVIDIA GPU, or the notebook
-  [below](#building-and-testing) on a T4. The stages of session 3 took 37 minutes. Speeds differ from session to
+  [below](#building-and-testing) on a T4. The stages of session 3 took 36.7 minutes. Speeds differ from session to
   session, so no ratio on this page mixes two of them.
 - `uv run --no-sync python analysis/phase5_report.py` writes the summary and both figures from the files in
   `results/phase5/`.
