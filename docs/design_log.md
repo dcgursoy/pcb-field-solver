@@ -3828,7 +3828,8 @@ The plan allowed to cut `via20` in single to 2000 steps if both precisions did n
 Phase 4.
 
 **The notebook** stays pinned to the commit of session 2 until the commit of this list is on `main` (D-041). Then
-it gets `SESSION = 3` and the full hash of that commit. Its test reads the directory of the session from the
+it gets `SESSION = 3` and the full hash of that commit. Its text and the comments of its cells already describe
+session 3 next to sessions 1 and 2. Its test reads the directory of the session from the
 notebook without asking the list, so it holds for a notebook that names an older session.
 
 **The rehearsal** `phase5_session.sh 3 --device cpu --quick` runs on the laptop and in CI, in place of those of
