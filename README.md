@@ -180,8 +180,10 @@ pulse in the table passes by only 1 dB, and slower pulses from a source that clo
 ([design log](docs/design_log.md), D-011).
 
 The CUDA solver is compared with NumPy on a problem that uses every feature of the solver, started from random
-fields. Largest difference of any field value after 1000 steps, relative to the largest field value, on a Tesla
-T4 (`analysis/phase2_cuda_vs_numpy.py`, [all cases](results/phase2/colab_t4/cuda_vs_numpy.csv)):
+fields. This run was made in Phase 2, before the defaults of the CUDA solver changed (see
+[Performance](#performance)). Largest difference of any field value after 1000 steps, relative to the largest
+field value, on a Tesla T4 (`analysis/phase2_cuda_vs_numpy.py`,
+[all cases](results/phase2/colab_t4/cuda_vs_numpy.csv)):
 
 | Precision | Limit | Largest difference |
 |---|---|---|
@@ -383,11 +385,19 @@ in [via_converge_return.md](results/phase4/via_converge_return.md),
 
 ## Performance
 
-The first of the three sessions on Colab has run. Its results are in
-[results/phase5/colab_s1/](results/phase5/colab_s1/), summed up in
-[findings.txt](results/phase5/colab_s1/findings.txt) by `analysis/phase5_session1.py`, and V-015 in the
-[design log](docs/design_log.md) discusses them. As D-036 fixes, only the last session gives the main table of this
-section, so it follows when Phase 5 is done.
+Two of the three sessions on Colab have run. The [design log](docs/design_log.md) discusses their results:
+
+- **Session 1** (V-015): [results/phase5/colab_s1/](results/phase5/colab_s1/), summed up in
+  [findings.txt](results/phase5/colab_s1/findings.txt) by `analysis/phase5_session1.py`.
+- **Session 2** (V-016): [results/phase5/colab_s2/](results/phase5/colab_s2/), summed up in
+  [findings.txt](results/phase5/colab_s2/findings.txt) by `analysis/phase5_session2.py`.
+
+Two changes to the plain CUDA solver were kept and are now its defaults (D-048). One launch records all probes
+of a step, and a table holds the different pairs of material coefficients, with one byte per E component and point
+that says which pair to use. Five other changes were slower or gained too little and were removed: slabs of planes,
+mixed precision, shared memory, padded rows, and one kernel for H and E.
+
+As D-036 fixes, only the last session gives the main table of this section, so it follows when Phase 5 is done.
 
 ## Building and testing
 
@@ -422,7 +432,8 @@ in Google Colab, select a T4 GPU and run all cells. It runs the same script.
 The measurements of Phase 5 have a notebook of their own,
 [`notebooks/colab_benchmark.ipynb`](https://colab.research.google.com/github/dcgursoy/pcb-field-solver/blob/main/notebooks/colab_benchmark.ipynb).
 It runs `scripts/phase5_session.sh` one group of stages at a time, for the session and the commit set in its
-second cell. Session 3 is the last of three. The same session on tiny grids, without a GPU, as CI runs it:
+second cell. Session 3 is the last of three. Its rehearsal, which CI runs too, needs no
+GPU: it uses tiny grids and the C++ solver, and leaves out what only a GPU can do:
 
 ```
 bash scripts/phase5_session.sh 3 --device cpu --quick
