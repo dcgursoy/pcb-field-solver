@@ -254,7 +254,11 @@ Choices in the model:
   makes every face a magnetic wall. An electric wall is the same as a conductor in the grid: coefficients of
   zero.
 - **h = eta0 H is stored instead of H.** This removes eps0 and mu0 from the equations and gives both fields
-  values of similar size, which suits single precision.
+  values of similar size, which suits single precision. (Corrected 2026-12-21: the first reason holds, the second
+  is wrong. Rounding errors are relative, so a constant factor such as eta0 does not change the relative error of a
+  value. h and E are also never added directly: each update multiplies the differences of the other field by a
+  coefficient, which would take up the factor if H were stored. So single precision is as accurate with H as with h.
+  The docstring of `fdtd_model.py` repeated the claim and is corrected too. No code and no result changes.)
 
 ### D-010: the GPU arithmetic is tested without a GPU (2026-12-10)
 

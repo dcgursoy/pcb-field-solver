@@ -22,7 +22,8 @@ of E. That removes eps0 and mu0 from the equations,
 
     dE/d(ct) = curl h / eps_r,    dh/d(ct) = -curl E,
 
-and gives both fields values of similar size, which is good for single precision.
+and gives both fields the same unit. It does not make single precision more accurate: rounding
+errors are relative, and a constant factor does not change the relative error of a value.
 """
 
 from dataclasses import dataclass
