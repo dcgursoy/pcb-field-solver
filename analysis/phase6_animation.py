@@ -352,6 +352,16 @@ def strengths(movie):
     return rows
 
 
+def pulse_energy():
+    """The energy spectrum of the pulse of the source over BAND, and the part of it inside BAND."""
+    dt = 0.1 * PS
+    pulse = gaussian_pulse(dt, line3d.pulse_steps(dt), line3d.SOURCE_BANDWIDTH)
+    weights = np.abs(spectrum(pulse, dt, BAND)) ** 2
+    # The sum over negative frequencies is the same, hence the 2 (Parseval).
+    in_band = 2 * np.sum(weights) * (BAND[1] - BAND[0]) / (np.sum(pulse**2) * dt)
+    return weights, in_band
+
+
 def energy_lost(return_vias):
     """The part of the pulse's energy, 0.25 to 20 GHz, that goes between the planes.
 
@@ -361,18 +371,14 @@ def energy_lost(return_vias):
     """
     name = short_name(return_vias)
     s = read_s(read_columns(f"via_converge_{name}_frequencies.csv"), name)
-    dt = 0.1 * PS
-    pulse = gaussian_pulse(dt, line3d.pulse_steps(dt), line3d.SOURCE_BANDWIDTH)
-    weights = np.abs(spectrum(pulse, dt, BAND)) ** 2
-    lost = np.sum(weights * via3d.plane_pair_power(s)) / np.sum(weights)
-    # The sum over negative frequencies is the same, hence the 2 (Parseval).
-    in_band = 2 * np.sum(weights) * (BAND[1] - BAND[0]) / (np.sum(pulse**2) * dt)
-    return lost, in_band
+    weights, in_band = pulse_energy()
+    return np.sum(weights * via3d.plane_pair_power(s)) / np.sum(weights), in_band
 
 
 def write_strengths(movies, cells):
     """results/phase6/via_field_<cells>um.csv, for both cases."""
     rows = []
+    strongest = BAND[np.argmax(pulse_energy()[0])] / 1e9
     for movie in movies:
         vias = "with" if movie.via.return_vias else "without"
         lost, in_band = energy_lost(movie.via.return_vias)
@@ -380,6 +386,7 @@ def write_strengths(movies, cells):
             *strengths(movie),
             ("energy lost between the planes, from S of Phase 4", "", 100 * lost, "%"),
             ("part of the pulse's energy in the band of S", "", 100 * in_band, "%"),
+            ("frequency at which the spectrum of the pulse is largest", "", strongest, "GHz"),
         ]
         rows += [[vias, *row[:2], f"{row[2]:.3f}", row[3]] for row in found]
     header = ["return_vias", "quantity", "place", "value", "unit"]

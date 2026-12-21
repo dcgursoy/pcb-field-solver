@@ -16,6 +16,7 @@ without,"largest |Ey|, still image",across the traces,0.442,V/mm
 without,"clipped up to, still image",across the traces,2.259,mm
 without,"energy lost between the planes, from S of Phase 4",,31.710,%
 without,part of the pulse's energy in the band of S,,88.429,%
+without,frequency at which the spectrum of the pulse is largest,,11.650,GHz
 with,peak at 4.00 mm,"along the traces, side of L1",0.183,V/mm
 with,"largest |Ey|, animation","along the traces, side of L1",0.555,V/mm
 with,"clipped up to, animation","along the traces, side of L1",1.800,mm
@@ -33,3 +34,4 @@ with,"largest |Ey|, still image",across the traces,0.138,V/mm
 with,"clipped up to, still image",across the traces,0.000,mm
 with,"energy lost between the planes, from S of Phase 4",,6.763,%
 with,part of the pulse's energy in the band of S,,88.429,%
+with,frequency at which the spectrum of the pulse is largest,,11.650,GHz
