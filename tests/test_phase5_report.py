@@ -281,6 +281,11 @@ def check(test, result, value="0.1", limit="0.02"):
     return row | {"value": value, "limit": limit, "result": result}
 
 
+def checked(report, **files):
+    """A folder with the given files; the others have no rows."""
+    return {name: [] for name in report.FILES} | {"status.json": None} | files
+
+
 def test_failures_have_a_section_of_their_own(report):
     pytest_skips = "SKIPPED [1] tests/test_cuda_smoke.py:24: this machine has a GPU"
     stages = {
@@ -289,8 +294,8 @@ def test_failures_have_a_section_of_their_own(report):
         "cpu": {"state": "not started", "reason": "46 minutes after the first stage"},
         "gpu": {"state": "needs a GPU"},
     }
-    folder = {"status.json": {"stages": stages}, "via.csv": [], "identical.csv": []}
-    folder["correctness.csv"] = [check("T33", "pass"), check("T33", "FAIL")]
+    rows = [check("T33", "pass"), check("T33", "FAIL")]
+    folder = checked(report, **{"status.json": {"stages": stages}, "correctness.csv": rows})
     text = "\n".join(report.failures_part({"colab_s3": folder}))
     assert text.splitlines()[2:] == [
         "- `colab_s3`, stage curves: not finished.",
@@ -299,7 +304,7 @@ def test_failures_have_a_section_of_their_own(report):
         "- `colab_s3`, T33, via80, single, final: FAIL, 0.1 against the limit 0.02.",
     ]
     assert "| colab_s3 | T33 | **FAIL** | 1 |" in report.correctness_part({"colab_s3": folder})
-    folder |= {"status.json": None, "correctness.csv": [check("T33", "pass")]}
+    folder = checked(report, **{"correctness.csv": [check("T33", "pass")]})
     assert "No stage and no check failed" in report.failures_part({"laptop": folder})[2]
 
 
@@ -316,7 +321,7 @@ def test_the_vias_of_session_3_with_a_failure_and_a_report(report):
         via("via20", "float64", "2e-07", "FAIL"),
         via("via20", "float32", "0.0002", "report", ("64000", "32000"), "False", test="", limit=""),
     ]
-    folder = {"status.json": None, "correctness.csv": [], "via.csv": rows, "identical.csv": []}
+    folder = checked(report, **{"via.csv": rows})
     lines = report.via_part({"colab_s3": folder, "colab_s2": {"via.csv": []}})
     assert lines[-2:] == [
         "| colab_s3 | via20 | double | 4 | 1 | 32000, 32000 | 32000, 32000 | yes | 2e-07"
@@ -363,11 +368,46 @@ def test_the_variants_that_are_identical_to_numpy(report):
 def test_a_variant_that_is_not_identical_is_named(report):
     rows = [{"variant": "plain", "identical": "True"} for _ in range(8)]
     rows += [{"variant": "material_table=True", "identical": str(n > 1)} for n in range(8)]
-    folder = {"status.json": None, "correctness.csv": [], "via.csv": [], "identical.csv": rows}
+    folder = checked(report, **{"identical.csv": rows})
     lines = report.identical_part({"colab_s3": folder})
     assert lines[-1] == "| colab_s3 | 1 of 2 | 14 of 16 | **FAIL** |"
     failure = "T31, material_table=True: FAIL, 2 of 8 cases are not identical to NumPy"
     assert report.failures(folder) == [failure]
+
+
+def difference(precision, steps, value, limit):
+    row = {"device": "cuda", "boundaries": "mixed", "precision": precision, "steps": steps}
+    return row | {"relative_difference": value, "limit": limit}
+
+
+def test_the_largest_difference_from_numpy_of_each_precision(report):
+    rows = [difference("float32", "10", "2e-07", "0.0001")]
+    rows += [difference("float32", "1000", "2.18e-05", "0.0001")]
+    rows += [
+        difference("float64", "100", "5e-12", "1e-12"),
+        difference("float64", "1000", "0", "1"),
+    ]
+    folder = checked(report, **{"cuda_vs_numpy.csv": rows})
+    lines = report.numpy_part({"colab_s2": checked(report), "colab_s3": folder})
+    assert lines[-2:] == [
+        "| colab_s3 | single | 2.18e-05 | mixed, 1000 steps | 0.0001 | pass |",
+        "| colab_s3 | double | 5e-12 | mixed, 100 steps | 1e-12 | **FAIL** |",
+    ]
+    failure = "difference from NumPy, mixed, double, 100 steps: FAIL, 5e-12 against the limit 1e-12"
+    assert report.failures(folder) == [failure]
+    # A NaN is a failure, wherever it is in the file.
+    rows = [difference("float32", "10", value, "0.0001") for value in ("1e-07", "nan", "2e-07")]
+    lines = report.numpy_part({"colab_s3": checked(report, **{"cuda_vs_numpy.csv": rows})})
+    assert lines[-1] == "| colab_s3 | single | nan | mixed, 10 steps | 0.0001 | **FAIL** |"
+
+
+def test_the_difference_from_numpy_is_read_from_the_file_of_phase_2(report):
+    rows = report.read_rows(ROOT / "results" / "phase2" / "colab_t4", "cuda_vs_numpy.csv")
+    lines = report.numpy_part({"colab_s3": {"cuda_vs_numpy.csv": rows}})
+    assert lines[-2:] == [
+        "| colab_s3 | single | 2.18e-05 | cpml, 1000 steps | 0.0001 | pass |",
+        "| colab_s3 | double | 3.58e-14 | mixed, 1000 steps | 1e-12 | pass |",
+    ]
 
 
 def test_missing_folders_are_named_and_the_rest_is_reported(report, tmp_path):

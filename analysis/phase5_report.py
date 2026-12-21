@@ -55,6 +55,7 @@ FILES = (
     "choice.csv",
     "via.csv",
     "identical.csv",
+    "cuda_vs_numpy.csv",
 )
 # The files that each session was meant to write (D-041, D-047, D-049). Only these are reported as
 # missing: session 1 had no choice to make, session 2 ran no via, and session 3 compares no changes.
@@ -64,7 +65,7 @@ WRITTEN_BY = {
     "laptop": EVERYWHERE | {"verdicts.csv"},  # the verdicts of the trial of compiler flags
     "colab_s1": ON_COLAB | {"pairs.csv", "verdicts.csv", "via.csv"},
     "colab_s2": ON_COLAB | {"pairs.csv", "verdicts.csv", "choice.csv"},
-    "colab_s3": ON_COLAB | {"via.csv"},
+    "colab_s3": ON_COLAB | {"via.csv", "cuda_vs_numpy.csv"},
 }
 PRECISIONS = {"float32": "single", "float64": "double"}
 RULE_CASES = ("via80", "via20", "box-cpml-256")  # the cases of the rule of D-036
@@ -422,6 +423,11 @@ def failures(folder):
         if not all(results):
             count = f"{results.count(False)} of {len(results)} cases"
             found.append(f"T31, {variant}: FAIL, {count} are not identical to NumPy")
+    for row in folder["cuda_vs_numpy.csv"]:
+        if not within_limit(row):
+            where = f"{row['boundaries']}, {PRECISIONS[row['precision']]}, {row['steps']} steps"
+            difference = f"{row['relative_difference']} against the limit {row['limit']}"
+            found.append(f"difference from NumPy, {where}: FAIL, {difference}")
     return found
 
 
@@ -475,6 +481,43 @@ def identical_part(folders):
     if not rows:
         return [*lines, "No folder has an identical.csv."]
     return lines + table(["Folder", "Variants identical", "Cases identical", "Result"], rows)
+
+
+def within_limit(row):
+    """Whether a row of cuda_vs_numpy.csv passes. A difference that is not a number does not."""
+    return float(row["relative_difference"]) <= float(row["limit"])
+
+
+def numpy_part(folders):
+    lines = ["## Difference from NumPy", ""]
+    lines.append(
+        "The normal build with the defaults of the solver, in session 3 the final kernels, on four"
+        " sets of boundaries (`analysis/phase2_cuda_vs_numpy.py`). The largest difference of a"
+        " field value from the NumPy solver, relative to the largest value of all fields."
+    )
+    lines.append("")
+    rows = []
+    for name, folder in folders.items():
+        for precision, word in PRECISIONS.items():
+            found = [r for r in folder["cuda_vs_numpy.csv"] if r["precision"] == precision]
+            if not found:
+                continue
+            # A NaN is no number to compare with, so it is put above all others.
+            differences = [(float(r["relative_difference"]), r) for r in found]
+            largest, worst = max(differences, key=lambda pair: (pair[0] != pair[0], pair[0]))
+            rows.append(
+                [
+                    name,
+                    word,
+                    f"{largest:.3g}",
+                    f"{worst['boundaries']}, {worst['steps']} steps",
+                    worst["limit"],
+                    mark("pass" if all(within_limit(r) for r in found) else "FAIL"),
+                ]
+            )
+    if not rows:
+        return [*lines, "No folder has a cuda_vs_numpy.csv."]
+    return lines + table(["Folder", "Precision", "Largest", "At", "Limit", "Result"], rows)
 
 
 def steps_of(row):
@@ -769,6 +812,7 @@ def summary(folders, missing, figure_names):
         failures_part(folders),
         correctness_part(folders),
         identical_part(folders),
+        numpy_part(folders),
         via_part(folders),
         speed_part(folders),
         final_part(folders),
