@@ -171,7 +171,8 @@ conformal map instead. Sources that
 disagreed were resolved by majority; for example, the Wikipedia article on striplines has an extra factor in
 Wheeler's width correction, and KiCad adds a term to Hammerstad and Jensen's thickness correction.
 
-**To do:** compare Wheeler's formula and its range of validity with Wadell's book.
+**To do:** compare Wheeler's formula and its range of validity with Wadell's book. (2026-12-21: not done, because the
+book stayed out of reach. The summary of Phase 6 lists it as a departure from the brief.)
 
 ### V-003: comparison with published results (2026-12-09)
 
@@ -187,6 +188,14 @@ Wheeler's width correction, and KiCad adds a term to Hammerstad and Jensen's thi
   0.56 % (w/b = 2, t/b = 0.2) against the quoted 0.5 %. For the second geometry there is also an exact
   result, and the solver agrees with it to 0.0001 %. So the formula is off there, not the solver. The
   comparisons stay in the table; the automated test uses the exact result instead of Wheeler's.
+
+(2026-12-21: the first geometry, w/b = 1, now has a second reference too, Cohn's formula for wide strips. The solver
+agrees with it to 0.0010 %, so Wheeler's formula is off in both cases. There are now 14 comparisons with exact
+references, and the largest difference is still 0.0028 %. Cohn's formula takes the two edges of the strip as
+independent. The field between the strip and a plane, h = (b - t) / 2 apart, evens out as exp(-pi x / h). Over the width
+of the strip that leaves 4e-4 here. For a thin strip of the same width it leaves 2e-3, and there the formula is 0.010 %
+below the exact result (`tests/test_formulas.py`). So its own error should be a few times smaller here, inside the limit
+of 0.01 %.)
 
 Not covered: closely coupled pairs with thick traces. No reference for them was found.
 
@@ -862,6 +871,9 @@ lists, strings and numbers, and refuses the tags with which a YAML file can buil
   (`test_the_pair_on_l3_maps_to_a_hand_built_stripline`). The whole board is FR-4, so this stripline
   is one dielectric and exactly TEM.
 
+(2026-12-21: the format now also takes `copper_oz` in place of `copper` and an optional `df` for a material, see D-055.
+The example gives L1 and L6 as 2 oz, which is the same number, 0.070 mm.)
+
 ### D-022: the widths of the board's lines come from Phase 1's solver, rounded to 1 µm and solved again (2026-12-12)
 
 The example file gives each line a target, not a width. `stackup.design_width` finds the width at which
@@ -1222,9 +1234,11 @@ section of D-018, with nothing added between the faces, run once per port (`line
   (cells of 0.04 mm, 5 mm of line, not kept), the check gave 2.68e-4 with planes from 2 mm. It grew with
   frequency, as did the residual of the fits (1.7e-4 at 20 GHz). With planes from 12 mm it gave 2.8e-7. The
   pair is one dielectric and keeps the 1 mm of D-017.
-- **Report rows:** for L1, Hammerstad and Jensen's static values with the thickness correction, 49.69 ohm
-  and 2.841, against Phase 1's 49.94 ohm and 2.835. Kirschning and Jansen's dispersion is not compared: it is
-  for traces without thickness, and the copper of L1 is 0.76 h thick.
+- **Report rows:** for L1, Hammerstad and Jensen's static values with the thickness correction, 49.69 ohm and 2.841,
+  against Phase 1's 49.94 ohm and 2.835. Kirschning and Jansen's dispersion is not compared: it is for traces without
+  thickness, and the copper of L1 is 0.76 h thick. (2026-12-21: for the pair on L3 there is no closed form in the
+  report. Cohn's exact result holds for infinitely thin traces, and no reference was found for a close pair of thick
+  ones, V-003.)
 
 Where this differs from the plan: the plan has both S results come from the two-run machinery. Here the
 published S comes from the published Z0 and eps_eff, because the runs refer to the grid's Zc. The runs give
@@ -4171,7 +4185,10 @@ They explain the timed runs and are not speeds: `ncu` empties the caches and run
   1313 and 929 MHz. A kernel that waits less for the memory loses more.
 - **In double the 64-bit units fit this.** In the final kernel for E they are busy for 7.0 million cycles per launch on
   that case (their share of the active cycles times these cycles). Below 1043 MHz that alone is longer than the
-  6.73 ms that the whole kernel took in the profile.
+  6.73 ms that the whole kernel took in the profile. (2026-12-21: take this as roughly 1000 MHz. The profile has more
+  active cycles, 10.63 million, than elapsed ones, 10.09 million, so the two do not come from the same pass of the
+  profiler. With the share of the elapsed cycles, 65.95 %, times these, it is 6.65 million cycles and 989 MHz. The clock
+  next to the timed runs was read on both sides of either number.)
 - **It is not proved.** No profile was made at the clock of the timed runs, and their clock under load was not
   recorded. The 64-bit units cannot be the whole reason either, because the final solver also loses in single, where
   they do nothing. The busy shares above hold for the profile only.
@@ -4311,8 +4328,8 @@ return vias weaken it.
   model, so it has no label in the picture.
 - **Quantity.** Ey, the field from plane to plane, because the wave between two planes has its E straight across them.
   It is scaled to a pulse whose largest voltage on L1 is 1 V, measured at the port plane furthest from the via (6.5 mm),
-  which the pulse passes before any reflection returns. The pulse is a differentiated Gaussian with a positive and a
-  negative half, so the rings change color.
+  which both peaks of the pulse pass before a reflection from the via returns. The pulse is a differentiated Gaussian
+  with a positive and a negative half, so the rings change color.
 - **Cuts.** The side view x = 0 shows both traces, the barrel and both plane pairs. The top view halfway between L2 and
   L4 shows the ring and is the only one in which the return vias can be seen. The heights of the side view are drawn
   2.5 times larger; otherwise the 92 µm under the traces would be 3 pixels high. The side view shows the cells of the
@@ -4321,11 +4338,11 @@ return vias weaken it.
 - **Colors.** One linear scale for all panels and frames, red up, blue down, white zero, ending at ±0.3 V/mm. That is
   about the peak of the ring 4 mm from the via without return vias. Stronger fields are clipped and get the darkest
   color. This concerns the field under the traces, about 1 V / 0.092 mm = 11 V/mm, and also the wave between the planes
-  close to the via. In the top view, along the traces, it reaches 0.63 V/mm without return vias and is clipped up to
-  3.8 mm from the via. With them it reaches 0.52 V/mm and is clipped up to 1.6 mm. In the still image only the side
-  without return vias is clipped there (0.49 V/mm, up to 2.4 mm; with them 0.24 V/mm). So close to the via the picture
-  shows less of the difference than there is. A wider scale would make the ring at 4 mm pale. The script prints these
-  numbers.
+  close to the via. In the top view it reaches 0.63 V/mm without return vias and is clipped up to 3.8 mm from the via.
+  With them it reaches 0.56 V/mm and is clipped up to 1.8 mm. In the still image only the side without return vias is
+  clipped there (0.49 V/mm, up to 2.4 mm; with them 0.24 V/mm). So close to the via the picture shows less of the
+  difference than there is. A wider scale would make the ring at 4 mm pale. The script writes these numbers to
+  `results/phase6/via_field_80um.csv`, for three lines from the via: along the traces to either side, and across them.
 - **GIF.** It has 64 colors for the field and 64 grays, and each pixel takes the nearest one without dithering. With
   128 colors the file was 4.9 MB, now it is 2.7 MB. Pillow's own reduction of the colors turned the white background
   slightly gray, so the script finds the nearest color itself.
@@ -4336,22 +4353,26 @@ return vias weaken it.
 
 | | without return vias | with |
 |---|---|---|
-| largest \|Ey\| 4 mm from the via, along z (the traces) | 0.294 V/mm | 0.174 V/mm |
-| the same along x (over the return via) | 0.274 V/mm | 0.128 V/mm |
+| largest \|Ey\| 4 mm from the via, along the traces, on the side of L6 (z > 0) | 0.294 V/mm | 0.174 V/mm |
+| the same on the side of L1 (z < 0) | 0.259 V/mm | 0.184 V/mm |
+| the same across the traces, along x (beyond the return via) | 0.274 V/mm | 0.128 V/mm |
 | energy of the pulse, 0.25 to 20 GHz, lost between the planes, from S of Phase 4 at 20 µm | 31.7 % | 6.8 % |
 
 The peaks are the largest values in the 50 frames, 2.5 ps apart, not over every time step; reading the field more often
 changes them by less than 1 % (scratch run, not kept). They are taken at the grid point nearest to 4 mm, which is
-4.06 mm along x.
+4.06 mm along x. The return vias help less on the side of L1: there the wave is 29 % weaker, on the side of L6 41 % and
+across the traces 53 %. The first version of this entry, of the script and of the README had only the side of L6 and
+gave it for both directions along the traces. The final review found that. The titles in the picture stay, since "about
+half" holds as an average.
 
 **How it was checked:**
 - The energy comes from other runs (the published S, weighted with the spectrum of the pulse) and agrees roughly with
-  the picture: 31.7 / 6.8 = 4.7, whose square root is 2.2, against ratios of the field of 1.7 along z and 2.1 along x.
-  They need not be equal: the field is a peak at two points and the energy a sum over all directions, and the energy
-  covers only the 88 % of the pulse's energy that lies between 0.25 and 20 GHz, where S was measured.
-- On cells of 56.6 µm the four values of the field are 0.289, 0.172, 0.270 and 0.127 V/mm, at most 2 % from those at
-  80 µm (not kept). To repeat this, set `VIA_FINEST = 0.0566 * MM` in the script after the imports; it then also
-  overwrites the two figures.
+  the picture: 31.7 / 6.8 = 4.7, whose square root is 2.2, against ratios of the field of 1.4 and 1.7 along z and 2.1
+  along x. They need not be equal: the field is a peak at three points and the energy a sum over all directions, and the
+  energy covers only the 88 % of the pulse's energy that lies between 0.25 and 20 GHz, where S was measured.
+- On cells of 56.6 µm the six values of the field are 0.289 and 0.172, 0.255 and 0.183, 0.270 and 0.127 V/mm, at most
+  2 % from those at 80 µm. `analysis/phase6_animation.py --cells 56.6` writes them to
+  `results/phase6/via_field_56.6um.csv` and leaves the figures alone.
 - Running the script again gave the same GIF and PNG, byte for byte.
 - Over all 50 frames of the GIF only the digits of the time and the insides of the four panels change.
 - `tests/test_phase6_animation.py`: the copper in both cuts against sizes written out in the test, the height of the top
@@ -4374,13 +4395,15 @@ changes them by less than 1 % (scratch run, not kept). They are taken at the gri
 - **Lengths.** 10 and 100 mm, as in the README's table. NEXT stops growing by about 20 mm, so the figure shows it at
   100 mm only. FEXT of the microstrip grows with length and is shown at both. The CSV has everything at both lengths.
 - **The gap is in trace widths, and the two widths differ** (0.144 mm on L1, 0.302 mm on L3). Equal s / w is therefore
-  not an equal distance, and the figure must not be read as "the stripline always has less NEXT". Both pairs solved at
-  the same gap in mm (a scratch run, not kept) have this NEXT at 100 mm:
+  not an equal distance, and the figure must not be read as "the stripline always has less NEXT". The script also solves
+  both pairs at the same gaps in mm (`results/phase6/crosstalk_equal_gaps.csv`). NEXT at 100 mm:
 
 | Gap, mm | L1, % | L3, % |
 |---|---|---|
 | 0.302 | 2.97 | 6.25 |
+| 0.6 | 1.06 | 1.82 |
 | 0.864 | 0.580 | 0.619 |
+| 0.88 | 0.562 | 0.580 |
 | 0.9 | 0.541 | 0.535 |
 | 1.0 | 0.451 | 0.356 |
 | 1.8 | 0.156 | 0.0137 |
@@ -4393,12 +4416,12 @@ changes them by less than 1 % (scratch run, not kept). They are taken at the gri
   rho = (Z - 50) / (Z + 50): it is only mismatch. An error e of Z0 in both modes shifts rho_e + rho_o by about e, and so
   FEXT by e NEXT; errors of opposite sign partly cancel. The largest error of the 2D solver against an exact stripline
   pair is e = 0.0028 % (V-003). That is for infinitely thin traces: V-003 has no reference for a close pair of thick
-  ones, so e is borrowed. On a grid twice as fine, Z0 of the L3 modes moves by at most 0.00025 %, so e is a cautious
-  choice. A FEXT of the stripline smaller than ten times e NEXT is not drawn, which ends the curve at 2.25 w. There are
-  two reasons for the small values. Near 3 w the sum passes through zero and FEXT changes sign. Beyond that FEXT is only
-  about 0.012 % of NEXT, because the width rounded to 1 µm misses 50 ohm by that much. The second is a property of the
-  rounding, not of the gap, and the solver does resolve it (at 4 w it changes by 2 % on the finer grid). The published
-  -9.8e-6 % at 3 w is below the limit too and is not drawn.
+  ones, so e is borrowed. On a grid twice as fine (`results/phase6/crosstalk_finer_grid.csv`), Z0 of the L3 modes moves
+  by at most 0.00025 %, so e is a cautious choice. A FEXT of the stripline smaller than ten times e NEXT is not drawn,
+  which ends the curve at 2.25 w. There are two reasons for the small values. Near 3 w the sum passes through zero and
+  FEXT changes sign. Beyond that FEXT is only about 0.012 % of NEXT, because the width rounded to 1 µm misses 50 ohm by
+  that much. The second is a property of the rounding, not of the gap, and the solver does resolve it (at 4 w it changes
+  by 2 % on the finer grid). The published -9.8e-6 % at 3 w is below the limit too and is not drawn.
 - **The estimate holds only in one dielectric.** FEXT of the microstrip comes from the different speeds of its modes, so
   the column `fext_resolution_percent` is empty for L1 and all of its FEXT is drawn. There, the finer grid moves FEXT at
   100 mm by at most 0.0007 % of the step. Leaving out the change with frequency matters much more (0.096 %, table below).
@@ -4430,8 +4453,9 @@ On L3 the published modes are the static ones (D-031), so this row only shows th
   rate from 3 w to 6 w (limit of the test 0.2 % of the exponent).
 - NEXT of the L1 pair falls about as 1 / (s + w)^2, the inverse square of the distance between centers: by 3.06 from 3 w
   to 6 w, against (7/4)^2 = 3.06. This is an observation, not a test.
-- The finer grid is `make_grid(section).refined()`, at eight gaps from 0.5 w to 6 w on both layers (a scratch run, not
-  kept).
+- The finer grid is `make_grid(section).refined()`, at eight gaps from 0.5 w to 6 w on both layers. The script writes
+  the changes to `results/phase6/crosstalk_finer_grid.csv`. The first versions of the two extra tables were scratch
+  runs; the final review asked for them in the script, which gives the same numbers.
 - Broken on purpose (scratch runs, not kept), the first test fails: resistors of 51 ohm, NEXT and FEXT swapped, the two
   modes swapped, and the gaps on L1 2 % too large.
 
@@ -4470,9 +4494,37 @@ Most of it existed, because each phase put its results into the README when it e
 - **Repeated before this entry:** both scripts, from the committed code. They gave the same two PNG files, the same GIF
   and the same CSV, byte for byte. Three scratch runs were made again too and gave the numbers in these entries: the
   via on cells of 56.6 µm (D-052), the pairs at equal gaps in mm, and the finer grid at seven of its eight gaps (D-053).
+  (2026-12-21, after the final review: all three are now part of the scripts, D-055.)
 
 *Also corrected in this phase:* the reason for storing eta0 H (D-009), and the open points in this log now say which
 later entry answered them.
+
+### D-055: changes after the final review: Dk, Df and copper weights, and numbers that were in no file (2026-12-21)
+
+A review of the whole project against the brief found gaps. The user was away, so the recommended choices were taken.
+None of them changes a published result of the solvers.
+
+- **Stackup file.** The brief asks for "layer thicknesses, Dk, Df, copper weights", and the file took no Df and no
+  weight. A copper layer now has either `copper` in mm or `copper_oz`, with 0.035 mm for 1 oz, the rounded value that
+  the example already used. The exact thickness is slightly less. A material can have `df`, a ratio from 0 to below 1.
+- **What Df is used for.** `stackup.dielectric_loss` gives the attenuation of a stripline in one dielectric by formula,
+  from gamma = j omega sqrt(eps_r (1 - j df)) / c. That holds for any shape of the traces, because the whole field is in
+  one material. A microstrip needs the share of the field in each material, so the function refuses it. Impedances,
+  crosstalk and the 3D models of the board still take every dielectric as lossless: the solver's losses are a
+  conductivity, which gives a loss tangent that falls with frequency, and a constant Df would need another model of the
+  material.
+- **The example stays lossless.** It gives L1 and L6 as 2 oz, as the brief does. The numbers are the same to the last
+  bit (`test_a_copper_weight_is_the_same_as_its_thickness`), so no result changes. No Df is entered, because none was
+  given.
+- **Numbers from scratch runs that the README or an entry of Phase 6 used** now come from the scripts: crosstalk at
+  equal gaps in mm and on finer grids (D-053), and the field around the via on two grids and on both sides (D-052).
+- **Older scratch runs** were not made again. The summary below says which kinds there are.
+- **Phase 1:** a second geometry of the thick stripline is compared with Cohn's formula (V-003).
+- **Smaller corrections.** The test of grid sizes around the blocks used NumPy's default relative tolerance of 1e-7 next
+  to its absolute one of 1e-12. It now uses only the second and still passes on the C++ solver. It has not run on a GPU
+  since. The report of Phase 5 would have called two ranges overlapping if final had been slower than plain in every
+  run. That never happened, and its output is the same, byte for byte. `scripts/bench_fdtd.py` lost a leftover argument.
+  `examples/line_3d.py` is new, and without the compiled module the error now says how to build it.
 
 ### Phase 6: summary (2026-12-21)
 
@@ -4482,28 +4534,42 @@ brief asked of each phase and where it is:
 | Phase | Asked for | Where | State |
 |---|---|---|---|
 | 0 | build system, a kernel that runs | D-001 to D-005, V-001, V-002 | done, on a Colab T4, since the laptop has no NVIDIA GPU |
-| 1 | 2D impedance solver, compared with formulas, convergence of the grid | D-006 to D-008, V-003, V-004 | done; within 0.0028 % of 13 exact references. Two of five comparisons with Wheeler's formula exceed its quoted 0.5 %; for one of them an exact result agrees with the solver |
+| 1 | 2D impedance solver, compared with formulas, convergence of the grid | D-006 to D-008, V-003, V-004 | done; within 0.0028 % of 14 exact references. Two of five comparisons with Wheeler's formula exceed its quoted 0.5 %; in both, Cohn's formula for wide strips agrees with the solver |
 | 2 | 3D FDTD in NumPy, four validation tests, CUDA equal to NumPy | D-009 to D-011, V-005 to V-007 | done; the final CUDA kernels differ from NumPy by at most 2.13e-5 in single and 3.69e-14 in double (V-017) |
 | 3 | ports, S-parameters, openEMS, a stackup in YAML | D-012 to D-028, V-008 to V-010 | done, T1 to T14 pass; parts of the brief were left out, see below |
 | 4 | crosstalk against spacing and length, a via with and without return vias, TDR | D-029 to D-035, V-011 to V-014 | done, except that **T28 fails** |
 | 5 | speed, profile, one optimization at a time | D-036 to D-051, V-015 to V-017 | done, T30 to T35 pass; the CPU benchmark on the laptop was dropped |
-| 6 | README, figures, resume notes | D-052 to D-054 | done |
+| 6 | README, figures, resume notes | D-052 to D-055 | done |
 
 **What fails.** T28, the convergence of the via's grid. S may change by at most 1e-2 between the two finest grids. It
 changed by 1.61e-2 with and 1.25e-2 without return vias on the first set of grids, and by 1.38e-2 and 1.02e-2 on the
 second. The limit was not changed. The via's results have an estimated uncertainty of twice the last change (D-035), which
 is not a bound.
 
-**What the brief asked for and is not there, or is different:**
+**What the brief asked for and is not there, or is different.** The user decided on the lumped ports and on the laptop
+benchmark. For the others the log records no decision by the user, so they are for the user to confirm:
 
 - **Lumped ports** were not built. No result needs one, because the ports separate the two waves on a line and the
   resistors are put in by formula (D-028).
-- **Df and copper weights in the stackup file.** The file takes only eps_r, and copper as a thickness in mm (D-021):
-  2 oz is entered as 0.070 mm. The user accepted a lossless example board. The 3D solver can compute losses in a
-  dielectric, and T6 checks them on a line, but no result for the board has any.
-- **The DFT** is not computed during the run. The probes are recorded, and their spectra are computed afterwards.
+- **Losses.** The stackup file takes Dk, Df and copper weights (D-055), but Df is used only for the dielectric loss of a
+  stripline, by formula. The user accepted a lossless example board. The 3D solver can compute losses in a dielectric,
+  and T6 checks them on a line, but no result for the board has any.
+- **The DFT** is not computed during the run. The probes are recorded, and their spectra are computed afterwards. With
+  60 probes of a few points each the records are small, and the band and the length of the record can be changed without
+  a new run, which B-015 and B-019 needed.
 - **Wadell's stripline formulas** were not used, because the book was not accessible. Cohn's exact results and Wheeler's
   formula take their place (D-008).
+- **Phase 2 started although two comparisons of Phase 1 had missed their limit** (V-003), those with Wheeler's formula.
+  The brief asks to stop there and to ask. At that time an exact result supported the solver in one of the two, now it
+  does in both.
+- **Profile first, then optimize.** Three kernels were written before the first profile (V-015). They were timed only
+  after it.
+- **Every number from a script in the repo.** The numbers of the README come from scripts and files in the repo. Many
+  numbers in this log do not: they are marked "scratch run, not kept" or "trial, not kept in the repo". They are of
+  three kinds. Some chose a setting, such as the length of the records of the via (D-033, B-019). Some checked that a
+  test fails when the code is broken on purpose. Some are trials without a GPU before a session on Colab (D-036 to
+  D-049). The settings chosen this way are then checked by numbered tests, whose results are in the repo. The code of
+  these runs is gone, so they cannot be repeated exactly.
 - **The CPU benchmark on the laptop** was dropped (D-051). So the only CPU is the one of the Colab machine, an Intel
   Xeon at 2.00 GHz with 2 vCPUs. The final solver runs `via80` on the T4 at 1716 Mpt/s in single and 991 in double. That
   is 109 and 64 times as fast as the C++ solver on that small CPU, and the C++ code is not hand-vectorized. No CPU
@@ -4532,8 +4598,14 @@ is not a bound.
   1.457e-4 against 9.67e-5. Both are within the limit of 3e-4 (V-017).
 - Why the counter of written bytes reads too high (V-002). It is calibrated, not explained.
 - The error of the via's grid of 20 µm, which is estimated and not measured. That needs a finer grid.
+- Why the absorbing layer on x gives the field back so slowly (B-019). Longer records solve the problem, but the likely
+  reason was not tested.
 - Wheeler's formula has not been compared with Wadell's book (D-008). No reference was found for closely coupled pairs
   of thick traces (V-003), and none for how the two modes of a microstrip pair change with frequency (Phase 4).
 - What causes the difference between openEMS and our solver below 1 GHz, at most 3.23e-4 in S of the via (V-013).
+
+**Bugs without a number of their own.** The numbered bugs end with B-021, in Phase 4. Later mistakes are described where
+they were found: two wrong reasons in `choice.csv` (D-047), the layout of the animation that crept (D-052), the field of
+the animation given for one side of the via only (D-052), and the wrong reason for storing eta0 H (D-009).
 
 With this, all phases of the brief are closed, with T28 as a documented failure.
