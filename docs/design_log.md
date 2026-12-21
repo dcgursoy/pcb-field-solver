@@ -3882,15 +3882,19 @@ committed before the results of session 3. The choices that D-036 left open:
   probes, blocks and slabs move the same bytes by this count, so their bound is 1. Padding is never read (D-045), so it
   is taken out of C in the same proportion as it adds to the fields. This is the rule of `phase5_session2.py` for
   V-016; the two scripts were written at the same time, so each has its own copy. `phase5_session2.py` reads the
-  labels, which session 2 chose itself; on the files of session 2 the two ways give the same summary, to the last
-  digit shown.
+  labels, which session 2 chose itself; on the files of session 2 this script gives the same summary with either
+  rule, to the last digit shown.
 - **The figure of changes** shows the six changes that session 2 chose from (D-047) on the three cases of the rule,
   alone and together, each against plain, and shared memory against plain on its own blocks of 32 x 8. Joined probes
   come from session 1, the others from session 2, and rows from session 3 that add these options to plain are taken
   too. Blocks, slabs and the build without fused multiply-adds were settled in V-015; they are in the table of the
   summary, not in the figure. A ratio is never formed across sessions.
 - **The GPU is compared with the CPU** of the same Colab machine, and with the laptop if its folder is there, at
-  equal precision and case, with the C++ solver's best thread count and NumPy as a row of its own.
+  equal precision and case, with the C++ solver's best thread count and NumPy as a row of its own. Plan item 2.3
+  names the laptop "with 8 threads", and `bench_fdtd.py` measures all threads as the number the GPU is compared
+  with, but V-015 and its `findings.txt` already took the best thread count, and the report has to repeat them. It
+  is also the choice that favors the CPU. On the Colab machine of session 1 the speeds of 1 and 2 threads lie within
+  each other's ranges. The summary names the thread count of every row.
 - **The figures go to `figures/`** like those of the other phases: `phase5_speed.png` and `phase5_changes.png`.
 
 Run on the files of session 1, the summary repeats the numbers of V-015: a triad of 257.4 GB/s, 2062 Mpt/s and 0.83 of

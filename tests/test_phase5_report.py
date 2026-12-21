@@ -282,3 +282,23 @@ def test_the_memory_of_a_curve_is_that_of_its_last_attempt_and_its_own_build(rep
         ["C++, 8 threads", "box", "single", "30.0"],
         ["C++, 8 threads, x86-64-v3", "box", "single", "40.0"],
     ]
+
+
+def test_the_gpu_is_compared_with_the_best_thread_count_here_and_on_the_laptop(report):
+    def runs(seconds, **other):
+        return [run(seconds, **other) for _ in range(5)]
+
+    colab = runs(0.01)  # 1000 Mpt/s on the GPU
+    colab += runs(1, device="cpu", threads="1") + runs(0.5, device="cpu", threads="2")
+    colab += runs(2, device="numpy")
+    laptop = runs(0.4, device="cpu", threads="4") + runs(0.25, device="cpu", threads="8")
+    folders = {"laptop": {"throughput.csv": laptop}, "colab_s1": {"throughput.csv": colab}}
+    lines = report.speedup_part(folders)
+    # From the third column of the table: CPU from, CPU, case, precision, GPU and CPU Mpt/s, ratio
+    rows = [line[2:-2].split(" | ")[2:] for line in lines if line.startswith("| colab_s1 |")]
+    assert rows == [
+        ["colab_s1", "C++, 2 threads", "box-cpml-64", "single", "1000", "20.0", "50"],
+        ["colab_s1", "NumPy", "box-cpml-64", "single", "1000", "5.0", "200"],
+        ["laptop", "C++, 8 threads", "box-cpml-64", "single", "1000", "40.0", "25"],
+    ]
+    assert not any(line.startswith("| laptop |") for line in lines)  # the laptop has no GPU
