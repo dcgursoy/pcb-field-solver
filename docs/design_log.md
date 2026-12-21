@@ -4163,3 +4163,75 @@ both steps, by less than predicted, and V-015's "only the last step in double gr
 prediction is wrong either way. Why is not known.
 
 **Problems found.** None in the data. No check failed, and no row is missing.
+
+### Phase 5: summary (2026-12-21)
+
+Phase 5 measured the speed and memory of the CUDA solver, found out what limits it, and tried one change at a time
+against limits fixed before the first run (D-036). It built a benchmark that times solvers in pairs (D-037), profiles
+with Nsight Compute and a calibrated counter of bytes (D-039), a script that runs a whole session on Colab (D-041) and a
+report that reads the files of all sessions (D-050). Three sessions ran on a Tesla T4 (V-015, V-016, V-017). The
+published results of Phases 3 and 4 stay those of the C++ solver in double. The CUDA solver has now run the via of
+Phase 4 from the model to S, and its S agrees with the published one within the limits of T32 and T32b.
+
+**The final solver** has joined probes and the material table as its defaults (D-048). In session 3 it ran `via80` at
+1716 Mpt/s in single and 991 in double, and `box-cpml` 256³ at 2363 and 1102. That is 1.391 and 1.245 times the plain
+solver on `via80`, and 1.184 and 1.033 times on `box-cpml` 256³. On `box-cpml` 320³ in double it is 1.008, so nothing.
+Its arrays take 40.6 % less memory on `box-cpml` 256³ in single and 43.5 % less in double (counted).
+
+**What was tried** (alone against plain, from V-015 and V-016; the gain together is that in the combination of session
+2):
+
+| Change | Result | Kept | Reason, where it is known |
+|---|---|---|---|
+| one launch for all probes | 1.251 on `via80` in single; 1.304 together | **yes** | one launch per step in place of 60; nothing on boxes, which have no probes |
+| material table | 1.058 to 1.163; at most 1.197 together | **yes** | 21 % fewer bytes measured on `via20` in single, 23 % in double |
+| padded rows | at most 1.105 on the vias; at most 1.145 together | no | it helps, but a change of 68 lines needs 1.15 |
+| mixed precision | 1.053 on `via80`, else no measurable effect | no | it excludes the table, which gained more |
+| shared memory for h | no measurable effect | no | the bytes from memory stay the same |
+| one kernel for h and E | 0.630 to 0.912 | no | it read more bytes than plain, not fewer; the rest of the loss is not explained |
+| slabs | slower in 18 of 24 cases | no | they save up to 25 % of the bytes, but need many small launches |
+| blocks of 64 x 4 and 128 x 1 | within 3.2 % of 32 x 4 | no | a block of 1 x 128, wrong on purpose, takes 3.73 to 4.64 times as long |
+| no fused multiply-adds | 0.966 in one case of four | for T31 only | |
+
+**What limits the solver.** In single it is the memory: plain reaches 0.79 of the bandwidth limit on `box-cpml` 256³. In
+double the memory is still the busiest unit, but with the table the 64-bit units come closer to it, and they may be why
+the table gains so little there. That is not proved (V-017).
+
+**The tests,** with the limits of D-036. None was changed.
+
+| Test | What | Result in sessions 1, 2, 3 |
+|---|---|---|
+| T30a | the variants against NumPy | pass in all; the final solver differs by at most 2.13e-5 single and 3.69e-14 double after 1000 steps |
+| T30b | changes of launches and data against plain | pass, identical, in all |
+| T30c | mixed precision against NumPy | pass in 1 and 2, then the change was removed |
+| T31 | without fused multiply-adds, identical to NumPy | pass: 96, 200 and 72 cases |
+| T32 | S of `via80` on CUDA | pass in 1 (plain) and 3 (final): 6.845e-10 double in both; 9.67e-5 and 1.457e-4 single |
+| T32b | S of `via20` in double | pass in 3: 6.944e-10 and the same 32000 steps |
+| T33 | fields after 200 steps against plain | pass: 44, 77 and 27 comparisons |
+| T34 | the timing itself | pass: 2N over N steps 2.000 to 2.019, end over start 0.998 to 1.029 |
+| T35 | GPU memory of plain, measured against counted | pass: at most 1.69 % |
+
+**Changes to the plan,** all dated in the log:
+
+- The speedup uses the number of threads at which the CPU was fastest, not all threads (note in D-036).
+- T35 holds only the plain solver. The final one takes 2.44 % more than counted on `box-cpml` 256³ in single, because
+  the same excess is a larger part of fewer bytes. This was known from session 2 and is reported, not tested (D-049).
+- The benchmark on the idle laptop was dropped before it ran, and with it the trial of compiler flags (D-051).
+- Three kernels were written before the first profile, against the order of D-036 (V-015).
+- What stayed was decided in the pairs of session 2. The final solver is one that session 2 did not time as such, since
+  its combination also had padded rows. Session 3 timed it, but not in pairs (D-049).
+
+**Limits of the results, and what was not measured:**
+
+- One model of GPU, a Tesla T4 on Colab, whose clock moves. The smallest gains in V-017 are not above its drift.
+- One CPU, the Intel Xeon at 2.00 GHz with 2 vCPUs of the same Colab machine. Against it the final solver is 109 times
+  as fast as the C++ solver on `via80` in single and 64 times in double. The C++ solver is plain multithreaded C++, not
+  hand-vectorized. A vectorized code or a larger CPU would narrow the gap, and neither was measured. The CPU runs
+  scatter by up to about a factor of two. No CPU was timed on boxes above 128³ or on `via20`, so there is no speedup there.
+- No grid above 320³ was run. The material table takes at most 256 different pairs of coefficients (D-042).
+- Rows that are not a multiple of 32 points still cost speed, because padding was not kept.
+- Not known: why larger planes cost fewer bytes than counted, what else slows down the single kernel for h and E, and
+  how much the 64-bit units hold back the final solver in double.
+
+The **Open** lines of D-038 to D-046 ask for runs on a GPU or on the laptop. V-015, V-016 and V-017 answer the
+first, and D-051 drops the second. All tests T30 to T35 pass, so Phase 5 is complete.
