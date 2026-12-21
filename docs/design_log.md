@@ -3988,8 +3988,8 @@ these files, runs nothing and writes `results/phase5/summary.md`, or are read fr
 `tests/test_phase5_session3.py` computes the tables and the other main numbers of this entry again from the files.
 *Plain* is the solver with `PLAIN`, *final* the one with its defaults, joined probes and the material table (D-048).
 
-**Time.** The plan of D-049 was 42.0 minutes. Three long stages took longer than planned: `curves` 569.7 s (planned
-556), `ncu-limits` 157.3 s (140) and `ncu-bytes` 325.8 s (273). Three took much less: the sanitizer 29.6 s (111), T32b
+**Time.** The plan of D-049 was 42.0 minutes. Four long stages took longer than planned: `curves` 569.7 s (planned
+556), `ncu-limits` 157.3 s (140), `ncu-bytes` 325.8 s (273) and `numpy` 107.1 s (101). Three took much less: the sanitizer 29.6 s (111), T32b
 236.5 s (324) and `via20` in single 158.9 s (381, planned up to its cap). No stage reached its limit in any of the
 three sessions, so whether a stage stopped at its limit on Colab also stops its processes (D-041) was never seen there.
 A test on the CPU covers it.
@@ -4044,15 +4044,18 @@ of the plain kernels in V-015, and half of the limit. Why was not looked into.
 | `via20` | 1628 (1628 to 1630) | 1935 (1927 to 1936) | 1.188 | 941 (939 to 944) | 1036 (1034 to 1043) | 1.101 |
 | `via20-no-probes` | 1726 (1711 to 1726) | 1914 (1914 to 1917) | 1.109 | 989 (989 to 989) | 1062 (1058 to 1065) | 1.074 |
 
-- **The gain is large only on the vias with their probes:** 1.391 on `via80` and 1.188 on `via20` in single. Without
-  the probes it is 1.107 and 1.109. The rest comes from one launch for all probes in place of 60. On the boxes, which
-  have no probes, only the table is left: 1.126 to 1.184 in single and 1.008 to 1.083 in double on those above.
+- **The gain is by far the largest on `via80`:** 1.391 in single and 1.245 in double. Without the probes it is 1.107
+  and 1.071, so most of it comes from one launch for all probes in place of 60. On `via20`, with four times the points,
+  the same launches weigh less: 1.188 in single, 1.109 without the probes. On the boxes, which have no probes, only the
+  table is left. There `box-cpml` gains 1.126 to 1.184 in single, up to nearly as much as `via20`, and 1.008 to 1.083
+  in double.
 - **On large boxes in double the final solver gains next to nothing:** 1.011 on `box-pec` 256³ and 1.008 on `box-cpml`
   320³, where the ranges of the two solvers overlap. With 1.028 on `box-pec` 128³ these are the three curves below the
   1.03 that D-036 asks for "helped". No case got slower.
 - **These gains are weaker evidence than the pairs of V-016.** Five runs of plain come first, then five of final
-  (D-049). There is no noise band, and plain took 2.3 and 2.5 % longer after all curves than before them (T34). So a
-  gain of a few percent may be partly drift, in either direction.
+  (D-049), and there is no noise band. Plain took 2.3 and 2.5 % longer after all curves than before them (T34). As
+  final always ran after plain, a slowdown like this makes a gain look smaller. But the drift within one case was not
+  measured, so a gain of a few percent may be wrong by as much in either direction.
 - **The numbers of the final solver are these, not the 1.557 of V-016.** That combination also had padded rows, which
   were removed.
 - **Rows.** Rows of 256 points are 1.176 and 1.223 times as fast per point as rows of 255 and 257 with the plain
@@ -4188,7 +4191,7 @@ record probes are not in it.
 | D-036: rounding may keep `via20` in single from becoming quiet | quiet after 32000 and 34000 steps | did not happen |
 | D-049: the final solver takes more than 2 % above its count on `box-cpml` 256³ in single | 2.44 %, an excess of 12 MiB, against 14 MiB for plain | holds |
 | D-049: the planned time of the curves may be too short | 569.7 s against 556 | holds, by 14 s |
-| V-016: what joined probes and the table gain without padded rows was not measured | 1.391 and 1.245 on `via80`, 1.188 and 1.101 on `via20`, 1.184 and 1.033 on `box-cpml` 256³ (single and double) | now known, but not in pairs |
+| V-016: joined probes and the table together, without padded rows, were not timed against plain | 1.391 and 1.245 on `via80`, 1.188 and 1.101 on `via20`, 1.184 and 1.033 on `box-cpml` 256³ (single and double) | now known, but not in pairs; what the probes gain next to the table alone was not timed in pairs either |
 
 *The neighbors along x.* D-036 predicted the bytes "less those of psi". V-015 compared them with psi left in. With the
 counted psi taken out, session 1 gives 0.7 B in single, and 4.3 and 11.0 B in double. So in double the bytes grow in
@@ -4253,8 +4256,8 @@ the arithmetic counts for more. That is not proved (V-017).
   the same excess is a larger part of fewer bytes. This was known from session 2 and is reported, not tested (D-049).
 - The benchmark on the idle laptop was dropped before it ran, and with it the trial of compiler flags (D-051).
 - Three kernels were written before the first profile, against the order of D-036 (V-015).
-- What stayed was decided in the pairs of session 2. The final solver is one that session 2 did not time as such, since
-  its combination also had padded rows. Session 3 timed it, but not in pairs (D-049).
+- What stayed was decided in the pairs of session 2. The final solver was timed there only against the combination with
+  padded rows, not against plain. Session 3 timed it against plain, but not in pairs (D-049).
 
 **Limits of the results, and what was not measured:**
 

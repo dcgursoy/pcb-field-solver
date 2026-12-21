@@ -796,8 +796,8 @@ def speedup_part(folders):
         " one point at a time, not hand-vectorized. A vectorized code or a larger CPU would narrow"
         " the gap. Of the numbers of threads measured on a CPU, the one at which it was fastest is"
         " taken, not all threads (D-036, D-050). NumPy is a row of its own. The last column is the"
-        " ratio of the two medians. The CPU's range, from the slowest to the fastest of five runs,"
-        " is wide."
+        " ratio of the two medians. The CPU's range goes from the slowest to the fastest of five"
+        " runs. That of the C++ solver is wide."
     )
     lines.append("")
     for name, folder in folders.items():

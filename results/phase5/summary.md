@@ -251,7 +251,7 @@ Same session, not paired, no noise band: `curve()` in `scripts/bench_fdtd.py` ti
 
 ## GPU against CPU
 
-Equal precision, case and starting fields. The C++ solver is plain multithreaded C++, one point at a time, not hand-vectorized. A vectorized code or a larger CPU would narrow the gap. Of the numbers of threads measured on a CPU, the one at which it was fastest is taken, not all threads (D-036, D-050). NumPy is a row of its own. The last column is the ratio of the two medians. The CPU's range, from the slowest to the fastest of five runs, is wide.
+Equal precision, case and starting fields. The C++ solver is plain multithreaded C++, one point at a time, not hand-vectorized. A vectorized code or a larger CPU would narrow the gap. Of the numbers of threads measured on a CPU, the one at which it was fastest is taken, not all threads (D-036, D-050). NumPy is a row of its own. The last column is the ratio of the two medians. The CPU's range goes from the slowest to the fastest of five runs. That of the C++ solver is wide.
 
 - The CPU of `colab_s1`: Intel Xeon CPU @ 2.00GHz, 2 vCPUs. Not timed on it, so without a ratio: box-cpml-192, box-cpml-256, box-cpml-320, via80-no-probes, via20, via20-no-probes, box-pec-64, box-pec-128, box-pec-256, rows-255, rows-256, rows-257.
 - The CPU of `colab_s3`: Intel Xeon CPU @ 2.00GHz, 2 vCPUs. Not timed on it, so without a ratio: box-cpml-192, box-cpml-256, box-cpml-320, via80-no-probes, via20, via20-no-probes, box-pec-64, box-pec-128, box-pec-256, rows-255, rows-256, rows-257.
