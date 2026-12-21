@@ -406,6 +406,25 @@ FEXT on the microstrip keeps growing with length, because the odd mode is faster
 100 mm at s = w they drift 69 ps apart. In the stripline both modes have the same speed, and the small FEXT
 that is left comes from the mismatch to 50 ohm.
 
+![Peak crosstalk against the gap](figures/phase6_crosstalk_vs_spacing.png)
+
+Peak crosstalk against the gap s between the edges of the two traces, in widths w of the trace, for the same step and
+the same resistors. The points are the values of the table. The lines come from the 2D solver alone, so they do not
+change with frequency. On L1 the points do include that change, from the 3D solver, and the lines are within 0.1 % of the
+step of them. On L3 the points are static too, so there they are no separate check. NEXT is shown at 100 mm; beyond
+about 20 mm it no longer depends on the length.
+
+- **Gaps.** The L3 trace is 2.1 times as wide as the L1 trace, so equal s / w is not an equal distance. At a gap of about
+  0.3 mm the stripline pair has 6.3 % of NEXT (s = w) and the microstrip pair 3.2 % (s = 2 w).
+- **NEXT.** Between two planes it falls exponentially with the gap, on the microstrip only about as a power of the
+  distance. So the stripline has less NEXT once the gap is wider than about 0.9 mm. At s = 3 w the microstrip still has
+  1.8 % of NEXT, and 15 % of FEXT over 100 mm.
+- **FEXT of the stripline** comes only from the small mismatch to 50 ohm. It is not drawn beyond 2.25 w. It passes
+  through zero near 3 w, and after that it only shows that the width, rounded to 1 µm, misses 50 ohm by 0.012 %.
+
+The figure is from `analysis/phase6_crosstalk_vs_spacing.py`. The numbers, with their signs and the gaps in mm, are in
+[results/phase6/crosstalk_vs_spacing.csv](results/phase6/crosstalk_vs_spacing.csv).
+
 The model has no losses. Their effect on long lines was not computed.
 
 ## Results: a via with and without return vias
@@ -449,10 +468,30 @@ larger than the uncertainty at each frequency of the table. A TDR from L1 with a
 from the line. The reflection is that on the model's line; it is converted to ohms with the published 49.9 ohm
 of the L1 line.
 
-The planes of the model are infinite. On a real board the wave between them comes back from the edges and from
-other vias, which this model leaves out. Without return vias S approaches that of a plain wire only slowly
-towards f = 0, as ω ln ω, and below 0.25 GHz the TDR uses a straight line between the two. All rows are
-in [via_converge_return.md](results/phase4/via_converge_return.md),
+![One frame of the animation of the via](figures/phase6_via_field.png)
+
+One frame of the [animation at the top of this page](figures/phase6_via_field.gif), 62.5 ps after its first one. A pulse
+comes in on L1 (from the left), goes down the via and leaves on L6 (to the right). Left: without return vias. Right: with
+two return vias, at the same time. The upper pictures are a side view through the traces, with the heights drawn 2.5
+times larger; the lower ones are a top view halfway between the planes L2 and L4. L3 has no copper in this model. The
+color is the vertical electric field Ey, red up and blue down, for a pulse of 1 V on L1. The pulse has a positive and a
+negative half, so the rings change color. The scale is linear and the same everywhere, and it ends at ±0.3 V/mm. Stronger
+fields are clipped and get the darkest color: those at the traces (about 11 V/mm under them) and, during the animation,
+the wave close to the via (up to about 0.6 V/mm without and 0.5 V/mm with return vias).
+
+With return vias the wave is about half as strong: 4 mm from the via its peak is 0.17 instead of 0.29 V/mm along the
+traces, and 0.13 instead of 0.27 V/mm across them. It does not disappear, because the pulse is very short (its spectrum
+peaks near 12 GHz) and two return vias help less at high frequencies, as the table shows.
+`analysis/phase6_animation.py` makes the animation on cells of 80 µm. It is a picture; the numbers in the table come from
+the finer runs.
+
+The model has no losses, and its planes are infinite. On a real board the wave between them comes back from the edges and
+from other vias, which this model leaves out. The model also treats the power plane L4 as a ground and lets the return
+vias join it to L2 and L5, which on a real board would be a short circuit.
+
+Without return vias S approaches that of a plain wire only slowly towards f = 0, as ω ln ω, and below 0.25 GHz the TDR
+uses a straight line between the two. All rows are in
+[via_converge_return.md](results/phase4/via_converge_return.md),
 [via_converge_none.md](results/phase4/via_converge_none.md) and, with the uncertainties,
 [via_converge_uncertainty.md](results/phase4/via_converge_uncertainty.md). Those of the first set of grids are in
 [via.md](results/phase4/via.md) and [via_uncertainty.md](results/phase4/via_uncertainty.md).
