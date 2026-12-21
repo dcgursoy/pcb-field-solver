@@ -2585,6 +2585,12 @@ compared with the laptop (Intel Core Ultra 7 258V, 8 threads) and with the CPU o
 a row of its own. The C++ solver is called what it is: plain multithreaded C++, one point at a time, not
 hand-vectorized. A vectorized CPU code would narrow the gap, and the README has to say so.
 
+**The threads of the CPU in the speedup (2026-12-21).** Above, the T4 is compared with the laptop's 8 threads, that
+is, with all threads of a CPU, as section 2.3 of the plan said. The user decided on 2026-12-21 that the speedup of
+the GPU over a CPU in the report uses, of the numbers of threads measured on that CPU, the one at which it was
+fastest, not all threads. This is a change to the plan, made after sessions 1 and 2 and before session 3. It changes
+which CPU time a speedup divides, not what is measured.
+
 **A trial of compiler flags for the C++ solver:** `-march=x86-64-v3 -ffp-contract=off`, on the idle laptop. The
 flags are adopted for all CPU numbers if they gain at least 20 % on both `box-cpml` 128³ and `via80`, and the
 solver stays identical to NumPy.
