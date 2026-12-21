@@ -113,6 +113,54 @@ The details are in the [design log](docs/design_log.md), D-029 to D-035.
 
 ## Validation
 
+### Overview of all tests
+
+One row per group of tests. "Worst result" is the one closest to its limit, with the limit in brackets. The area links to
+the detailed table. From T1 on, the limits were fixed before the runs. A few tests missed them at first and passed after
+a fix or with a larger model; the limits stayed, and the sections below say which tests these are. "Report" means that
+there is no limit, so nothing to pass. The rows of the CUDA solver are from its last session on a GPU; the tests passed in
+the two earlier ones too.
+
+| Area | Tests | What is tested | Reference | Worst result (limit) | Result |
+|---|---|---|---|---|---|
+| [2D solver](#2d-impedance-solver-1) | exact cases | impedance of striplines and pairs, capacitance of a square coax, 13 comparisons | conformal mapping, Cohn | 0.0028 % (0.01 %) | pass |
+| | thin microstrips and pairs | impedance and eps_eff, 27 comparisons | Hammerstad-Jensen, Kirschning-Jansen | 0.1773 % (0.21 %) | pass |
+| | thick striplines | impedance, 5 comparisons | Wheeler's approximate formula | 0.5840 % (0.51 %) | **2 of 5 fail** |
+| | thick microstrips | impedance and eps_eff, 6 comparisons | Hammerstad-Jensen, error not known | 0.4889 % (none) | report |
+| | grid | order at which the error shrinks | theory: 1 for thin, 1.333 for thick traces | 1.003; 1.346 (none) | report |
+| [3D solver](#3d-solver-1) | waves | wave speed and dispersion | speed of light, theory of the Yee grid | 0.069 % (0.1 %) | pass |
+| | cavities | resonances, empty and with a dielectric | analytical frequencies, theory of the Yee grid | 1.3 % (2 %) | pass |
+| | absorbing layer | reflection | grid without reflections, update equations | -41 dB (-40 dB) | pass |
+| | C++ solver | all fields after 1000 steps | NumPy | identical (identical) | pass |
+| [Lines and ports](#lines-ports-and-s-parameters-1) | T1, T7, T12 | impedance and eps_eff of uniform lines and a pair | 2D solver on the same grid | 3.6e-6 (2e-4) | pass |
+| | T2 | single precision | double precision | 9.4e-7 (3e-4) | pass |
+| | T3 | four mistakes put into the measurement of S | known waves | each is found | pass |
+| | T4, T5, T5b, T5c | S of a short and of a section of another dielectric; reciprocity | exact chain of the grid, ideal junctions | 2.53e-4 (2e-3) | pass |
+| | T6 | a line with losses | exact lossy line of the grid | 5.41e-10 (1e-8) | pass |
+| | T8, T9, T10 | distance of the source, size of the cells, size of the box | the same line with each of them changed | 1.35e-4 (3e-4) | pass |
+| | T11 | rise of eps_eff with frequency | Kirschning-Jansen 1982 | 0.514 % (0.7 %) | pass |
+| | T13 | impedance, eps_eff and S | openEMS, same mesh, our evaluation | 5.11e-6 (5e-4) | pass |
+| | T14 | the same | openEMS, same mesh, its own evaluation | 5.33e-3 (0.02) | pass |
+| [Crosstalk and vias](#crosstalk-and-vias-1) | T15, T16 | formulas for S of a pair, crosstalk in time, TDR | exact solutions | in the test suite | pass |
+| | T17, T18 | modes of coupled pairs | 2D solver on the same grid | 1.48e-6 (2e-4) | pass |
+| | T19, T20 | the same: distance of the source, size of the cells | the same pair with each of them changed | 2.01e-4 (5e-4) | pass |
+| | T21 | plateau of NEXT; growth of FEXT with length | exact plateau; twice the length, twice the peak | 0.0103 (0.1) | pass |
+| | T22 | geometry of the via model | the specified sizes | in the test suite | pass |
+| | T23 | the lines of the via model | farther planes, mirror symmetry, higher frequencies | 5.73e-5 (2e-4) | pass |
+| | T24, T25, T26 | S of the via: reciprocity, no gain, position of the ports | S12 = S21, no power gained; nearer planes | 1.43e-4 (1e-3) | pass |
+| | T27 | S of the via with return vias towards f = 0 | a perfect wire | 1.75e-4 (5e-3) | pass |
+| | T28 | S of the via on finer grids | the next coarser grid | 1.61e-2, on the finest grids 1.38e-2 (1e-2) | **fails** |
+| | T29 | S of the via with return vias | openEMS, same mesh | 3.23e-5 (5e-3) | pass |
+| [CUDA solver](#cuda-solver) | T30a, T30b, T30c | all fields after 1000 steps, also with other launches | NumPy; the plain kernels | 2.13e-5 (1e-4) | pass |
+| | T31 | the same in a build without fused multiply-adds | NumPy | identical (identical) | pass |
+| | T32, T32b | S of the via, from the model to S | the C++ solver in double | 1.457e-4 (3e-4) | pass |
+| | T33 | all fields in every benchmark | the plain kernels | 5.56e-6 (2e-5) | pass |
+| | T34 | the timing: twice the steps, and end against start of a session | twice the time; the same speed | 2.5 % (5 %) | pass |
+| | T35 | GPU memory of the plain solver | bytes counted from its arrays | 1.69 % (2 %) | pass |
+
+A reference on the same mesh checks the implementation, not whether the grid is fine enough. That is what T9, T20 and T28
+are for. No result has been compared with a measured board.
+
 ### 2D impedance solver
 
 Largest difference between the solver and each reference, from `analysis/phase1_validation.py`. All
@@ -137,9 +185,9 @@ microstrip with a dielectric is derived from two quoted errors: 0.03 % for Z0 in
 for eps_eff. All pairs in the table have infinitely thin traces. Closely coupled pairs with real copper
 thickness use the same code but have not been compared with a published result.
 
-Two of the five
-comparisons with Wheeler's formula exceed it. For one of the two there is also an exact result, which
-agrees with the solver and not with the formula ([design log](docs/design_log.md), V-003).
+The limit of each comparison is the quoted error plus 0.01 % for the solver. Two of the five comparisons with Wheeler's
+formula exceed it. For one of the two there is also an exact result, which agrees with the solver and not with the
+formula ([design log](docs/design_log.md), V-003).
 
 ![Error against cell size and box size](figures/phase1_convergence.png)
 
@@ -182,16 +230,8 @@ The absorbing layer has a known limitation: it needs distance from the near fiel
 pulse in the table passes by only 1 dB, and slower pulses from a source that close miss the limit
 ([design log](docs/design_log.md), D-011).
 
-The CUDA solver is compared with NumPy on a problem that uses every feature of the solver, started from random
-fields. The values are those of the final kernels of Phase 5 (see [Performance](#performance)), from session 3 on a
-Tesla T4, commit d118d57. Largest difference of any field value after 1000 steps, relative to the largest field
-value, over four sets of boundaries (`analysis/phase2_cuda_vs_numpy.py`,
-[all cases](results/phase5/colab_s3/cuda_vs_numpy.csv)):
-
-| Precision | Limit | Largest difference |
-|---|---|---|
-| Single | 1e-4 | 2.13e-5 |
-| Double | 1e-12 | 3.69e-14 |
+The C++ solver gives the same numbers as NumPy, bit for bit, on a problem that uses every feature of the solver (1000
+steps from random fields, both precisions). How far the CUDA solver is from NumPy is [below](#cuda-solver).
 
 ### Lines, ports and S-parameters
 
@@ -271,7 +311,8 @@ GHz for the other via tests.
 | T28, first grids | via without return vias | same | S | 1e-2 | **1.25e-2, fails** |
 | T28, second grids | via with return vias | cells of 20 µm against 40 µm | S | 1e-2 | **1.38e-2, fails** |
 | T28, second grids | via without return vias | same | S | 1e-2 | **1.02e-2, fails** |
-| T29 | via with return vias | openEMS, same mesh, our fit of its records | S | 5e-3 | 3.23e-5 |
+| T29 | via with return vias | openEMS, same mesh, our fit of its records | S, 1 to 20 GHz | 5e-3 | 3.23e-5 |
+| T29 | via without return vias | same | S, 1 to 20 GHz | none, report | 1.28e-4 |
 
 T28 fails in S11 at 20 GHz, in both cases and on both sets of grids. The first set was 80, 56.6 and 40 µm. Its
 last step adds cells between the trace and its plane (2 at 56.6 µm, 4 at 40 µm) but none in x and z at the
@@ -283,6 +324,36 @@ at the copper, and it misses the limit as well (D-035, V-014). Up to 10 GHz the 
 What these tests do not cover: no published reference was used for how the two modes of a microstrip pair
 change with frequency. openEMS gets the same boxes and the same mesh, so T29 confirms the
 implementation, not the geometry or the convergence of the grid.
+
+### CUDA solver
+
+From session 3 on a Tesla T4, commit d118d57, with the final kernels of Phase 5 (see [Performance](#performance)). The
+limits were fixed before the first measurement of Phase 5 (D-036). The files are in
+[colab_s3](results/phase5/colab_s3/), the summary of all sessions in [summary.md](results/phase5/summary.md). Differences
+of fields are relative to the largest field value. "Test" in the last column means that the case is a GPU test of the
+pytest suite.
+
+The model of T30 and T31 uses every feature of the solver and starts from random fields. It runs for 1000 steps with
+each of four sets of boundaries.
+
+| Test | Case | Reference | Measure | Limit | Largest difference |
+|---|---|---|---|---|---|
+| T30a | final solver, single; double | NumPy | every field value | 1e-4; 1e-12 | 2.13e-5; 3.69e-14 |
+| T30b | other launches: joined probes, shapes of the blocks | plain kernels | fields and probes | identical | test |
+| T30c | coefficients in single, fields in double (sessions 1 and 2, change not kept) | NumPy in double | fields and probes | 1e-4 | test |
+| T31 | build without fused multiply-adds, 72 cases | NumPy | fields and probes | identical | identical |
+| T32 | `via80`, double; single | published S of the C++ solver in double | S, 0.25 to 20 GHz | 1e-8; 3e-4 | 6.845e-10; 1.457e-4 |
+| T32b | `via20`, double | same | S, 0.25 to 20 GHz | 1e-8 | 6.944e-10 |
+| T33 | final solver in 27 comparisons, 200 steps, single; double | plain kernels | fields and probes | 2e-5; 5e-14 | 5.56e-6; 1.02e-14 |
+| T34 | plain solver, 256³ points | twice the time | time of 2N steps over N steps | 2 within 3 % | 2.004 |
+| T34 | same, single; double | speed at the start of the session | time at the end over time at the start | 1 within 5 % | 1.023; 1.025 |
+| T35 | plain solver, 256³ points | bytes counted from its arrays | GPU memory | 2 % | 1.69 % |
+
+`via80` and `via20` are the via with return vias on cells of 80 and 20 µm. In double both took the same number of steps
+as the published runs, which T32 and T32b also ask for. T35 holds only the plain solver. The final one takes 2.44 % more
+than counted on the same box in single, because the same excess is a larger part of fewer bytes. That was known before
+session 3 and is reported, not tested (D-049). NVIDIA's compute-sanitizer found no memory errors in the 53 GPU tests, and
+it did find a mistake put in on purpose.
 
 ## Results: the example board
 
@@ -520,7 +591,7 @@ the code (D-048).
   boundaries in two precisions. This build ran at up to 3.4 % lower speed in session 1, measured with the plain
   kernels, so it is used for tests only.
 - **The normal build** differs from NumPy by at most 2.13e-5 in single and 3.69e-14 in double after 1000 steps
-  ([Validation](#3d-solver-1)).
+  ([Validation](#cuda-solver)).
 - **The via, from the model to S,** against the published S of the C++ solver. In double the largest change is 6.845e-10
   on `via80` and 6.944e-10 on `via20` (limit 1e-8), with the same number of steps. In single it is 1.457e-4 on `via80`
   (limit 3e-4) and 1.374e-4 on `via20` (reported, no limit). `via20` in double took 235.2 s from the model to S,

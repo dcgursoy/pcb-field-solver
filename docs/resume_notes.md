@@ -2,7 +2,7 @@
 
 Four candidate resume bullets and ten interview questions with answers. Every number comes from a file or a log entry
 in this repository, named below it. D-, V- and B-numbers are entries of the [design log](design_log.md); T-numbers are
-tests, listed in the [README](../README.md) (T1 to T29) and in D-036 (T30 to T35).
+tests, listed in the [README](../README.md).
 
 ## Resume bullets
 
