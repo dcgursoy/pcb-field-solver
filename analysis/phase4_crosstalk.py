@@ -423,14 +423,17 @@ def published_modes():
     return modes
 
 
-def phase1_modes():
-    """Phase 1's static modes of every pair, in the box 300 h away: {(line, k): (even, odd)}."""
+def phase1_modes(spacings=SPACINGS):
+    """Phase 1's static modes of every pair at s = k w, in the box 300 h away.
+
+    Returns {(line, k): (even, odd)}.
+    """
     board = stackup.load_stackup(BOARD)
     l1_width = board.line(L1).width
     l3_board = board_stackup()
     l3_width = se50_l3_width(l3_board)
     modes = {}
-    for k in SPACINGS:
+    for k in spacings:
         for line, section in (
             ("l1", stackup.line_section(board, L1, spacing=k * l1_width)),
             ("l3", stackup.line_section(l3_board, SE50_L3, width=l3_width, spacing=k * l3_width)),
