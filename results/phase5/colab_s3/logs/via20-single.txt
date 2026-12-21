@@ -1,0 +1,2 @@
+wrote /content/pcb-field-solver/phase5_output/colab_s3/via20_cuda_float32_s.csv
+device cuda, fused_multiply_adds True, via via20, precision float32, points 3031950, materials 4, probe_launches_per_step 1, steps_l1 32000, steps_l6 34000, published_steps_l1 32000, published_steps_l6 32000, quiet True, change 0.0001374, at_ghz 0.25, entry S22, limit , run_seconds 105.0, model_to_s_seconds 157.6, test , result report

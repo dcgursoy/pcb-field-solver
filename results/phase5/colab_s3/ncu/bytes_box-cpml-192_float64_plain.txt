@@ -1,0 +1,13 @@
+==WARNING== Note: Running with unmodified GPU clocks. If not controlled otherwise, profiling results may be inconsistent.
+==PROF== Connected to process 9432 (/usr/bin/python3.13)
+==PROF== Disconnected from process 9432
+==PROF== Report: /content/pcb-field-solver/phase5_output/colab_s3/ncu/bytes_box-cpml-192_float64_plain.ncu-rep
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Body Item Label","Metric Name","Metric Unit","Metric Value"
+"0","9432","python3.13","127.0.0.1","void update_h_kernel<double>(View<T1>)","1","7","(32, 4, 1)","(6, 48, 192)","0","7.5","Command line profiler metrics","","dram__bytes_read.sum","byte","460,951,136"
+"0","9432","python3.13","127.0.0.1","void update_h_kernel<double>(View<T1>)","1","7","(32, 4, 1)","(6, 48, 192)","0","7.5","Command line profiler metrics","","dram__bytes_write.sum","byte","234,053,280"
+"0","9432","python3.13","127.0.0.1","void update_h_kernel<double>(View<T1>)","1","7","(32, 4, 1)","(6, 48, 192)","0","7.5","Command line profiler metrics","","l1tex__t_sector_hit_rate.pct","%","51.84"
+"0","9432","python3.13","127.0.0.1","void update_h_kernel<double>(View<T1>)","1","7","(32, 4, 1)","(6, 48, 192)","0","7.5","Command line profiler metrics","","lts__t_sector_hit_rate.pct","%","53.71"
+"1","9432","python3.13","127.0.0.1","void update_e_kernel<double>(View<T1>)","1","7","(32, 4, 1)","(6, 48, 192)","0","7.5","Command line profiler metrics","","dram__bytes_read.sum","byte","963,055,744"
+"1","9432","python3.13","127.0.0.1","void update_e_kernel<double>(View<T1>)","1","7","(32, 4, 1)","(6, 48, 192)","0","7.5","Command line profiler metrics","","dram__bytes_write.sum","byte","237,229,408"
+"1","9432","python3.13","127.0.0.1","void update_e_kernel<double>(View<T1>)","1","7","(32, 4, 1)","(6, 48, 192)","0","7.5","Command line profiler metrics","","l1tex__t_sector_hit_rate.pct","%","38.44"
+"1","9432","python3.13","127.0.0.1","void update_e_kernel<double>(View<T1>)","1","7","(32, 4, 1)","(6, 48, 192)","0","7.5","Command line profiler metrics","","lts__t_sector_hit_rate.pct","%","29.82"

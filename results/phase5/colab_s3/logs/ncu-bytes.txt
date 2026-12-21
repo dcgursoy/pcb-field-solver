@@ -1,0 +1,36 @@
+profile box-cpml-192 float32 plain: 0, pass
+    update_e_kernel: 62.94 B read and 17.02 B written per point
+    update_h_kernel: 35.14 B read and 16.94 B written per point
+profile box-cpml-192 float32 final: 0, pass
+    update_e_table_kernel: 36.88 B read and 16.48 B written per point
+    update_h_kernel: 35.18 B read and 16.97 B written per point
+profile box-cpml-192 float64 plain: 0, pass
+    update_e_kernel: 136.1 B read and 33.52 B written per point
+    update_h_kernel: 65.13 B read and 33.07 B written per point
+profile box-cpml-192 float64 final: 0, pass
+    update_e_table_kernel: 77.23 B read and 33.34 B written per point
+    update_h_kernel: 64.89 B read and 33 B written per point
+profile box-cpml-256 float32 plain: 0, pass
+    update_e_kernel: 68.42 B read and 16.27 B written per point
+    update_h_kernel: 34.22 B read and 16.33 B written per point
+profile box-cpml-256 float32 final: 0, pass
+    update_e_table_kernel: 36.99 B read and 15.86 B written per point
+    update_h_kernel: 34.22 B read and 16.29 B written per point
+profile box-cpml-256 float64 plain: 0, pass
+    update_e_kernel: 136 B read and 32.11 B written per point
+    update_h_kernel: 67.49 B read and 31.87 B written per point
+profile box-cpml-256 float64 final: 0, pass
+    update_e_table_kernel: 82.54 B read and 31.82 B written per point
+    update_h_kernel: 66.99 B read and 31.85 B written per point
+profile box-cpml-320 float32 plain: 0, pass
+    update_e_kernel: 69.13 B read and 15.85 B written per point
+    update_h_kernel: 33.75 B read and 15.92 B written per point
+profile box-cpml-320 float32 final: 0, pass
+    update_e_table_kernel: 42.21 B read and 15.47 B written per point
+    update_h_kernel: 33.79 B read and 15.87 B written per point
+profile box-cpml-320 float64 plain: 0, pass
+    update_e_kernel: 134.7 B read and 31.22 B written per point
+    update_h_kernel: 78.89 B read and 30.94 B written per point
+profile box-cpml-320 float64 final: 0, pass
+    update_e_table_kernel: 82.04 B read and 30.95 B written per point
+    update_h_kernel: 78.96 B read and 30.96 B written per point

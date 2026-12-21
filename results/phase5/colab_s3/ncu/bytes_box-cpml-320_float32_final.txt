@@ -1,0 +1,13 @@
+==WARNING== Note: Running with unmodified GPU clocks. If not controlled otherwise, profiling results may be inconsistent.
+==PROF== Connected to process 10358 (/usr/bin/python3.13)
+==PROF== Disconnected from process 10358
+==PROF== Report: /content/pcb-field-solver/phase5_output/colab_s3/ncu/bytes_box-cpml-320_float32_final.ncu-rep
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Body Item Label","Metric Name","Metric Unit","Metric Value"
+"0","10358","python3.13","127.0.0.1","void update_h_kernel<float>(View<T1>)","1","7","(32, 4, 1)","(10, 80, 320)","0","7.5","Command line profiler metrics","","dram__bytes_read.sum","byte","1,107,320,128"
+"0","10358","python3.13","127.0.0.1","void update_h_kernel<float>(View<T1>)","1","7","(32, 4, 1)","(10, 80, 320)","0","7.5","Command line profiler metrics","","dram__bytes_write.sum","byte","520,121,120"
+"0","10358","python3.13","127.0.0.1","void update_h_kernel<float>(View<T1>)","1","7","(32, 4, 1)","(10, 80, 320)","0","7.5","Command line profiler metrics","","l1tex__t_sector_hit_rate.pct","%","57.19"
+"0","10358","python3.13","127.0.0.1","void update_h_kernel<float>(View<T1>)","1","7","(32, 4, 1)","(10, 80, 320)","0","7.5","Command line profiler metrics","","lts__t_sector_hit_rate.pct","%","52.44"
+"1","10358","python3.13","127.0.0.1","void update_e_table_kernel<float>(View<T1>, MaterialView<T1>)","1","7","(32, 4, 1)","(10, 80, 320)","0","7.5","Command line profiler metrics","","dram__bytes_read.sum","byte","1,383,175,040"
+"1","10358","python3.13","127.0.0.1","void update_e_table_kernel<float>(View<T1>, MaterialView<T1>)","1","7","(32, 4, 1)","(10, 80, 320)","0","7.5","Command line profiler metrics","","dram__bytes_write.sum","byte","506,799,072"
+"1","10358","python3.13","127.0.0.1","void update_e_table_kernel<float>(View<T1>, MaterialView<T1>)","1","7","(32, 4, 1)","(10, 80, 320)","0","7.5","Command line profiler metrics","","l1tex__t_sector_hit_rate.pct","%","57.02"
+"1","10358","python3.13","127.0.0.1","void update_e_table_kernel<float>(View<T1>, MaterialView<T1>)","1","7","(32, 4, 1)","(10, 80, 320)","0","7.5","Command line profiler metrics","","lts__t_sector_hit_rate.pct","%","43.86"

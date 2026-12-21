@@ -1,0 +1,83 @@
+T33 box-cpml-64 float32 final: 4.714e-06, pass
+box-cpml-64 float32 plain: median 1627 Mpt/s, 1627 to 1628, 6210 steps
+box-cpml-64 float32 final: median 1832 Mpt/s, 1822 to 1838, 6210 steps
+T33 box-cpml-64 float64 final: 1.019e-14, pass
+box-cpml-64 float64 plain: median 885.3 Mpt/s, 885.2 to 888.7, 3353 steps
+box-cpml-64 float64 final: median 958.7 Mpt/s, 949.8 to 964.2, 3353 steps
+T33 box-cpml-128 float32 final: 5.559e-06, pass
+box-cpml-128 float32 plain: median 1970 Mpt/s, 1966 to 1970, 937 steps
+box-cpml-128 float32 final: median 2268 Mpt/s, 2266 to 2270, 937 steps
+T33 box-cpml-128 float64 final: 8.728e-15, pass
+box-cpml-128 float64 plain: median 1049 Mpt/s, 1049 to 1049, 501 steps
+box-cpml-128 float64 final: median 1120 Mpt/s, 1114 to 1120, 501 steps
+T33 box-cpml-192 float32 final: 4.665e-06, pass
+box-cpml-192 float32 plain: median 2025 Mpt/s, 2025 to 2037, 288 steps
+box-cpml-192 float32 final: median 2352 Mpt/s, 2350 to 2353, 288 steps
+T33 box-cpml-192 float64 final: 9.765e-15, pass
+box-cpml-192 float64 plain: median 1046 Mpt/s, 1036 to 1052, 149 steps
+box-cpml-192 float64 final: median 1098 Mpt/s, 1096 to 1101, 149 steps
+T35 box-cpml-256 float32 plain: 0.01689, pass
+T33 box-cpml-256 float32 final: 5.244e-06, pass
+box-cpml-256 float32 plain: median 1997 Mpt/s, 1984 to 2001, 120 steps
+box-cpml-256 float32 final: median 2363 Mpt/s, 2341 to 2376, 120 steps
+T35 box-cpml-256 float64 plain: 0.001187, pass
+T33 box-cpml-256 float64 final: 9.776e-15, pass
+box-cpml-256 float64 plain: median 1067 Mpt/s, 1064 to 1070, 64 steps
+box-cpml-256 float64 final: median 1102 Mpt/s, 1088 to 1108, 64 steps
+T33 box-cpml-320 float32 final: 5.206e-06, pass
+box-cpml-320 float32 plain: median 1990 Mpt/s, 1982 to 1996, 61 steps
+box-cpml-320 float32 final: median 2242 Mpt/s, 2204 to 2251, 61 steps
+T33 box-cpml-320 float64 final: 1.007e-14, pass
+box-cpml-320 float64 plain: median 1043 Mpt/s, 1038 to 1044, 32 steps
+box-cpml-320 float64 final: median 1051 Mpt/s, 1041 to 1056, 32 steps
+T33 via80 float32 final: 1.096e-06, pass
+via80 float32 plain: median 1234 Mpt/s, 1233 to 1236, 1681 steps
+via80 float32 final: median 1716 Mpt/s, 1694 to 1722, 1681 steps
+T33 via80 float64 final: 1.684e-15, pass
+via80 float64 plain: median 795.6 Mpt/s, 793.5 to 795.9, 1074 steps
+via80 float64 final: median 990.6 Mpt/s, 989.9 to 997.3, 1074 steps
+T33 via80-no-probes float32 final: 1.096e-06, pass
+via80-no-probes float32 plain: median 1608 Mpt/s, 1608 to 1609, 2195 steps
+via80-no-probes float32 final: median 1780 Mpt/s, 1778 to 1781, 2195 steps
+T33 via80-no-probes float64 final: 1.684e-15, pass
+via80-no-probes float64 plain: median 952.8 Mpt/s, 952.3 to 952.9, 1307 steps
+via80-no-probes float64 final: median 1020 Mpt/s, 1018 to 1024, 1307 steps
+T33 via20 float32 final: 5.974e-07, pass
+via20 float32 plain: median 1628 Mpt/s, 1628 to 1630, 536 steps
+via20 float32 final: median 1935 Mpt/s, 1927 to 1936, 536 steps
+T33 via20 float64 final: 1.374e-15, pass
+via20 float64 plain: median 941.3 Mpt/s, 939.1 to 944.2, 306 steps
+via20 float64 final: median 1036 Mpt/s, 1034 to 1043, 306 steps
+T33 via20-no-probes float32 final: 5.974e-07, pass
+via20-no-probes float32 plain: median 1726 Mpt/s, 1711 to 1726, 569 steps
+via20-no-probes float32 final: median 1914 Mpt/s, 1914 to 1917, 569 steps
+T33 via20-no-probes float64 final: 1.374e-15, pass
+via20-no-probes float64 plain: median 989.1 Mpt/s, 988.7 to 989.5, 326 steps
+via20-no-probes float64 final: median 1062 Mpt/s, 1058 to 1065, 326 steps
+T33 box-pec-64 float32 final: 1.486e-06, pass
+box-pec-64 float32 plain: median 2246 Mpt/s, 2245 to 2248, 8554 steps
+box-pec-64 float32 final: median 2597 Mpt/s, 2595 to 2597, 8554 steps
+T33 box-pec-64 float64 final: 2.726e-15, pass
+box-pec-64 float64 plain: median 1200 Mpt/s, 1199 to 1200, 4550 steps
+box-pec-64 float64 final: median 1244 Mpt/s, 1243 to 1244, 4550 steps
+T33 box-pec-128 float32 final: 1.529e-06, pass
+box-pec-128 float32 plain: median 2373 Mpt/s, 2361 to 2374, 1127 steps
+box-pec-128 float32 final: median 2713 Mpt/s, 2712 to 2717, 1127 steps
+T33 box-pec-128 float64 final: 3.136e-15, pass
+box-pec-128 float64 plain: median 1232 Mpt/s, 1231 to 1232, 589 steps
+box-pec-128 float64 final: median 1267 Mpt/s, 1264 to 1270, 589 steps
+T33 box-pec-256 float32 final: 1.624e-06, pass
+box-pec-256 float32 plain: median 2233 Mpt/s, 2225 to 2244, 134 steps
+box-pec-256 float32 final: median 2638 Mpt/s, 2613 to 2654, 134 steps
+T33 box-pec-256 float64 final: 3.052e-15, pass
+box-pec-256 float64 plain: median 1179 Mpt/s, 1177 to 1181, 70 steps
+box-pec-256 float64 final: median 1193 Mpt/s, 1191 to 1197, 70 steps
+T33 rows-255 float32 final: 1.673e-06, pass
+rows-255 float32 plain: median 1995 Mpt/s, 1994 to 1996, 478 steps
+rows-255 float32 final: median 2204 Mpt/s, 2204 to 2225, 478 steps
+T33 rows-256 float32 final: 1.607e-06, pass
+rows-256 float32 plain: median 2346 Mpt/s, 2345 to 2354, 562 steps
+rows-256 float32 final: median 2685 Mpt/s, 2681 to 2687, 562 steps
+T33 rows-257 float32 final: 1.573e-06, pass
+rows-257 float32 plain: median 1918 Mpt/s, 1909 to 1920, 457 steps
+rows-257 float32 final: median 2080 Mpt/s, 2072 to 2089, 457 steps

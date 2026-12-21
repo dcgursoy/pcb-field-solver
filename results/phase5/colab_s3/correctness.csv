@@ -1,0 +1,70 @@
+commit,session,started,stage,machine,device,threads,attempt,fused_multiply_adds,x86_64_v3,case,points,precision,test,variant,value,limit,result
+d118d57a1610,colab_s3,2026-12-21T16:14:52.499965+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T35,plain,0.01688666660760461,0.02,pass
+d118d57a1610,colab_s3,2026-12-21T16:14:52.499965+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T34 2N over N,plain,2.0010088425082193,0.03,pass
+d118d57a1610,colab_s3,2026-12-21T16:14:52.499965+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T35,plain,-2.1187706536084052e-05,0.02,pass
+d118d57a1610,colab_s3,2026-12-21T16:14:52.499965+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T34 2N over N,plain,2.003499091268641,0.03,pass
+d118d57a1610,colab_s3,2026-12-21T16:15:52.810617+00:00,triad,Tesla T4,cuda,,,True,,triad,67108864,float32,triad values,,0.0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-cpml-64,262144,float32,T33,final,4.71405610369402e-06,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-cpml-64,262144,float64,T33,final,1.0187803691898297e-14,5e-14,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-cpml-128,2097152,float32,T33,final,5.559410965361167e-06,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-cpml-128,2097152,float64,T33,final,8.727839693776798e-15,5e-14,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-cpml-192,7077888,float32,T33,final,4.66512710772804e-06,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-cpml-192,7077888,float64,T33,final,9.764714592417138e-15,5e-14,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T35,plain,0.01688666660760461,0.02,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T33,final,5.243653504294343e-06,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T35,plain,0.001186516173045394,0.02,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T33,final,9.775525865403039e-15,5e-14,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-cpml-320,32768000,float32,T33,final,5.205601610214217e-06,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-cpml-320,32768000,float64,T33,final,1.0070647874815775e-14,5e-14,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,via80,731320,float32,T33,final,1.0955590141747962e-06,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,via80,731320,float64,T33,final,1.683527397112837e-15,5e-14,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,via80-no-probes,731320,float32,T33,final,1.0955590141747962e-06,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,via80-no-probes,731320,float64,T33,final,1.683527397112837e-15,5e-14,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,via20,3031950,float32,T33,final,5.973853376417537e-07,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,via20,3031950,float64,T33,final,1.3738645437652469e-15,5e-14,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,via20-no-probes,3031950,float32,T33,final,5.973853376417537e-07,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,via20-no-probes,3031950,float64,T33,final,1.3738645437652469e-15,5e-14,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-pec-64,262144,float32,T33,final,1.4863264823361533e-06,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-pec-64,262144,float64,T33,final,2.725803251982372e-15,5e-14,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-pec-128,2097152,float32,T33,final,1.5287143924069824e-06,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-pec-128,2097152,float64,T33,final,3.1364506609446718e-15,5e-14,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-pec-256,16777216,float32,T33,final,1.6235959492405527e-06,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,box-pec-256,16777216,float64,T33,final,3.0515680238411704e-15,5e-14,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,rows-255,4177920,float32,T33,final,1.6734395558160031e-06,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,rows-256,4194304,float32,T33,final,1.6070005131041398e-06,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:16:01.694440+00:00,curves,Tesla T4,cuda,,,True,,rows-257,4210688,float32,T33,final,1.5727423487987835e-06,2e-05,pass
+d118d57a1610,colab_s3,2026-12-21T16:25:31.389347+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T35,plain,0.01688666660760461,0.02,pass
+d118d57a1610,colab_s3,2026-12-21T16:25:31.389347+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T34 2N over N,plain,2.0024140711076432,0.03,pass
+d118d57a1610,colab_s3,2026-12-21T16:25:31.389347+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,T34 end over start,plain,1.0229965144457338,0.05,pass
+d118d57a1610,colab_s3,2026-12-21T16:25:31.389347+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T35,plain,-2.1187706536084052e-05,0.02,pass
+d118d57a1610,colab_s3,2026-12-21T16:25:31.389347+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T34 2N over N,plain,2.0040386126322454,0.03,pass
+d118d57a1610,colab_s3,2026-12-21T16:25:31.389347+00:00,steady,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,T34 end over start,plain,1.0247725594432537,0.05,pass
+d118d57a1610,colab_s3,2026-12-21T16:34:24.615210+00:00,triad,Tesla T4,cuda,,,True,,triad,67108864,float32,profile,plain,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:34:24.615210+00:00,triad,Tesla T4,cuda,,,True,,triad,67108864,float32,read over written,,1.9396408059512305,0.05,pass
+d118d57a1610,colab_s3,2026-12-21T16:34:24.615210+00:00,triad,Tesla T4,cuda,,,True,,triad,67108864,float32,counted over known bytes,,1.0924009879430134,0.95 to 1.15,pass
+d118d57a1610,colab_s3,2026-12-21T16:34:31.477588+00:00,limits,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,profile,plain,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:34:31.477588+00:00,limits,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,profile,final,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:34:31.477588+00:00,limits,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,profile,plain,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:34:31.477588+00:00,limits,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,profile,final,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:34:31.477588+00:00,limits,Tesla T4,cuda,,,True,,via20,3031950,float32,profile,plain,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:34:31.477588+00:00,limits,Tesla T4,cuda,,,True,,via20,3031950,float32,profile,final,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:34:31.477588+00:00,limits,Tesla T4,cuda,,,True,,via20,3031950,float64,profile,plain,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:34:31.477588+00:00,limits,Tesla T4,cuda,,,True,,via20,3031950,float64,profile,final,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:37:08.517039+00:00,bytes,Tesla T4,cuda,,,True,,box-cpml-192,7077888,float32,profile,plain,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:37:08.517039+00:00,bytes,Tesla T4,cuda,,,True,,box-cpml-192,7077888,float32,profile,final,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:37:08.517039+00:00,bytes,Tesla T4,cuda,,,True,,box-cpml-192,7077888,float64,profile,plain,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:37:08.517039+00:00,bytes,Tesla T4,cuda,,,True,,box-cpml-192,7077888,float64,profile,final,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:37:08.517039+00:00,bytes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,profile,plain,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:37:08.517039+00:00,bytes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float32,profile,final,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:37:08.517039+00:00,bytes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,profile,plain,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:37:08.517039+00:00,bytes,Tesla T4,cuda,,,True,,box-cpml-256,16777216,float64,profile,final,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:37:08.517039+00:00,bytes,Tesla T4,cuda,,,True,,box-cpml-320,32768000,float32,profile,plain,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:37:08.517039+00:00,bytes,Tesla T4,cuda,,,True,,box-cpml-320,32768000,float32,profile,final,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:37:08.517039+00:00,bytes,Tesla T4,cuda,,,True,,box-cpml-320,32768000,float64,profile,plain,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:37:08.517039+00:00,bytes,Tesla T4,cuda,,,True,,box-cpml-320,32768000,float64,profile,final,0,0,pass
+d118d57a1610,colab_s3,2026-12-21T16:42:35.201761+00:00,curves,Intel(R) Xeon(R) CPU @ 2.00GHz,numpy,1,1,,,box-cpml-64,,float32,first case again,plain,0.9503797961345469,0.1,steady
+d118d57a1610,colab_s3,2026-12-21T16:42:35.201761+00:00,curves,Intel(R) Xeon(R) CPU @ 2.00GHz,numpy,1,1,,,box-cpml-64,,float64,first case again,plain,1.0168403774727381,0.1,steady
+d118d57a1610,colab_s3,2026-12-21T16:44:21.852641+00:00,curves,Intel(R) Xeon(R) CPU @ 2.00GHz,cpu,1,1,,False,box-cpml-64,,float32,first case again,plain,1.0156495642875412,0.1,steady
+d118d57a1610,colab_s3,2026-12-21T16:44:21.852641+00:00,curves,Intel(R) Xeon(R) CPU @ 2.00GHz,cpu,1,1,,False,box-cpml-64,,float64,first case again,plain,1.0079639356644525,0.1,steady
+d118d57a1610,colab_s3,2026-12-21T16:44:21.852641+00:00,curves,Intel(R) Xeon(R) CPU @ 2.00GHz,cpu,2,1,,False,box-cpml-64,,float32,first case again,plain,1.015262954918117,0.1,steady
+d118d57a1610,colab_s3,2026-12-21T16:44:21.852641+00:00,curves,Intel(R) Xeon(R) CPU @ 2.00GHz,cpu,2,1,,False,box-cpml-64,,float64,first case again,plain,1.029524462954888,0.1,steady

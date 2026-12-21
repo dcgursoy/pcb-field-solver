@@ -1,0 +1,8 @@
+profile box-cpml-256 float32 plain: 0, pass
+profile box-cpml-256 float32 final: 0, pass
+profile box-cpml-256 float64 plain: 0, pass
+profile box-cpml-256 float64 final: 0, pass
+profile via20 float32 plain: 0, pass
+profile via20 float32 final: 0, pass
+profile via20 float64 plain: 0, pass
+profile via20 float64 final: 0, pass

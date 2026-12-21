@@ -1,0 +1,74 @@
+cuda, cpml, float32, plain, 1000, True, 0.0, 0.0
+cuda, cpml, float32, block_z=64 block_y=4, 1000, True, 0.0, 0.0
+cuda, cpml, float32, block_z=128 block_y=1, 1000, True, 0.0, 0.0
+cuda, cpml, float32, block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, cpml, float32, block_z=32 block_y=8, 1000, True, 0.0, 0.0
+cuda, cpml, float32, join_probes=True, 1000, True, 0.0, 0.0
+cuda, cpml, float32, join_probes=True block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, cpml, float32, material_table=True, 1000, True, 0.0, 0.0
+cuda, cpml, float32, material_table=True join_probes=True, 1000, True, 0.0, 0.0
+cuda, cpml, float64, plain, 1000, True, 0.0, 0.0
+cuda, cpml, float64, block_z=64 block_y=4, 1000, True, 0.0, 0.0
+cuda, cpml, float64, block_z=128 block_y=1, 1000, True, 0.0, 0.0
+cuda, cpml, float64, block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, cpml, float64, block_z=32 block_y=8, 1000, True, 0.0, 0.0
+cuda, cpml, float64, join_probes=True, 1000, True, 0.0, 0.0
+cuda, cpml, float64, join_probes=True block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, cpml, float64, material_table=True, 1000, True, 0.0, 0.0
+cuda, cpml, float64, material_table=True join_probes=True, 1000, True, 0.0, 0.0
+cuda, pec, float32, plain, 1000, True, 0.0, 0.0
+cuda, pec, float32, block_z=64 block_y=4, 1000, True, 0.0, 0.0
+cuda, pec, float32, block_z=128 block_y=1, 1000, True, 0.0, 0.0
+cuda, pec, float32, block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, pec, float32, block_z=32 block_y=8, 1000, True, 0.0, 0.0
+cuda, pec, float32, join_probes=True, 1000, True, 0.0, 0.0
+cuda, pec, float32, join_probes=True block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, pec, float32, material_table=True, 1000, True, 0.0, 0.0
+cuda, pec, float32, material_table=True join_probes=True, 1000, True, 0.0, 0.0
+cuda, pec, float64, plain, 1000, True, 0.0, 0.0
+cuda, pec, float64, block_z=64 block_y=4, 1000, True, 0.0, 0.0
+cuda, pec, float64, block_z=128 block_y=1, 1000, True, 0.0, 0.0
+cuda, pec, float64, block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, pec, float64, block_z=32 block_y=8, 1000, True, 0.0, 0.0
+cuda, pec, float64, join_probes=True, 1000, True, 0.0, 0.0
+cuda, pec, float64, join_probes=True block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, pec, float64, material_table=True, 1000, True, 0.0, 0.0
+cuda, pec, float64, material_table=True join_probes=True, 1000, True, 0.0, 0.0
+cuda, pmc, float32, plain, 1000, True, 0.0, 0.0
+cuda, pmc, float32, block_z=64 block_y=4, 1000, True, 0.0, 0.0
+cuda, pmc, float32, block_z=128 block_y=1, 1000, True, 0.0, 0.0
+cuda, pmc, float32, block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, pmc, float32, block_z=32 block_y=8, 1000, True, 0.0, 0.0
+cuda, pmc, float32, join_probes=True, 1000, True, 0.0, 0.0
+cuda, pmc, float32, join_probes=True block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, pmc, float32, material_table=True, 1000, True, 0.0, 0.0
+cuda, pmc, float32, material_table=True join_probes=True, 1000, True, 0.0, 0.0
+cuda, pmc, float64, plain, 1000, True, 0.0, 0.0
+cuda, pmc, float64, block_z=64 block_y=4, 1000, True, 0.0, 0.0
+cuda, pmc, float64, block_z=128 block_y=1, 1000, True, 0.0, 0.0
+cuda, pmc, float64, block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, pmc, float64, block_z=32 block_y=8, 1000, True, 0.0, 0.0
+cuda, pmc, float64, join_probes=True, 1000, True, 0.0, 0.0
+cuda, pmc, float64, join_probes=True block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, pmc, float64, material_table=True, 1000, True, 0.0, 0.0
+cuda, pmc, float64, material_table=True join_probes=True, 1000, True, 0.0, 0.0
+cuda, mixed, float32, plain, 1000, True, 0.0, 0.0
+cuda, mixed, float32, block_z=64 block_y=4, 1000, True, 0.0, 0.0
+cuda, mixed, float32, block_z=128 block_y=1, 1000, True, 0.0, 0.0
+cuda, mixed, float32, block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, mixed, float32, block_z=32 block_y=8, 1000, True, 0.0, 0.0
+cuda, mixed, float32, join_probes=True, 1000, True, 0.0, 0.0
+cuda, mixed, float32, join_probes=True block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, mixed, float32, material_table=True, 1000, True, 0.0, 0.0
+cuda, mixed, float32, material_table=True join_probes=True, 1000, True, 0.0, 0.0
+cuda, mixed, float64, plain, 1000, True, 0.0, 0.0
+cuda, mixed, float64, block_z=64 block_y=4, 1000, True, 0.0, 0.0
+cuda, mixed, float64, block_z=128 block_y=1, 1000, True, 0.0, 0.0
+cuda, mixed, float64, block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, mixed, float64, block_z=32 block_y=8, 1000, True, 0.0, 0.0
+cuda, mixed, float64, join_probes=True, 1000, True, 0.0, 0.0
+cuda, mixed, float64, join_probes=True block_z=1 block_y=128, 1000, True, 0.0, 0.0
+cuda, mixed, float64, material_table=True, 1000, True, 0.0, 0.0
+cuda, mixed, float64, material_table=True join_probes=True, 1000, True, 0.0, 0.0
+wrote /content/pcb-field-solver/phase5_output/colab_s3/identical.csv
+IDENTICAL TO NUMPY

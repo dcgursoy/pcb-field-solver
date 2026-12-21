@@ -1,0 +1,1 @@
+{"points": 16777216, "precision": "float32", "steps": 10, "bytes": {"fields": 402653184, "coefficients": 402671580, "psi": 62914560, "sources": 0, "probes": 0, "records": 0}, "materials": 0, "launch": [[8, 64, 256], [32, 4, 1]], "probe_launches": 0}

@@ -1,0 +1,5 @@
+device,fused_multiply_adds,via,precision,points,materials,probe_launches_per_step,steps_l1,steps_l6,published_steps_l1,published_steps_l6,quiet,change,at_ghz,entry,limit,run_seconds,model_to_s_seconds,test,result
+cuda,True,via80,float64,731320,11,1,14000,14000,14000,14000,True,6.845e-10,2.6,S21,1e-08,20.4,42.5,T32,pass
+cuda,True,via80,float32,731320,4,1,14000,14000,14000,14000,True,0.0001457,0.25,S22,0.0003,11.9,33.9,T32,pass
+cuda,True,via20,float64,3031950,11,1,32000,32000,32000,32000,True,6.944e-10,9.9,S21,1e-08,182.7,235.2,T32b,pass
+cuda,True,via20,float32,3031950,4,1,32000,34000,32000,32000,True,0.0001374,0.25,S22,,105.0,157.6,,report

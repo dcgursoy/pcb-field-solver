@@ -339,9 +339,9 @@ def test_the_vias_of_session_3_with_a_failure_and_a_report(report):
 
 def test_the_vias_of_session_1_have_no_columns_for_their_kernels(report):
     folders, _ = report.read_phase5(ROOT / "results" / "phase5")
-    lines = report.via_part(folders)
+    lines = [line for line in report.via_part(folders) if line.startswith("| colab_s1")]
     steps = "14000, 14000 | 14000, 14000 | yes"
-    assert lines[-2:] == [
+    assert lines == [
         f"| colab_s1 | via80 | double |  |  | {steps} | 6.845e-10 | S21 at 2.6 GHz | 1e-08 | T32"
         " | pass | 45.6 |",
         f"| colab_s1 | via80 | single |  |  | {steps} | 9.67e-05 | S11 at 0.25 GHz | 0.0003 | T32"
@@ -358,10 +358,11 @@ def test_phase5_via_still_writes_the_columns_that_the_report_reads(report):
 def test_the_variants_that_are_identical_to_numpy(report):
     folders, _ = report.read_phase5(ROOT / "results" / "phase5")
     lines = report.identical_part(folders | {"laptop": {"identical.csv": []}})
-    # 96 and 200 cases, as V-015 and V-016 say
-    assert lines[-2:] == [
+    # 96 and 200 cases, as V-015 and V-016 say, and the 72 that D-049 expects of session 3
+    assert lines[-3:] == [
         "| colab_s1 | 12 of 12 | 96 of 96 | pass |",
         "| colab_s2 | 25 of 25 | 200 of 200 | pass |",
+        "| colab_s3 | 9 of 9 | 72 of 72 | pass |",
     ]
 
 

@@ -1,0 +1,4 @@
+profile triad float32 plain: 0, pass
+    triad_kernel: 8.649 B read and 4.459 B written per point
+    read over written: 1.94, pass
+    counted over known bytes: 1.092, pass

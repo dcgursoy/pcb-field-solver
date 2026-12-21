@@ -1,0 +1,26 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0 -- /content/pcb-field-solver/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /content/pcb-field-solver
+configfile: pyproject.toml
+testpaths: tests
+collecting ... collected 925 items / 909 deselected / 16 selected
+
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[cpml-float32-full] PASSED [  6%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[cpml-float64-full] PASSED [ 12%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[pec-float32-full] PASSED [ 18%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[pec-float64-full] PASSED [ 25%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[pmc-float32-full] PASSED [ 31%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[pmc-float64-full] PASSED [ 37%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[mixed-float32-full] PASSED [ 43%]
+tests/test_fdtd_compiled.py::test_launch_options_do_not_change_the_result[mixed-float64-full] PASSED [ 50%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[cpml-float32-full] PASSED [ 56%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[cpml-float64-full] PASSED [ 62%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[pec-float32-full] PASSED [ 68%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[pec-float64-full] PASSED [ 75%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[pmc-float32-full] PASSED [ 81%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[pmc-float64-full] PASSED [ 87%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[mixed-float32-full] PASSED [ 93%]
+tests/test_fdtd_compiled.py::test_material_table_on_the_gpu[mixed-float64-full] PASSED [100%]
+
+===================== 16 passed, 909 deselected in 21.96s ======================
