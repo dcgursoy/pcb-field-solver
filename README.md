@@ -162,6 +162,7 @@ the detailed table. From T1 on, the limits were fixed before the runs. A few tes
 a fix or with a larger model; the limits stayed, and the sections below say which tests these are. "Report" means that
 there is no limit, so nothing to pass. The rows of the CUDA solver are from its last session on a GPU, except T30c, which
 ran only in the two earlier ones. Every test that ran in the earlier sessions passed there too; T32b was new in the last.
+After Phase 6, the whole test suite passed once more on a T4 ([output](results/phase6/colab_t4/), commit 54cd3fb).
 
 | Area | Tests | What is tested | Reference | Worst result (limit) | Result |
 |---|---|---|---|---|---|

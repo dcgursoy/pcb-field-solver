@@ -4522,9 +4522,25 @@ published result of the solvers.
 - **Phase 1:** a second geometry of the thick stripline is compared with Cohn's formula (V-003).
 - **Smaller corrections.** The test of grid sizes around the blocks used NumPy's default relative tolerance of 1e-7 next
   to its absolute one of 1e-12. It now uses only the second and still passes on the C++ solver. It has not run on a GPU
-  since. The report of Phase 5 would have called two ranges overlapping if final had been slower than plain in every
-  run. That never happened, and its output is the same, byte for byte. `scripts/bench_fdtd.py` lost a leftover argument.
-  `examples/line_3d.py` is new, and without the compiled module the error now says how to build it.
+  since. (2026-12-22: it has, and passes, V-018.) The report of Phase 5 would have called two ranges overlapping if
+  final had been slower than plain in every run. That never happened, and its output is the same, byte for byte.
+  `scripts/bench_fdtd.py` lost a leftover argument. `examples/line_3d.py` is new, and without the compiled module the
+  error now says how to build it.
+
+### V-018: all tests of the final version on a GPU (2026-12-22)
+
+`notebooks/colab_gpu_check.ipynb` on a Tesla T4 at commit 54cd3fb; the output is in `results/phase6/colab_t4/`.
+
+- **Tests:** 1002 of 1005 pass, among them all 69 that need a GPU, and none fails. Of the three skipped ones, one checks
+  the error message on a machine without a GPU, and two run openEMS, which is not installed on Colab.
+- **The test of grid sizes around the blocks** passes with its stricter tolerance (D-055) on the CUDA solver too, for
+  all three grids, with and without the material table.
+- **Difference from NumPy:** at most 2.13e-5 in single and 3.69e-14 in double. `cuda_vs_numpy.csv` is the same as that
+  of session 3 (V-017), byte for byte. That was expected, because the C++ and CUDA code has not changed since.
+- **Memory:** compute-sanitizer finds the deliberate mistake, and no errors in the 53 GPU tests that it runs. It leaves
+  out the 16 with many launches.
+
+This run does not repeat T28, which is not a test of the suite. It still fails, as the summary below says.
 
 ### Phase 6: summary (2026-12-21)
 
@@ -4539,7 +4555,7 @@ brief asked of each phase and where it is:
 | 3 | ports, S-parameters, openEMS, a stackup in YAML | D-012 to D-028, V-008 to V-010 | done, T1 to T14 pass; parts of the brief were left out, see below |
 | 4 | crosstalk against spacing and length, a via with and without return vias, TDR | D-029 to D-035, V-011 to V-014 | done, except that **T28 fails** |
 | 5 | speed, profile, one optimization at a time | D-036 to D-051, V-015 to V-017 | done, T30 to T35 pass; the CPU benchmark on the laptop was dropped |
-| 6 | README, figures, resume notes | D-052 to D-055 | done |
+| 6 | README, figures, resume notes | D-052 to D-055, V-018 | done |
 
 **What fails.** T28, the convergence of the via's grid. S may change by at most 1e-2 between the two finest grids. It
 changed by 1.61e-2 with and 1.25e-2 without return vias on the first set of grids, and by 1.38e-2 and 1.02e-2 on the
