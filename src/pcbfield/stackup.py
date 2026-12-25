@@ -100,10 +100,27 @@ class Stackup:
         raise ValueError(f"no line {name!r}")
 
 
+class _Loader(yaml.SafeLoader):
+    """SafeLoader, but a key that is written twice in one mapping is an error.
+
+    YAML forbids it, but PyYAML keeps the last value without a word.
+    """
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key, _ in node.value:
+            if isinstance(key, yaml.ScalarNode):
+                if key.value in seen:
+                    line = key.start_mark.line + 1
+                    raise ValueError(f"line {line} of the file repeats the key {key.value!r}")
+                seen.add(key.value)
+        return super().construct_mapping(node, deep)
+
+
 def load_stackup(path):
-    """The stackup in a YAML file. safe_load builds plain data only, never Python objects."""
+    """The stackup in a YAML file. The loader builds plain data only, never Python objects."""
     with open(path, encoding="utf-8") as file:
-        return parse_stackup(yaml.safe_load(file))
+        return parse_stackup(yaml.load(file, Loader=_Loader))
 
 
 def parse_stackup(data):

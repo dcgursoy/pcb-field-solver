@@ -125,7 +125,7 @@ electric wall in the middle.
 - **S-parameters:** one run per port; S = B A^-1 from the waves of all runs, then converted to the
   reference impedance (50 ohm, or 100 ohm differential).
 - **Stackup:** a YAML file of layers, materials and lines (`examples/stackups/six_layer.yaml`), read
-  with PyYAML's `safe_load` and checked strictly. Copper is given in mm or as its weight in oz, and a material by its
+  with PyYAML's safe loader and checked strictly. Copper is given in mm or as its weight in oz, and a material by its
   permittivity (Dk) and, if known, its loss tangent (Df). Df has one use so far: `stackup.dielectric_loss` gives the
   loss of a stripline in one dielectric by formula. Impedances, crosstalk and the 3D models of the board ignore it.
 - **Published values:** the grid across the line gives the 3D solver the same error as the 2D solver on

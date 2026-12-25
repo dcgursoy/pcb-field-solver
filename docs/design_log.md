@@ -873,6 +873,8 @@ lists, strings and numbers, and refuses the tags with which a YAML file can buil
 
 (2026-12-21: the format now also takes `copper_oz` in place of `copper` and an optional `df` for a material, see D-055.
 The example gives L1 and L6 as 2 oz, which is the same number, 0.070 mm.)
+(2026-12-25: the loader is now a subclass of `SafeLoader`, which also rejects a repeated key (B-024), and an eps_r below 1
+is rejected too (B-023).)
 
 ### D-022: the widths of the board's lines come from Phase 1's solver, rounded to 1 µm and solved again (2026-12-12)
 
@@ -4647,3 +4649,12 @@ turns an input that was accepted by mistake into an error, or makes two solvers 
 - **Cause:** the loader asked only for a positive number. `FdtdModel.add_dielectric` refuses such a value, so the mistake
   would have shown in 3D but not in 2D.
 - **Fix:** the loader rejects an eps_r below 1, the value of vacuum. Exactly 1 stays allowed.
+
+### B-024: a key written twice in the stackup file lost its first value (2026-12-25)
+
+- **Symptom:** with two materials called `fr4`, or two widths for a line, the last one was used without an error.
+- **Cause:** YAML does not allow a repeated key, but PyYAML does not check it and keeps the last value. The checks of
+  D-021 see only the finished dictionaries, where nothing is left of the first. Names of layers and lines are not keys,
+  so repeats of those were already found.
+- **Fix:** `load_stackup` reads the file with a subclass of PyYAML's `SafeLoader` that raises a `ValueError` with the line
+  and the key. It still builds plain data only (`test_only_plain_data_is_read_from_yaml`).

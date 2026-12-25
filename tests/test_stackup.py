@@ -130,10 +130,28 @@ def test_a_df_that_is_no_ratio_is_rejected(data, df):
 
 
 def test_only_plain_data_is_read_from_yaml(tmp_path):
-    """safe_load refuses the tags that let a YAML file build Python objects."""
+    """The loader refuses the tags that let a YAML file build Python objects."""
     path = tmp_path / "bad.yaml"
     path.write_text("name: !!python/name:os.system\n", encoding="utf-8")
     with pytest.raises(yaml.constructor.ConstructorError):
+        load_stackup(path)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("  fr4: {eps_r: 4.2}\n", "  fr4: {eps_r: 4.2}\n  fr4: {eps_r: 3.0}\n", "the key 'fr4'"),
+        ("width: 0.144", "width: 0.144, width: 0.2", "the key 'width'"),
+        ("units: mm", "units: mm\nunits: mm", "line 6 of the file repeats the key 'units'"),
+    ],
+)
+def test_a_key_written_twice_is_rejected(tmp_path, old, new, message):
+    """PyYAML alone would keep the last value and drop the first."""
+    text = EXAMPLE.read_text(encoding="utf-8")
+    assert text.count(old) == 1
+    path = tmp_path / "twice.yaml"
+    path.write_text(text.replace(old, new), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
         load_stackup(path)
 
 
