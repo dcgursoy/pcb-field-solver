@@ -4680,3 +4680,12 @@ turns an input that was accepted by mistake into an error, or makes two solvers 
 - **Fix:** both raise a `ValueError` if the box selects nothing. The line and via models put a grid line on every edge of
   the geometry, so none of them had such a box; their tests build all of them with the check
   (`test_a_box_that_the_grid_would_miss_is_rejected`).
+
+### B-027: the NumPy solver followed later changes to its model, the compiled ones did not (2026-12-25)
+
+- **Symptom:** a source added to a model after `NumpyFdtd(model)` still drove that solver, and a probe added then made its
+  next run fail with a `KeyError`. The C++ and CUDA solvers ignore both, as `CompiledProblem` says.
+- **Cause:** `NumpyFdtd` copied the coefficients of the model but kept the model's own list of sources and dictionary of
+  probes.
+- **Fix:** it copies both. The cases and analyses of this repo finish a model before they make its solver, so no
+  comparison was affected (`test_later_changes_to_a_model_do_not_reach_its_solvers`).

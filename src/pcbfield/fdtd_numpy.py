@@ -27,8 +27,9 @@ class NumpyFdtd:
             name: (ca.astype(self.dtype), cb.astype(self.dtype))
             for name, (ca, cb) in model.e_coefficients().items()
         }
-        self.sources = model.sources
-        self.probes = model.probes
+        # Copies, so that later changes to the model have no effect, as in the compiled solvers.
+        self.sources = list(model.sources)
+        self.probes = dict(model.probes)
         self.derivatives = {}
         spacings, absorption = model.spacings(), model.absorption()
         for axis in range(3):

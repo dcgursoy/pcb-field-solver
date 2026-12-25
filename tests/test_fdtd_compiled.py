@@ -371,6 +371,20 @@ def test_solver_uses_the_arrays_of_the_given_problem(cuda_module):
     assert not np.array_equal(changed.field("Ez"), expected.field("Ez"))
 
 
+def test_later_changes_to_a_model_do_not_reach_its_solvers(cuda_module):
+    """A source or probe added after a solver was made has no effect on it, in NumPy or C++."""
+    unchanged = fdtd_cases.busy_model()
+    for make_solver in (NumpyFdtd, lambda model: CompiledFdtd(model, "cpu", np.float64)):
+        model = fdtd_cases.busy_model()
+        solver, expected = make_solver(model), make_solver(unchanged)
+        model.add_source("Ez", (9, 9, 9), np.ones(20))
+        model.add_probe("late", "Ez", (9, 9, 9))
+        solver.run(20)
+        expected.run(20)
+        np.testing.assert_array_equal(solver.field("Ez"), expected.field("Ez"))
+        assert solver.records.keys() == expected.records.keys()
+
+
 def test_problem_of_another_model_or_precision_is_refused(cuda_module):
     model, other = fdtd_cases.busy_model(), fdtd_cases.busy_model()
     problem = CompiledProblem(model, np.float64)
