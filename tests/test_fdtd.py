@@ -341,6 +341,9 @@ def test_invalid_models_are_rejected():
         FdtdModel(line, line, line, boundaries="cpml", pml_cells=5)
     with pytest.raises(ValueError, match="among"):
         FdtdModel(line, line, line, boundaries="open")
+    with pytest.raises(ValueError, match="at least one cell"):
+        FdtdModel(line, line, line, boundaries="cpml", pml_cells=0)
+    FdtdModel(line, line, line, boundaries="pec", pml_cells=0)  # it has no such layer
     model = FdtdModel(line, line, line, boundaries="pec")
     with pytest.raises(ValueError, match="at least 1"):
         model.add_dielectric((0, 1), (0, 1), (0, 1), 0.5)

@@ -101,6 +101,8 @@ class FdtdModel:
         self.boundaries = tuple(tuple(pair) for pair in boundaries)
         if any(name not in BOUNDARIES for pair in self.boundaries for name in pair):
             raise ValueError(f"boundaries must be among {BOUNDARIES}")
+        if any("cpml" in pair for pair in self.boundaries) and pml_cells < 1:
+            raise ValueError("an absorbing layer needs at least one cell")
         # Number of absorbing cells at each end of each axis. An axis without "cpml" has none.
         self.pml_cells = tuple(pml_cells if "cpml" in pair else 0 for pair in self.boundaries)
         self.cpml_alpha = cpml_alpha

@@ -4658,3 +4658,14 @@ turns an input that was accepted by mistake into an error, or makes two solvers 
   so repeats of those were already found.
 - **Fix:** `load_stackup` reads the file with a subclass of PyYAML's `SafeLoader` that raises a `ValueError` with the line
   and the key. It still builds plain data only (`test_only_plain_data_is_read_from_yaml`).
+
+### B-025: an absorbing layer without cells was a conducting wall (2026-12-25)
+
+- **Symptom:** with `boundaries="cpml"` and `pml_cells=0` a 3D model had conducting walls instead of absorbing ones, and
+  nothing said so. The record of a test pulse had the same largest value as with `boundaries="pec"`.
+- **Cause:** `FdtdModel` took the number as it came. The outer face of an absorbing layer is a conductor, so a layer
+  without cells leaves only that conductor.
+- **Fix:** it is an error now (`test_invalid_models_are_rejected`). `pml_cells=0` stays allowed for a model without
+  absorbing layers, which does not use it.
+- **Not changed:** a `courant` above 1 makes a run unstable and is still accepted, because `test_time_step_limit` needs it
+  to show that the limit is where the theory puts it.
