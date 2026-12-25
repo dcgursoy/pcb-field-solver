@@ -64,3 +64,12 @@ def test_graded_lines_grow_up_to_the_largest_cell():
         assert np.abs(lines - edge).min() < 1e-9 * FINEST
     with pytest.raises(ValueError, match="largest"):
         graded_lines(edges, start, end, FINEST, GROWTH, largest=FINEST / 2)
+
+
+@pytest.mark.parametrize(
+    ("finest", "growth"), [(FINEST, 0.5), (FINEST, float("nan")), (0.0, GROWTH), (-FINEST, GROWTH)]
+)
+def test_cells_that_would_never_fill_the_box_are_rejected(section, finest, growth):
+    """Cells that shrink, for example, can add up to less than the box however many there are."""
+    with pytest.raises(ValueError, match="growth factor at least 1"):
+        make_grid(section, finest, growth)

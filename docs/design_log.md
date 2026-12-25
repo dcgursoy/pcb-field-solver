@@ -4626,3 +4626,16 @@ they were found: two wrong reasons in `choice.csv` (D-047), the layout of the an
 the animation given for one side of the via only (D-052), and the wrong reason for storing eta0 H (D-009).
 
 With this, all phases of the brief are closed, with T28 as a documented failure.
+
+## After Phase 6: maintenance
+
+The entries below come from reading the code again after the project was closed. None changes a published result: each
+turns an input that was accepted by mistake into an error, or makes two solvers treat it alike.
+
+### B-022: a growth factor below 1 made the grid run forever (2026-12-25)
+
+- **Symptom:** `make_grid(section, finest=0.01, growth=0.5)` never returned, and neither did `finest=0`.
+- **Cause:** `grid._offsets` adds cells until they fill the distance. Cells that shrink by a factor g add up to at most
+  finest / (1 - g), so on a longer distance the loop has no end. Cells of size 0 add up to nothing.
+- **Fix:** `graded_lines` raises a `ValueError` unless finest is above 0 and the growth factor at least 1. A factor of
+  exactly 1, equal cells, stays allowed (`test_cells_that_would_never_fill_the_box_are_rejected`).

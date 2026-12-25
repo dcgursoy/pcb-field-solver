@@ -35,6 +35,8 @@ def graded_lines(edges, start, end, finest, growth, largest=np.inf):
     Away from the edges the cells grow by the factor `growth` up to `largest`. A model whose
     absorbing layer needs equal cells can then append cells of `largest` (via3d).
     """
+    if not (finest > 0 and growth >= 1):  # the cells might never reach the end of the box
+        raise ValueError("the finest cell must be above 0 and the growth factor at least 1")
     if largest < finest:
         raise ValueError("the largest cell must not be smaller than the finest")
     edges = sorted(edge for edge in edges if start < edge < end)
