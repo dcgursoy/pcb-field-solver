@@ -245,6 +245,7 @@ def test_a_signal_layer_at_the_edge_of_the_board_needs_a_plane_across_its_dielec
         (lambda d: layer(d, "L2").update(fill="fr4"), "layer L2 has unknown keys"),
         (lambda d: layer(d, "L1").update(copper_oz=0), "layer L1 must be a positive number"),
         (lambda d: layer(d, "L3").pop("fill"), "layer L3 lacks the keys"),
+        (lambda d: d["materials"]["fr4"].update(eps_r=0.42), "eps_r of fr4 must be at least 1"),
         (lambda d: d["materials"].update(air={"eps_r": 1.0}), "air is built in"),
         (lambda d: layer(d, "L4").update(name="L2"), "'L2' is not"),
         (lambda d: d["lines"][1].pop("spacing"), "a pair has a spacing"),

@@ -4639,3 +4639,11 @@ turns an input that was accepted by mistake into an error, or makes two solvers 
   finest / (1 - g), so on a longer distance the loop has no end. Cells of size 0 add up to nothing.
 - **Fix:** `graded_lines` raises a `ValueError` unless finest is above 0 and the growth factor at least 1. A factor of
   exactly 1, equal cells, stays allowed (`test_cells_that_would_never_fill_the_box_are_rejected`).
+
+### B-023: the stackup file accepted an eps_r below 1 (2026-12-25)
+
+- **Symptom:** a file with `eps_r: 0.42`, a slip for 4.2, was read without an error, and the 2D solver gives an
+  impedance for it.
+- **Cause:** the loader asked only for a positive number. `FdtdModel.add_dielectric` refuses such a value, so the mistake
+  would have shown in 3D but not in 2D.
+- **Fix:** the loader rejects an eps_r below 1, the value of vacuum. Exactly 1 stays allowed.

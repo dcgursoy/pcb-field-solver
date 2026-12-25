@@ -331,6 +331,8 @@ def _materials(data):
             raise ValueError("air is built in and cannot be redefined")
         _check_keys(entry, f"material {name}", ("eps_r",), ("df",))
         eps_r = _positive(entry["eps_r"], f"eps_r of {name}")
+        if eps_r < 1:  # less than vacuum: most likely a misplaced decimal point
+            raise ValueError(f"eps_r of {name} must be at least 1, not {eps_r}")
         materials[name] = Material(name, eps_r, _loss_tangent(entry.get("df", 0), f"df of {name}"))
     return materials
 
