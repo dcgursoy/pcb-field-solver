@@ -351,3 +351,20 @@ def test_invalid_models_are_rejected():
         model.add_source("Ez", ([3, 3], 4, 5), np.ones(3))
     with pytest.raises(ValueError, match="outside of the grid"):
         model.add_source("Ey", (5, slice(None), 3), np.ones(3))
+
+
+def test_a_box_that_the_grid_would_miss_is_rejected():
+    """Else a trace narrower than a cell, or a range given as (high, low), would be left out."""
+    line = np.arange(11) * MM
+    model = FdtdModel(line, line, line, boundaries="pec")
+    everywhere = (-np.inf, np.inf)
+    for x in ((1.2 * MM, 1.8 * MM), (5 * MM, 2 * MM)):
+        with pytest.raises(ValueError, match="no edge of the grid"):
+            model.add_conductor(x, everywhere, everywhere)
+    for x in ((1.6 * MM, 1.9 * MM), (5 * MM, 2 * MM)):
+        with pytest.raises(ValueError, match="center of no cell"):
+            model.add_dielectric(x, everywhere, everywhere, 4.2)
+    assert not any(np.any(is_pec) for is_pec in model.is_pec.values())
+    assert np.all(model.eps_r == 1)
+    model.add_conductor((2 * MM, 2 * MM), everywhere, everywhere)  # a sheet has no thickness
+    model.add_dielectric((1.2 * MM, 1.8 * MM), everywhere, everywhere, 4.2)  # one center

@@ -4669,3 +4669,14 @@ turns an input that was accepted by mistake into an error, or makes two solvers 
   absorbing layers, which does not use it.
 - **Not changed:** a `courant` above 1 makes a run unstable and is still accepted, because `test_time_step_limit` needs it
   to show that the limit is where the theory puts it.
+
+### B-026: a conductor or dielectric between the grid lines was left out of a 3D model (2026-12-25)
+
+- **Symptom:** on cells of 1 mm, `add_conductor` with x from 1.2 to 1.8 mm changed nothing, and neither did a range given
+  as (high, low). The run went through without the conductor. `add_dielectric` was the same for a box around no cell
+  center.
+- **Cause:** both methods select the edges or cells in the box, and an empty selection is no error in NumPy. The 2D
+  solver has always refused a trace without a grid point (`laplace._label_conductors`).
+- **Fix:** both raise a `ValueError` if the box selects nothing. The line and via models put a grid line on every edge of
+  the geometry, so none of them had such a box; their tests build all of them with the check
+  (`test_a_box_that_the_grid_would_miss_is_rejected`).

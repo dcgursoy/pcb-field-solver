@@ -130,6 +130,8 @@ class FdtdModel:
         for line, (low, high) in zip(self.lines, (x, y, z), strict=True):
             centers = (line[:-1] + line[1:]) / 2
             inside.append((centers > low) & (centers < high))
+        if not all(np.any(chosen) for chosen in inside):
+            raise ValueError("the box contains the center of no cell, so it would change nothing")
         self.eps_r[np.ix_(*inside)] = eps_r
         self.conductivity[np.ix_(*inside)] = conductivity
 
@@ -142,11 +144,15 @@ class FdtdModel:
         tolerance = [1e-6 * width.min() for width in self.widths]
         ranges = list(zip((x, y, z), self.lines, tolerance, strict=True))
         nodes = [(line >= lo - tol) & (line <= hi + tol) for (lo, hi), line, tol in ranges]
+        edge_count = 0
         for axis, name in enumerate(("Ex", "Ey", "Ez")):
             inside = list(nodes)
             # An edge along this axis is inside if both of its ends are.
             inside[axis] = np.append(nodes[axis][:-1] & nodes[axis][1:], False)
             self.is_pec[name][np.ix_(*inside)] = True
+            edge_count += np.prod([np.count_nonzero(chosen) for chosen in inside])
+        if edge_count == 0:
+            raise ValueError("the box contains no edge of the grid, so it would conduct nowhere")
 
     # ---- sources and probes --------------------------------------------------------------------
 
